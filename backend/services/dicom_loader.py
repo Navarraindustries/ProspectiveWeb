@@ -256,10 +256,11 @@ def _image_to_result(
     meta["spacing_y"] = sy
     meta["spacing_z"] = sz
 
-    # Projection detection (matches desktop: slices < 10 OR sz > 4 × in-plane)
+    # Projection detection (desktop: slices < 10 OR sz > 4 × in-plane; la
+    # proporción, solo fuera de TC y RM: ver proporcion_de_proyeccion)
     n_slices  = array.shape[0]
     in_plane  = min(sx, sy)
-    is_proj   = n_slices < 10 or (sz > 4.0 * in_plane and in_plane > 0)
+    is_proj   = n_slices < 10 or proporcion_de_proyeccion(str(meta.get("modality", "")), sz, in_plane)
     proj_warn = None
     if is_proj:
         if n_slices < 10:
@@ -304,6 +305,17 @@ def _image_to_result(
         direction=direction,
         orientation_known=known,
     )
+
+
+def proporcion_de_proyeccion(modality: str, sz: float, in_plane: float) -> bool:
+    """Paso entre cortes de más de 4 veces el píxel: en una angiografía es un
+    cine o capturas (el paso es el de por defecto, 1 mm, con píxel de 0,2). En
+    TC y RM es una pila de cortes gruesos —una angio-TC de 2 mm con píxel de
+    0,39 se marcaba «proyección 2D»—: es un volumen, y lo que tiene de malo lo
+    dice la calidad del estudio."""
+    if str(modality).upper() in ("CT", "MR"):
+        return False
+    return in_plane > 0 and sz > 4.0 * in_plane
 
 
 def _z_spacing_from_positions(file_names: "list[str]") -> "float | None":
@@ -619,6 +631,30 @@ def _extract_metadata(dcm_path: Path, n_slices: int) -> dict:
     if n_frames > 1:
         n_slices = max(n_slices, n_frames) if n_slices > 1 else n_frames
 
+    # Para la calidad del estudio (services.calidad_estudio): el grosor de
+    # corte aparte del paso, y lo que dice qué clase de imagen es y de qué equipo.
+    grosor = 0.0
+    for fuente in (raw_st, None):
+        try:
+            if fuente is None:
+                fuente = ds.SharedFunctionalGroupsSequence[0].PixelMeasuresSequence[0].SliceThickness
+            grosor = float(fuente)
+            break
+        except Exception:  # noqa: BLE001 — etiqueta ausente o secuencia rota
+            continue
+
+    def _multi(tag: str) -> str:
+        """Un valor múltiple de DICOM («ORIGINAL\\PRIMARY\\AXIAL») como texto."""
+        try:
+            v = getattr(ds, tag, None)
+        except Exception:  # noqa: BLE001
+            return ""
+        if v is None:
+            return ""
+        if hasattr(v, "__iter__") and not isinstance(v, (str, bytes)):
+            return "\\".join(str(x).strip() for x in v)
+        return str(v).strip()
+
     return dict(
         patient_name=       _str("PatientName"),
         patient_id=         _str("PatientID"),
@@ -634,4 +670,11 @@ def _extract_metadata(dcm_path: Path, n_slices: int) -> dict:
         window_center=      _float("WindowCenter", 40.0),
         window_width=       _float("WindowWidth", 400.0),
         n_slices=           n_slices,
+        slice_thickness=    grosor,
+        image_type=         _multi("ImageType"),
+        sop_class_uid=      _str("SOPClassUID"),
+        convolution_kernel= _multi("ConvolutionKernel"),
+        magnetic_field_strength=_float("MagneticFieldStrength", 0.0),
+        manufacturer=       _str("Manufacturer"),
+        model=              _str("ManufacturerModelName"),
     )

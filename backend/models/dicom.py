@@ -1,6 +1,8 @@
 """DICOM upload and series metadata models."""
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import BaseModel, Field
 
 
@@ -8,6 +10,24 @@ class SpacingXYZ(BaseModel):
     x: float = Field(..., description="In-plane pixel spacing X (mm)")
     y: float = Field(..., description="In-plane pixel spacing Y (mm)")
     z: float = Field(..., description="Slice thickness / spacing Z (mm)")
+
+
+class MotivoCalidad(BaseModel):
+    nivel: Literal["bueno", "aceptable", "limitado", "no_apto"]
+    codigo: str = Field(..., description="grosor, pixel, voxel, campo, cobertura, filtro, derivada, …")
+    texto: str
+
+
+class CalidadEstudio(BaseModel):
+    """Qué tanto se puede confiar en lo medido sobre la serie (solo cabeceras)."""
+
+    nivel: Literal["bueno", "aceptable", "limitado", "no_apto"]
+    resumen: str = Field("", description="«Cortes de 0,63 mm; píxel de 0,45 mm; cubre 140 mm.»")
+    equipo: str = Field("", description="Manufacturer y ManufacturerModelName, tal cual")
+    grosor_corte_mm: float | None = Field(None, description="Resolución efectiva a lo largo de los cortes (TC y RM)")
+    cobertura_mm: float | None = Field(None, description="Extensión de la pila de cortes")
+    motivos: list[MotivoCalidad] = Field(default_factory=list)
+    recomendacion: str | None = Field(None, description="Qué pedir al centro para un estudio mejor")
 
 
 class SeriesInfo(BaseModel):
@@ -39,6 +59,10 @@ class SeriesInfo(BaseModel):
             "Missing slices, repeated positions, irregular spacing or gantry tilt "
             "found in the slice positions: measurements along z may come out scaled."
         ),
+    )
+    calidad: CalidadEstudio | None = Field(
+        None,
+        description="Semáforo de calidad del estudio: grosor de corte, píxel, cobertura, tipo de imagen",
     )
     size_mb: float = Field(..., description="Estimated volume size in RAM (MB)")
     acquisition_date: str = Field(

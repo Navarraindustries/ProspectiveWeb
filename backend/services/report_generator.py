@@ -300,6 +300,8 @@ class ReportData:
     vini3d: Any = None
     #: P15: con qué vóxel se midió (services.resolucion.Resolucion), o None.
     resolution: Any = None
+    #: Calidad del estudio calculada al cargar (services.calidad_estudio), o None.
+    calidad: Any = None
 
 
 # ──────────────────────────────────────────────────────────────────────────── #
@@ -694,6 +696,7 @@ def build_report_data_from_session(
         device_strategy = device_strategy,
         vini3d       = _vini3d(session_id),
         resolution   = _resolucion(session_id),
+        calidad      = _calidad(session_id),
     )
 
 
@@ -706,6 +709,24 @@ def _roto(raw: str) -> bool | None:
     except (ValueError, TypeError, AttributeError):
         return None
     return bool(v) if v is not None else None
+
+
+#: Cómo se nombra cada nivel de calidad del estudio en el informe.
+_NIVEL_CALIDAD = {"bueno": "Buena", "aceptable": "Aceptable", "limitado": "Limitada",
+                  "no_apto": "No apta para medir en 3D"}
+
+
+def _calidad(session_id: str) -> dict | None:
+    """La calidad del estudio que se guardó al cargar la serie; None si no hay."""
+    from services.sessions import read_state
+    raw = read_state(session_id, "dicom.calidad", "") or ""
+    if not raw:
+        return None
+    try:
+        d = json.loads(raw)
+    except ValueError:
+        return None
+    return d if isinstance(d, dict) and d.get("nivel") else None
 
 
 def _resolucion(session_id: str):
@@ -1403,7 +1424,8 @@ class ReportGenerator:
         da para más. Va detrás de la morfometría porque es la que más cifras
         en milímetros pone en el informe."""
         r = self._data.resolution
-        if r is None or r.vacia:
+        cal = self._data.calidad
+        if (r is None or r.vacia) and not cal:
             return []
 
         def _vox(v) -> str:
@@ -1413,7 +1435,17 @@ class ReportGenerator:
             return [etiqueta, Paragraph(escape_xml(valor), self._style_cell)]
 
         rows = []
-        if r.estudio_mm is not None:
+        if cal:
+            etiqueta = _NIVEL_CALIDAD.get(cal.get("nivel", ""), cal.get("nivel", ""))
+            partes = [f"{etiqueta}. {cal.get('resumen') or ''}".strip()]
+            if cal.get("equipo"):
+                partes.append(f"Equipo: {cal['equipo']}.")
+            partes += [m["texto"] for m in cal.get("motivos") or []
+                       if m.get("nivel") in ("aceptable", "limitado", "no_apto")]
+            if cal.get("recomendacion"):
+                partes.append(cal["recomendacion"])
+            rows.append(_fila("Calidad del estudio", " ".join(partes)))
+        if r is not None and not r.vacia and r.estudio_mm is not None:
             rows.append(_fila("Vóxel del estudio",
                               _vox(r.estudio_mm) + (" (x × y × z), tras el preprocesado (remuestreado)"
                                                     if r.preprocesado else " (x × y × z), el del DICOM")))
@@ -1425,12 +1457,12 @@ class ReportGenerator:
                 rows.append(_fila("Malla de la segmentación",
                                   "a resolución completa, con el vóxel del estudio. De ella salen la "
                                   "morfometría, las secciones y el dimensionado"))
-        if r.linea_mm:
+        if r is not None and r.linea_mm:
             rows.append(_fila("Línea central",
                               f"rejilla de {cifra(r.linea_mm, 2)} mm: el Ø inscrito va a saltos de "
                               f"{cifra(r.linea_mm, 2)} mm (un vaso de Ø 2 mm puede salir con "
                               f"{cifra(2 - r.linea_mm / 2, 1)}). La curvatura se mide tras suavizar"))
-        if r.ramas_mm:
+        if r is not None and r.ramas_mm:
             suelo = r.ramas_suelo_mm or 2 * r.ramas_mm
             rows.append(_fila("Barrido de ramas",
                               f"rejilla de {cifra(r.ramas_mm, 2)} mm: no ve ramas de menos de "
@@ -1449,7 +1481,7 @@ class ReportGenerator:
         ]))
         elems.append(tbl)
 
-        lado = r.lado_mayor_mm
+        lado = r.lado_mayor_mm if r is not None and not r.vacia else None
         if lado:
             nota = (f"Un diámetro medido sobre la malla tiene un error del orden de un vóxel "
                     f"({cifra(lado, 2)} mm, el lado mayor)")

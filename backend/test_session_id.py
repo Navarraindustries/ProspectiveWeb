@@ -15,7 +15,7 @@ from services import sessions as S
 
 client = TestClient(app, raise_server_exceptions=True)
 
-MALOS = ["..", "../..", ".", "", "../session_saves", "a/b", "..\..", "no-es-un-uuid",
+MALOS = ["..", "../..", ".", "", "../session_saves", "a/b", "..\\..", "no-es-un-uuid",
          "00000000-0000-0000-0000-00000000000Z", "A" * 36]
 
 

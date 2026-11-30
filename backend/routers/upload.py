@@ -11,11 +11,12 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from starlette.datastructures import UploadFile as StarletteUploadFile
 from starlette.formparsers import MultiPartException
 
-from models import SeriesInfo, SpacingXYZ, UploadResult
+from models import CalidadEstudio, SeriesInfo, SpacingXYZ, UploadResult
+from services.calidad_estudio import evaluar_calidad
 from services.auth_service import get_current_user
 from services.db_models import User
 from services.sessions     import create_session, session_exists, session_subdir, session_ttl_hours, write_state
-from services.dicom_loader import scan_series
+from services.dicom_loader import proporcion_de_proyeccion, scan_series
 from services.numero import cifra
 from services.errores import mensaje_error
 
@@ -216,7 +217,7 @@ def _build_series_list(session_id: str, raw_series: list[dict]) -> list[SeriesIn
         # serie XA de unas pocas decenas son capturas o un cine: se colaban
         # como «volumen» de 15 cortes a 1 mm (el espaciado por defecto).
         pocas_xa  = mod == "XA" and nsl < XA_MIN_VOLUME_SLICES
-        is_proj   = nsl < 10 or pocas_xa or (sz > 4.0 * in_plane and in_plane > 0)
+        is_proj   = nsl < 10 or pocas_xa or proporcion_de_proyeccion(mod, sz, in_plane)
         proj_warn = None
         if is_proj:
             proj_warn = (
@@ -227,6 +228,10 @@ def _build_series_list(session_id: str, raw_series: list[dict]) -> list[SeriesIn
 
         # Estimate volume RAM in MB (float32 = 4 bytes/voxel)
         size_mb = round(nsl * 512 * 512 * 4 / 1e6, 1)   # conservative 512² estimate
+
+        calidad = evaluar_calidad({**raw, "modality": mod, "spacing_x": sx, "spacing_y": sy,
+                                   "spacing_z": sz, "n_slices": nsl,
+                                   "is_projection": is_proj, "projection_warning": proj_warn})
 
         info = SeriesInfo(
             session_id=        session_id,
@@ -240,6 +245,7 @@ def _build_series_list(session_id: str, raw_series: list[dict]) -> list[SeriesIn
             is_projection=     is_proj,
             projection_warning=proj_warn,
             geometry_warning=  raw.get("geometry_warning") or None,
+            calidad=           CalidadEstudio(**calidad),
             size_mb=           size_mb,
             acquisition_date=  str(raw.get("acquisition_date", "") or ""),
             acquisition_time=  str(raw.get("acquisition_time", "") or ""),
@@ -251,8 +257,11 @@ def _build_series_list(session_id: str, raw_series: list[dict]) -> list[SeriesIn
     # real volume first (never a localiser/projection), then the one with most
     # slices. A study can carry a dozen series (localisers, 2-D cines, several
     # 3-D acquisitions) and the scan order is arbitrary, so taking series[0]
-    # blindly could hand the pipeline a 2-slice scout.
-    series_list.sort(key=lambda s: (s.is_projection, -s.slices))
+    # blindly could hand the pipeline a 2-slice scout. Una MIP o una captura
+    # puede tener muchos cortes y no es un volumen medible: va detrás.
+    series_list.sort(key=lambda s: (s.is_projection,
+                                    s.calidad is not None and s.calidad.nivel == "no_apto",
+                                    -s.slices))
     return series_list
 
 
@@ -272,6 +281,8 @@ def _activate_series(session_id: str, s: SeriesInfo) -> None:
     # Al reanudar, la tarjeta de la serie debe seguir diciendo cuándo se adquirió.
     write_state(session_id, "dicom.acquisition_date", s.acquisition_date)
     write_state(session_id, "dicom.acquisition_time", s.acquisition_time)
+    # La calidad viaja con la sesión: la tarjeta reanudada y el informe la leen.
+    write_state(session_id, "dicom.calidad", s.calidad.model_dump_json() if s.calidad else "")
 
 
 @router.post(

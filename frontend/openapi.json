@@ -1239,6 +1239,81 @@
     "title": "CalibreMeshResult",
     "type": "object"
    },
+   "CalidadEstudio": {
+    "description": "Qué tanto se puede confiar en lo medido sobre la serie (solo cabeceras).",
+    "properties": {
+     "cobertura_mm": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Extensión de la pila de cortes",
+      "title": "Cobertura Mm"
+     },
+     "equipo": {
+      "default": "",
+      "description": "Manufacturer y ManufacturerModelName, tal cual",
+      "title": "Equipo",
+      "type": "string"
+     },
+     "grosor_corte_mm": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Resolución efectiva a lo largo de los cortes (TC y RM)",
+      "title": "Grosor Corte Mm"
+     },
+     "motivos": {
+      "items": {
+       "$ref": "#/components/schemas/MotivoCalidad"
+      },
+      "title": "Motivos",
+      "type": "array"
+     },
+     "nivel": {
+      "enum": [
+       "bueno",
+       "aceptable",
+       "limitado",
+       "no_apto"
+      ],
+      "title": "Nivel",
+      "type": "string"
+     },
+     "recomendacion": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Qué pedir al centro para un estudio mejor",
+      "title": "Recomendacion"
+     },
+     "resumen": {
+      "default": "",
+      "description": "«Cortes de 0,63 mm; píxel de 0,45 mm; cubre 140 mm.»",
+      "title": "Resumen",
+      "type": "string"
+     }
+    },
+    "required": [
+     "nivel"
+    ],
+    "title": "CalidadEstudio",
+    "type": "object"
+   },
    "CaptureCreate": {
     "description": "Lo que el visor manda al pulsar el botón.",
     "properties": {
@@ -7296,6 +7371,36 @@
     "title": "MorphometryResult",
     "type": "object"
    },
+   "MotivoCalidad": {
+    "properties": {
+     "codigo": {
+      "description": "grosor, pixel, voxel, campo, cobertura, filtro, derivada, …",
+      "title": "Codigo",
+      "type": "string"
+     },
+     "nivel": {
+      "enum": [
+       "bueno",
+       "aceptable",
+       "limitado",
+       "no_apto"
+      ],
+      "title": "Nivel",
+      "type": "string"
+     },
+     "texto": {
+      "title": "Texto",
+      "type": "string"
+     }
+    },
+    "required": [
+     "nivel",
+     "codigo",
+     "texto"
+    ],
+    "title": "MotivoCalidad",
+    "type": "object"
+   },
    "MultiClipConstructOut": {
     "description": "Un montaje de varios clips para un cuello que ninguna hoja cierra sola.\n\nEs técnica descrita —tándem apilado, «picket fence» con las hojas solapadas\ny escalonadas a lo largo del cuello—, no un apaño: en la serie publicada se\nreconstruyen cuellos gigantes con cuatro y siete clips fenestrados. Lo que\naporta aquí es la parte geométrica; cuál de las técnicas corresponde lo\ndecide el cirujano, y eso viaja en `cautions`.",
     "properties": {
@@ -10653,6 +10758,17 @@
       "description": "Acquisition time as HH:MM (AcquisitionTime, else SeriesTime, ContentTime); empty when absent",
       "title": "Acquisition Time",
       "type": "string"
+     },
+     "calidad": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/CalidadEstudio"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Semáforo de calidad del estudio: grosor de corte, píxel, cobertura, tipo de imagen"
      },
      "description": {
       "description": "Series description from DICOM header",

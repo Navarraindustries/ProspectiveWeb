@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 
 from models import (
     SessionSaveRequest, SessionSaveResult, SessionRestoreResult, SessionListItem,
-    SeriesInfo, SpacingXYZ, ReportUrls, SavedSessionRenameIn,
+    CalidadEstudio, SeriesInfo, SpacingXYZ, ReportUrls, SavedSessionRenameIn,
 )
 from services.database import get_db
 from services.isolated import CalculoCaido, run_isolated
@@ -128,10 +128,22 @@ def _restored_series(session_id: str) -> "SeriesInfo | None":
             is_projection=read_state(session_id, "dicom.is_projection", "0") == "1",
             acquisition_date=read_state(session_id, "dicom.acquisition_date", "") or "",
             acquisition_time=read_state(session_id, "dicom.acquisition_time", "") or "",
+            calidad=_restored_calidad(session_id),
             session_ttl_hours=session_ttl_hours(),
         )
     except (KeyError, ValueError, TypeError):
         logger.warning("No se pudo reconstruir la serie de la sesión %s", session_id)
+        return None
+
+
+def _restored_calidad(session_id: str) -> "CalidadEstudio | None":
+    """La calidad que se calculó al cargar; las sesiones de antes no la tienen."""
+    raw = read_state(session_id, "dicom.calidad", "") or ""
+    if not raw:
+        return None
+    try:
+        return CalidadEstudio.model_validate_json(raw)
+    except ValueError:
         return None
 
 

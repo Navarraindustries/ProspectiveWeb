@@ -47,7 +47,7 @@ from .detection import (
     Position3D,
     Veto,
 )
-from .dicom import SeriesInfo, SpacingXYZ, UploadResult
+from .dicom import CalidadEstudio, SeriesInfo, SpacingXYZ, UploadResult
 from .longitudinal import LongitudinalDelta, LongitudinalEntry, LongitudinalResult
 from .patient import CaseCreate, PatientActivity, PatientCreate, PatientDetail, PatientSessionInfo, PatientShareOut, PatientSharesIn, PatientSummary, PlanningSessionSummary, StudyCreate, StudySummary
 from .perforators import PerforatorCandidate, PerforatorsResult, RiskLevel
@@ -95,7 +95,7 @@ __all__ = [
     # detection
     "AneurysmCandidate", "AneurysmDetectionResult", "DetectionDiagnostics", "MorphometryResult", "NeckPlaneRequest", "Position3D", "Veto",
     # dicom
-    "SeriesInfo", "SpacingXYZ", "UploadResult",
+    "CalidadEstudio", "SeriesInfo", "SpacingXYZ", "UploadResult",
     # longitudinal
     "LongitudinalDelta", "LongitudinalEntry", "LongitudinalResult",
     # patient

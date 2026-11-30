@@ -7,6 +7,7 @@ import { api } from "../../api/client";
 import type { SeriesInfo, StudySummary, UploadResult } from "../../api/types";
 import { Badge } from "../Badge";
 import { Button } from "../Button";
+import { CalidadEstudio, etiquetaCalidad } from "./CalidadEstudio";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { Icon } from "../Icon";
 import { Metric } from "../Metric";
@@ -373,7 +374,8 @@ export function UploadPanel({ onNext }: { onNext: () => void }) {
                 {planning.seriesList.map((s, i) => (
                   <option key={s.series_id} value={s.series_id}>
                     {i + 1}. {seriesLabel(s)} · {s.slices} cortes · {cifra(s.spacing.z, 2)} mm
-                    {s.is_projection ? " · ⚠ proyección 2D" : ""}
+                    {s.is_projection ? " · ⚠ proyección 2D"
+                      : s.calidad ? ` · calidad ${etiquetaCalidad(s.calidad.nivel).toLowerCase()}` : ""}
                   </option>
                 ))}
               </select>
@@ -393,7 +395,9 @@ export function UploadPanel({ onNext }: { onNext: () => void }) {
           />
           <Metric label="Descripción" value={seriesLabel(series)} />
           {result && <Metric label="Archivos subidos" value={result.total_files} />}
-          {series.is_projection && (
+          {series.calidad && <CalidadEstudio calidad={series.calidad} />}
+          {/* La calidad ya trae el aviso de proyección; las sesiones de antes no. */}
+          {series.is_projection && !series.calidad && (
             <div style={{ marginTop: 10, fontSize: 12, color: "var(--warning)", display: "flex", gap: 8, alignItems: "flex-start" }}>
               <Icon name="STATUS_WARN" size={14} />
               {series.projection_warning}

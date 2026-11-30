@@ -3938,6 +3938,46 @@ export interface components {
             url: string;
         };
         /**
+         * CalidadEstudio
+         * @description Qué tanto se puede confiar en lo medido sobre la serie (solo cabeceras).
+         */
+        CalidadEstudio: {
+            /**
+             * Cobertura Mm
+             * @description Extensión de la pila de cortes
+             */
+            cobertura_mm?: number | null;
+            /**
+             * Equipo
+             * @description Manufacturer y ManufacturerModelName, tal cual
+             * @default
+             */
+            equipo: string;
+            /**
+             * Grosor Corte Mm
+             * @description Resolución efectiva a lo largo de los cortes (TC y RM)
+             */
+            grosor_corte_mm?: number | null;
+            /** Motivos */
+            motivos?: components["schemas"]["MotivoCalidad"][];
+            /**
+             * Nivel
+             * @enum {string}
+             */
+            nivel: "bueno" | "aceptable" | "limitado" | "no_apto";
+            /**
+             * Recomendacion
+             * @description Qué pedir al centro para un estudio mejor
+             */
+            recomendacion?: string | null;
+            /**
+             * Resumen
+             * @description «Cortes de 0,63 mm; píxel de 0,45 mm; cubre 140 mm.»
+             * @default
+             */
+            resumen: string;
+        };
+        /**
          * CaptureCreate
          * @description Lo que el visor manda al pulsar el botón.
          */
@@ -7662,6 +7702,21 @@ export interface components {
              */
             warning?: string | null;
         };
+        /** MotivoCalidad */
+        MotivoCalidad: {
+            /**
+             * Codigo
+             * @description grosor, pixel, voxel, campo, cobertura, filtro, derivada, …
+             */
+            codigo: string;
+            /**
+             * Nivel
+             * @enum {string}
+             */
+            nivel: "bueno" | "aceptable" | "limitado" | "no_apto";
+            /** Texto */
+            texto: string;
+        };
         /**
          * MultiClipConstructOut
          * @description Un montaje de varios clips para un cuello que ninguna hoja cierra sola.
@@ -10087,6 +10142,8 @@ export interface components {
              * @default
              */
             acquisition_time: string;
+            /** @description Semáforo de calidad del estudio: grosor de corte, píxel, cobertura, tipo de imagen */
+            calidad?: components["schemas"]["CalidadEstudio"] | null;
             /**
              * Description
              * @description Series description from DICOM header

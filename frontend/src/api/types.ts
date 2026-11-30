@@ -550,6 +550,29 @@ export interface SpacingXYZ {
   z: number;
 }
 
+export type NivelCalidad = "bueno" | "aceptable" | "limitado" | "no_apto";
+
+export interface MotivoCalidad {
+  nivel: NivelCalidad;
+  /** grosor, pixel, voxel, campo, cobertura, filtro, derivada, proyeccion… */
+  codigo: string;
+  texto: string;
+}
+
+/** Semáforo de calidad del estudio, calculado al cargar con las cabeceras. */
+export interface CalidadEstudio {
+  nivel: NivelCalidad;
+  /** «Cortes de 0,625 mm; píxel de 0,45 mm; cubre 140 mm.» */
+  resumen: string;
+  /** Fabricante y modelo del equipo, tal como vienen en el DICOM. */
+  equipo: string;
+  grosor_corte_mm?: number | null;
+  cobertura_mm?: number | null;
+  motivos: MotivoCalidad[];
+  /** Qué pedir al centro para un estudio mejor; null si no hace falta. */
+  recomendacion?: string | null;
+}
+
 export interface SeriesInfo {
   session_id: string;
   series_id: string;
@@ -563,6 +586,8 @@ export interface SeriesInfo {
   projection_warning: string | null;
   /** Cortes que faltan, posiciones repetidas o gantry inclinado. */
   geometry_warning?: string | null;
+  /** Ausente en sesiones guardadas antes del semáforo. */
+  calidad?: CalidadEstudio | null;
   size_mb: number;
   /** YYYY-MM-DD; vacío si la cabecera no trae fecha (F1-127). */
   acquisition_date: string;

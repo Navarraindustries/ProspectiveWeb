@@ -123,7 +123,8 @@ orden del detector. El médico elige uno (o «ninguno es el aneurisma» → fluj
 completo) y marca la localización. Sin las dos cosas no se avanza. El candidato
 confirmado es el que se mide (hoy confirmación y candidato medido van por
 separado: aquí van juntos). La confirmación debe sobrevivir a «Reanudar», que da
-a la sesión otro identificador: hoy se guarda por `session_id` y se perdería.
+a la sesión otro identificador: hoy ya se busca por el linaje de sesiones
+(`session_lineage`), y un test lo fija.
 *Decisión del autor:* como el detector no da probabilidad, no se intenta decir
 cuántos candidatos «plausibles» quedan; la pantalla única dice siempre, en
 neutro, «se ha confirmado una lesión; si sospechas más de un aneurisma,
@@ -172,9 +173,12 @@ recomendación se recalcula al momento.
   24 h (`SESSION_TTL_HOURS`); una urgencia que falla o se abandona antes de
   confirmar también tiene que quedar registrada.
 - **Lista «Urgencias sin asignar»** en Pacientes, encima de la lista de
-  pacientes y solo si hay alguna: hora, estado («en curso», «sin confirmar»,
-  «lista», «falló»), calidad, y Ø máx y recomendación cuando existan; «Abrir» /
-  «Asignar» / «Descartar» (descartar la borra, con confirmación). Desaparece de
+  pacientes y solo si hay alguna: hora, estado («sin segmentar», «sin
+  confirmar», «lista»; se deduce de lo guardado, así que un fallo o un abandono
+  se ve como el paso en que se quedó), calidad, y Ø máx y recomendación cuando
+  existan; «Abrir» / «Descartar» (descartar la borra, con confirmación).
+  Asignar se hace dentro de la urgencia: necesita la sesión viva para archivar
+  el DICOM. Desaparece de
   ahí al asignarse. Hoy `list_sessions` excluye las sesiones sin paciente para
   quien no es administrador: hace falta una consulta nueva.
 - **Hueco de acceso a cerrar:** `restore` usa `require_patient`, que deja pasar

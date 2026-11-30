@@ -76,7 +76,7 @@ def library_root() -> Path:
     """
     return Path(os.environ.get("NAVARRO_ROOT", "") or DEFAULT_ROOT)
 
-MANUFACTURER = "NAVARRO™ (UNINAVARRA)"
+MANUFACTURER = "NAVARRO™"
 
 # ── Measured constants ─────────────────────────────────────────────────────── #
 

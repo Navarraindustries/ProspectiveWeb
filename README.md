@@ -3851,5 +3851,4 @@ This software handles identifiable patient data.
 
 ## License
 
-Proprietary — SkullApp, Fundación Universitaria Navarra (UNINAVARRA),
-Laboratorio de Imagen Médica.
+Proprietary — SkullApp, TCT MedTech.

@@ -6,7 +6,7 @@
   "status": "pass",
   "visualReview": "pending",
   "artifact": {
-    "path": "C:\\UniNavarra\\Proyectos\\Prospective\\ProspectiveWeb\\docs\\diagramas\\prospectiveweb-arquitectura.html",
+    "path": "<repo>\\docs\\diagramas\\prospectiveweb-arquitectura.html",
     "sha256": "58d77e1a992c0cf03619b9b5ad46a919da0f0cbb2dcd2cc9b92411804743c5dc",
     "bytes": 820861
   },

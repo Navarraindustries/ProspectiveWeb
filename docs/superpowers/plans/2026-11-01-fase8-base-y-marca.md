@@ -208,14 +208,14 @@ git commit -m "Fase 8: puntos de corte comunes (640/1024/1280/1920), useTramo y 
   ```
 - Produces (tokens): `--font-brand: "Sora", "Inter", system-ui, sans-serif;` en `typography.css`; `--logo-dot: #FFFFFF;` en los dos bloques de `colors.css` (el punto del icono «app»).
 
-**Sora (OFL), de dónde y cómo.** Descargar a una carpeta nueva y vacía del scratchpad (`C:\Users\juesn\AppData\Local\Temp\claude\C--UniNavarra-Proyectos-Prospective\ca88ebdd-7623-4fb4-baac-076e448b24ca\scratchpad\fonts-sora\`), nunca dentro del repo:
+**Sora (OFL), de dónde y cómo.** Descargar a una carpeta nueva y vacía del scratchpad (`<scratchpad>\fonts-sora\`), nunca dentro del repo:
 - `https://github.com/google/fonts/raw/main/ofl/sora/Sora%5Bwght%5D.ttf` → `Sora[wght].ttf` (variable, eje `wght` 100–800)
 - `https://github.com/google/fonts/raw/main/ofl/sora/OFL.txt` → se copia tal cual a `frontend/src/assets/fonts/OFL-Sora.txt`
 
 `fuentes_sora.py` sigue el patrón de `backend/scripts/fuentes_simbolos.py` (docstring con las URL y el uso): `main(dl: str, sal: str) -> None` abre `Sora[wght].ttf`, recorta el eje con `fontTools.varLib.instancer.instantiateVariableFont(fuente, {"wght": (500, 600)})`, y para cada subconjunto (`latin`, `latin-ext`) hace `subset.Subsetter` con `flavor="woff2"`, `layout_features=["*"]`, `name_IDs=["*"]`, `notdef_outline=True` sobre los puntos de código de los **mismos `unicode-range` que el `@font-face` de Inter en `fonts.css`** (copiarlos como cadenas y convertirlos con una función `puntos(rango: str) -> list[int]`), guardando solo los que la fuente tiene (`getBestCmap`). Escribe `Sora-latin.woff2` y `Sora-latin-ext.woff2` e imprime tamaño y nº de glifos. Se ejecuta con el venv que ya tiene fonttools y brotli:
 
 ```bash
-"/c/Users/juesn/AppData/Local/Temp/claude/C--UniNavarra-Proyectos-Prospective/ca88ebdd-7623-4fb4-baac-076e448b24ca/scratchpad/venv-fuentes/Scripts/python.exe" -I backend/scripts/fuentes_sora.py "<scratchpad>/fonts-sora" frontend/src/assets/fonts
+"<scratchpad>/venv-fuentes/Scripts/python.exe" -I backend/scripts/fuentes_sora.py "<scratchpad>/fonts-sora" frontend/src/assets/fonts
 ```
 (si el venv no existe: `python -m venv <scratchpad>/venv-fuentes` y `pip install fonttools brotli` en él). Los `@font-face` nuevos copian el formato de los de Inter: `font-family: "Sora"; font-style: normal; font-weight: 500 600; font-display: swap; src: url("../../assets/fonts/Sora-latin.woff2") format("woff2"); unicode-range: <el de Inter latin>` (y lo mismo para `latin-ext`).
 

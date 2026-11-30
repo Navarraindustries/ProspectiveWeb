@@ -6,7 +6,7 @@
   "status": "pass",
   "visualReview": "pending",
   "artifact": {
-    "path": "C:\\UniNavarra\\Proyectos\\Prospective\\ProspectiveWeb\\docs\\diagramas\\prospectiveweb-flujo.html",
+    "path": "<repo>\\docs\\diagramas\\prospectiveweb-flujo.html",
     "sha256": "6ad2a3d7816db45268f794f98704c34329faeb35c7c99159a3d9fa4391031b7f",
     "bytes": 821788
   },

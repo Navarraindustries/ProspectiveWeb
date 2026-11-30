@@ -14,7 +14,7 @@
 
 - Worktree de la fase (rama `fase9-gestion`, con `superpowers:using-git-worktrees`; `npm ci` en `frontend/`). Al final, fusión local `--no-ff` a `main`, **sin push**.
 - Pruebas desde `frontend/` del worktree: `npx vitest run <ficheros>` por tarea. La suite completa (`npx vitest run`, 5–7 min) y `npx tsc -b` solo en la tarea 18. Ninguna tarea se cierra con tests rojos o errores de tipos en lo que toca; si un test existente de la página cambia por el rediseño (botón que pasa a un menú «⋯», texto nuevo), se actualiza en la misma tarea diciendo por qué en el commit.
-- Backend (tarea 16): el worktree no trae `.venv`; se usa el del repositorio principal desde `backend/` del worktree: `C:/UniNavarra/Proyectos/Prospective/ProspectiveWeb/backend/.venv/Scripts/python.exe -m pytest <fichero> -q`.
+- Backend (tarea 16): el worktree no trae `.venv`; se usa el del repositorio principal desde `backend/` del worktree: `<repo>/backend/.venv/Scripts/python.exe -m pytest <fichero> -q`.
 - Textos en español; coma decimal en lo que lee una persona (`lib/numero.ts`: `cifra`, `mm`); plurales escritos (nunca «(s)» ni «(es)»); fechas solo con `lib/fecha.ts`.
 - Commits con lista explícita de ficheros: **nunca `git add -A` ni `git add .`** (hay datos de pacientes sin versionar en `data/` y `frontend/data/`). Ningún dato de paciente real en commits ni en fixtures nuevas (nombres de prueba inventados). Mensajes en español terminados con `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>` y `Claude-Session: https://claude.ai/code/session_01Jvb98Z7qUQgpAZH17ZDo2f`.
 - Editar con Edit/Write. No `sed -i` sobre ficheros CRLF; no heredocs de Python con barras invertidas.
@@ -896,7 +896,7 @@ def test_cada_bloque_trae_su_paciente_y_el_borrado_queda_vacio():
     assert all(b["patient_id"] == p.id for b in filtrado)
 ```
 
-- [ ] **Step 2:** desde `backend/` del worktree: `C:/UniNavarra/Proyectos/Prospective/ProspectiveWeb/backend/.venv/Scripts/python.exe -m pytest test_audit_patient_filter.py -q` → FAIL (KeyError `patient_id`).
+- [ ] **Step 2:** desde `backend/` del worktree: `<repo>/backend/.venv/Scripts/python.exe -m pytest test_audit_patient_filter.py -q` → FAIL (KeyError `patient_id`).
 - [ ] **Step 3: Implementar** el mapa hash → paciente en `list_blocks` (una consulta por petición; la página es solo de administrador) y los dos campos en el modelo.
 - [ ] **Step 4:** el mismo comando → PASS; también `-m pytest test_audit.py test_audit_access.py test_openapi_contract.py -q` → PASS.
 - [ ] **Step 5: Regenerar el contrato.** Desde `backend/`: `…/python.exe scripts/export_openapi.py ../frontend/openapi.json`; desde `frontend/`: `npm run gen:api`; añadir los dos campos a `AuditBlock` en `types.ts`; `npx tsc -b` → sin errores (lo vigila `src/api/contract.check.ts`).

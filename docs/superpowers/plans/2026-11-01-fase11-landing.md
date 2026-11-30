@@ -46,7 +46,7 @@
 - Modify: `frontend/src/components/landing/heroFrames.ts`, `frontend/src/components/landing/VentanaDeteccion.tsx`, `frontend/src/components/landing/HeroCortes.tsx`, `frontend/src/styles/landing.css` (bloque de la ventana de detección)
 - Test: `frontend/src/components/landing/heroAssets.test.ts`, `frontend/src/components/landing/heroFrames.test.ts`, `frontend/src/components/landing/HeroCortes.test.tsx`
 
-Carpeta de los assets: `C:\Users\juesn\AppData\Local\Temp\claude\C--UniNavarra-Proyectos-Prospective\ca88ebdd-7623-4fb4-baac-076e448b24ca\scratchpad\landing-case3\`. Leer su `INFORME.md` (§2–§4 y §7) antes de empezar.
+Carpeta de los assets: `<scratchpad>\landing-case3\`. Leer su `INFORME.md` (§2–§4 y §7) antes de empezar.
 
 **Interfaces:**
 - Produces (en `heroFrames.ts`): `MANIFIESTO` (count 60, total 384, lesionFrame 59, window `{ w: 3000, l: 1800 }`, `sliceOf` del INFORME §2); `DETECCION_CASE3: readonly CandidatoDetectado[]` (sustituye a `DETECCION_036`, mismo contrato); `GROSOR_LOSA_MM = 4.2`.
@@ -85,7 +85,7 @@ Expected: FAIL (ventana 600/60, faltan `secciones/` y `clips/`, `DETECCION_CASE3
 - [ ] **Step 3: Copiar los assets (solo `media/landing`)**
 
 ```bash
-SRC="/c/Users/juesn/AppData/Local/Temp/claude/C--UniNavarra-Proyectos-Prospective/ca88ebdd-7623-4fb4-baac-076e448b24ca/scratchpad/landing-case3/media/landing"
+SRC="<scratchpad>/landing-case3/media/landing"
 DST="frontend/public/media/landing"
 cp "$SRC"/hero.json "$SRC"/hero-3d.webp "$DST"/
 cp "$SRC"/hero/*.webp "$DST"/hero/
@@ -117,12 +117,12 @@ MEDIA = PW / "frontend" / "public" / "media" / "landing"
 CASE3 = PW / "Archivos DICOM" / "DICOM" / "Case 3" / "Case 3" / "Unknown Study" / "XA"
 WORK.mkdir(parents=True, exist_ok=True)
 ```
-En cada script, con Edit: fuera las rutas absolutas `C:/UniNavarra/...`, los `parents[1] / "work"` y los `HERE / "media" / "landing"`; se importa de `rutas` (con `sys.path.insert(0, str(Path(__file__).resolve().parent))` y `sys.path.insert(0, str(BACKEND))`). El docstring de `hero_slices_case3.py` cuenta el orden 1–5 del INFORME §6, que se ejecuta con `backend/.venv/Scripts/python.exe` y que nunca hay dos procesos VTK a la vez. No ejecutar ningún script.
+En cada script, con Edit: fuera las rutas absolutas `C:/...`, los `parents[1] / "work"` y los `HERE / "media" / "landing"`; se importa de `rutas` (con `sys.path.insert(0, str(Path(__file__).resolve().parent))` y `sys.path.insert(0, str(BACKEND))`). El docstring de `hero_slices_case3.py` cuenta el orden 1–5 del INFORME §6, que se ejecuta con `backend/.venv/Scripts/python.exe` y que nunca hay dos procesos VTK a la vez. No ejecutar ningún script.
 
 - [ ] **Step 7: Verificar**
 
 Run: `npx vitest run src/components/landing` → PASS. `npx tsc -b` → sin errores.
-Run (desde la raíz): `backend/.venv/Scripts/python.exe -m py_compile backend/scripts/landing_case3/rutas.py backend/scripts/landing_case3/explore_case3.py backend/scripts/landing_case3/seg_detect_case3.py backend/scripts/landing_case3/hero_slices_case3.py backend/scripts/landing_case3/render_case3.py backend/scripts/landing_case3/render_clips.py backend/scripts/landing_case3/render_util.py` → sin salida. `grep -rn "AppData\|C:/UniNavarra" backend/scripts/landing_case3` → sin resultados.
+Run (desde la raíz): `backend/.venv/Scripts/python.exe -m py_compile backend/scripts/landing_case3/rutas.py backend/scripts/landing_case3/explore_case3.py backend/scripts/landing_case3/seg_detect_case3.py backend/scripts/landing_case3/hero_slices_case3.py backend/scripts/landing_case3/render_case3.py backend/scripts/landing_case3/render_clips.py backend/scripts/landing_case3/render_util.py` → sin salida. `grep -rn "AppData\|C:/" backend/scripts/landing_case3` → sin resultados.
 
 - [ ] **Step 8: Commit**
 

@@ -213,7 +213,7 @@ describe("failures", () => {
 describe("made-to-order designs", () => {
   const navarro = candidate({
     clip_id: "navarro-t1-16", clip_name: "NAVARRO™ T1 Recto 16,0 mm",
-    manufacturer: "NAVARRO™ (UNINAVARRA)", blade_length_mm: 16,
+    manufacturer: "NAVARRO™", blade_length_mm: 16,
     availability: "made_to_order",
     closing_force_min_g: 120, closing_force_max_g: 200, force_provisional: true,
   });

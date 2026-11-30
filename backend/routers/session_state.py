@@ -294,6 +294,9 @@ def save_session(
     ps.dicom_modality       = morpho["dicom_modality"]
     ps.file_size_kb         = file_size
     ps.size_bytes           = saved_session_size(req.session_id)
+    # La marca de urgencia solo se pone: guardar otra vez sin ella no la quita.
+    if req.urgencia:
+        ps.urgencia         = True
     ps.updated_at           = now
 
     db.commit()
@@ -362,6 +365,7 @@ async def list_sessions(
                 updated_at=ps.updated_at,
                 file_size_kb=ps.file_size_kb,
                 size_bytes=size_of_row(db, ps),
+                urgencia=ps.urgencia,
             )
         )
     return items
@@ -429,6 +433,7 @@ async def rename_saved_session(
         patient_name=ps.patient.full_name if ps.patient is not None else "",
         created_at=ps.created_at, updated_at=ps.updated_at,
         file_size_kb=ps.file_size_kb, size_bytes=size_of_row(db, ps),
+        urgencia=ps.urgencia,
     )
 
 
@@ -613,6 +618,7 @@ def _armar_resultado(sid: str, ps: "PlanningSession | None", db: Session, *,
         series=_restored_series(sid),
         centerline_mesh_url=cl_url,
         centerline_arc_mm=cl_arc,
+        urgencia=bool(ps.urgencia) if ps else False,
         **_restored_work(sid, ps, db),
     )
 

@@ -536,6 +536,8 @@ export interface SessionListItem {
   updated_at: string;
   file_size_kb: number;
   size_bytes: number;
+  /** Sesión abierta por la vía rápida de urgencia. */
+  urgencia?: boolean;
 }
 
 /** Nuevo nombre de una sesión guardada (1–256 caracteres, sin espacios en los extremos). */
@@ -1944,6 +1946,8 @@ export interface SessionSaveRequest {
   /** Tras «Reanudar», guardar sobre la sesión de la que salió en vez de
    *  añadir otra fila a «Sesiones guardadas» (por defecto, sí). */
   overwrite_origin?: boolean;
+  /** Marca la sesión como urgencia; solo se pone, nunca se quita. */
+  urgencia?: boolean;
 }
 
 export interface SessionSaveResult {
@@ -1978,6 +1982,8 @@ export interface SessionRestoreResult {
   threshold_lower?: number | null;
   centerline_mesh_url: string;      // "" when the session had no centreline
   centerline_arc_mm: number;
+  /** La sesión guardada es una urgencia (vía rápida). */
+  urgencia?: boolean;
   /* Lo hecho después de detectar (familia S); null = no se hizo. */
   treatment?: TreatmentDecisionResult | null;
   treatment_inputs?: TreatmentDecisionRequest | null;

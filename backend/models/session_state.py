@@ -45,6 +45,13 @@ class SessionSaveRequest(BaseModel):
             "instead of adding a new one. False saves it as a new session."
         ),
     )
+    urgencia: bool = Field(
+        False,
+        description=(
+            "La sesión viene de la vía rápida de urgencia. Marca la fila y nunca "
+            "la quita: omitirla en un guardado posterior no la desmarca."
+        ),
+    )
     # Ocho pasos desde que «Fabricación» entró antes del informe (índices 0–7).
     # El tope seguía en 6: guardar el progreso estando en el Informe se
     # rechazaba, y el botón del propio informe guardaba un 6, que ya es
@@ -162,6 +169,7 @@ class SessionRestoreResult(BaseModel):
     report_urls: ReportUrls | None = Field(
         None, description="Enlaces al PDF y al SR ya generados, si siguen en disco"
     )
+    urgencia: bool = Field(False, description="La sesión guardada es una urgencia (vía rápida)")
     lesion_confirmed: bool = Field(
         False,
         description=(
@@ -183,6 +191,7 @@ class SessionListItem(BaseModel):
     updated_at: datetime
     file_size_kb: float
     size_bytes: int = 0
+    urgencia: bool = False
 
 
 class SavedSessionRenameIn(BaseModel):

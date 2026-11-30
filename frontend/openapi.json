@@ -11059,6 +11059,11 @@
       "format": "date-time",
       "title": "Updated At",
       "type": "string"
+     },
+     "urgencia": {
+      "default": false,
+      "title": "Urgencia",
+      "type": "boolean"
      }
     },
     "required": [
@@ -11291,6 +11296,12 @@
       ],
       "description": "Las entradas clínicas con que se pidió (con el session_id nuevo)"
      },
+     "urgencia": {
+      "default": false,
+      "description": "La sesión guardada es una urgencia (vía rápida)",
+      "title": "Urgencia",
+      "type": "boolean"
+     },
      "window": {
       "anyOf": [
        {
@@ -11378,6 +11389,12 @@
       ],
       "description": "Clinical case this session belongs to",
       "title": "Study Id"
+     },
+     "urgencia": {
+      "default": false,
+      "description": "La sesión viene de la vía rápida de urgencia. Marca la fila y nunca la quita: omitirla en un guardado posterior no la desmarca.",
+      "title": "Urgencia",
+      "type": "boolean"
      }
     },
     "required": [

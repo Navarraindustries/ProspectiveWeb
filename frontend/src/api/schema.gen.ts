@@ -10319,6 +10319,11 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+            /**
+             * Urgencia
+             * @default false
+             */
+            urgencia: boolean;
         };
         /**
          * SessionRestoreResult
@@ -10448,6 +10453,12 @@ export interface components {
             treatment?: components["schemas"]["TreatmentDecisionResult"] | null;
             /** @description Las entradas clínicas con que se pidió (con el session_id nuevo) */
             treatment_inputs?: components["schemas"]["TreatmentDecisionRequest"] | null;
+            /**
+             * Urgencia
+             * @description La sesión guardada es una urgencia (vía rápida)
+             * @default false
+             */
+            urgencia: boolean;
             /** @description Ventana y nivel de los cortes; null = la del DICOM */
             window?: components["schemas"]["ViewerWindow"] | null;
         };
@@ -10491,6 +10502,12 @@ export interface components {
              * @description Clinical case this session belongs to
              */
             study_id?: number | null;
+            /**
+             * Urgencia
+             * @description La sesión viene de la vía rápida de urgencia. Marca la fila y nunca la quita: omitirla en un guardado posterior no la desmarca.
+             * @default false
+             */
+            urgencia: boolean;
         };
         /**
          * SessionSaveResult

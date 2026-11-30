@@ -21,7 +21,7 @@ from models import (
 )
 from services.database import get_db
 from services.isolated import CalculoCaido, run_isolated
-from services.access import ORIGIN_KEY, can_share_patient, is_admin, own_patient_ids, require_patient, session_row
+from services.access import ORIGIN_KEY, can_open_unassigned, can_share_patient, is_admin, own_patient_ids, require_patient, session_row
 from services.audit import (ACT_SAVED_SESSION_DELETED, ACT_SAVED_SESSION_RENAMED,
                             ACT_SESSION_SAVED,
                             audit_append, audit_patient)
@@ -506,13 +506,17 @@ async def restore_session(
     current_user: Annotated[User | None, Depends(get_current_user)],
 ) -> SessionRestoreResult:
     ps = db.query(PlanningSession).filter_by(session_id=session_id).first()
-    if ps is not None:
-        require_patient(db, current_user, ps.patient_id)
     if ps is None:
         raise HTTPException(
             status_code=404,
             detail="Esa sesión guardada no existe: puede que se haya borrado.",
         )
+    if ps.patient_id is None:
+        # Sin paciente no hay ficha que mande: la abre quien la abrió, o un administrador.
+        if not can_open_unassigned(current_user, session_id):
+            raise HTTPException(status_code=403, detail="No autorizado sobre esta sesión.")
+    else:
+        require_patient(db, current_user, ps.patient_id)
     if not has_saved_session(session_id):
         raise HTTPException(
             status_code=409,

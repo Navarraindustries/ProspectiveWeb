@@ -29,11 +29,11 @@ from models.patient import PatientSummary
 from services.audit import ACT_SESSION_ATTACHED, audit_append, audit_patient
 from services.auth_service import get_current_user
 from services.database import get_db
-from services.db_models import (ImagingStudy, LesionConfirmation, Patient,
+from services.db_models import (ImagingStudy, LesionConfirmation, Patient, PatientShare,
                                 PlanningSession, Study, User)
 from services.access import (can_access_patient, can_share_patient, own_patient_ids, require_patient,
                              session_row)
-from services.sessions import read_state, session_exists, session_lineage, session_subdir
+from services.sessions import read_state, session_exists, session_lineage, session_owner, session_subdir
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/sessions", tags=["sessions"])
@@ -336,6 +336,11 @@ async def attach_session(
                  LesionConfirmation.imaging_study_id.is_(None))
          .update({"imaging_study_id": img.id, "case_id": case.id, "patient_id": patient.id},
                  synchronize_session=False))
+    # Si la asigna otra persona, quien abrió la sesión sigue viendo al paciente.
+    dueno = session_owner(session_id)
+    if (dueno is not None and current_user is not None and dueno != current_user.id
+            and not db.query(PatientShare).filter_by(patient_id=patient.id, user_id=dueno).first()):
+        db.add(PatientShare(patient_id=patient.id, user_id=dueno))
     db.commit()
     db.refresh(patient)
 

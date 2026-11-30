@@ -6,7 +6,7 @@ import { ANEURYSM_LOCATIONS, LEGACY_BASILAR, LEGACY_BASILAR_LABEL } from "../../
 import type { AneurysmLocation, ClinicalSiteResult, LongitudinalResult } from "../../api/types";
 import { Badge, riskVariant } from "../Badge";
 import { MorphoRiskBadge, MORPHO_RISK_CRITERIA } from "./MorphoRiskBadge";
-import { PHASES_CUTS, crossedCut, isProvisional, nearCut } from "./diameterCut";
+import { CUT_MARGIN_MM, PHASES_CUTS, crossedCut, isProvisional, nearCut } from "./diameterCut";
 import { Button } from "../Button";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { NEEDS_MORPHOMETRY } from "../../pipeline/steps";
@@ -72,6 +72,33 @@ export function notaMargen(linealMm: number): string {
   return `± = margen por la resolución del estudio: un vóxel de la malla (${cifraCorta(linealMm)} mm, ` +
     "su lado mayor) en cada longitud, propagado al volumen, al área y a los cocientes. " +
     "No cuenta el umbral de la segmentación ni dónde se marcó el cuello.";
+}
+
+/** El aviso de un Ø máximo junto a un corte de PHASES.
+ *
+ *  Sin margen conocido, el de siempre: «un error de menos de 1 mm cambia de
+ *  tramo». Con margen, la distancia al corte frente al ± que se ve en la
+ *  fila: decía «menos de 1 mm» justo encima de un «± 0,3». Fuera del margen
+ *  se sigue avisando, porque el margen no cuenta el umbral de la segmentación
+ *  ni el cuello marcado. */
+export function avisoCorteTexto(x: number, corte: number, margen: number | null, cuerpo: number | null): string {
+  const cola = cuerpo != null && crossedCut(x, cuerpo, [corte]) != null
+    ? `, y con el Ø del cuerpo (${cifra(cuerpo, 1)} mm) ya cae al otro lado.`
+    : ".";
+  const margenTxt = margen != null && margen > 0 ? margenTexto(margen, 1) : undefined;
+  if (!margenTxt) {
+    return `Ø máximo junto al corte de ${corte} mm de PHASES: un error de medida de menos de 1 mm cambia de tramo${cola}`;
+  }
+  // Se comparan las cifras tal como se leen (a una décima): con las crudas
+  // podía salir «a 0,3 mm…, fuera del margen de ± 0,3».
+  const d = Math.round(Math.abs(x - corte) * 10) / 10;
+  const mr = Math.round((margen ?? 0) * 10) / 10;
+  const donde = d === 0
+    ? `Ø máximo sobre el corte de ${corte} mm de PHASES`
+    : `Ø máximo a ${cifra(d, 1)} mm del corte de ${corte} mm de PHASES`;
+  return d <= mr
+    ? `${donde}, dentro de su margen de ± ${margenTxt} mm: puede caer a cualquier lado del corte${cola}`
+    : `${donde}, fuera del margen por resolución (± ${margenTxt} mm), pero el umbral de la segmentación o el cuello marcado pueden moverlo más${cola}`;
 }
 
 /** «(1,2; 4,6; −7,9) mm»: coma decimal y punto y coma entre ejes, para que
@@ -271,15 +298,17 @@ export function MorphometryPanel({ onNext, children }: { onNext: () => void; chi
   // miden también vaso padre; se marcan como provisionales aquí, en PHASES y
   // (desde el backend) en la nota de Decisión.
   const provisional = isProvisional(m?.warning);
-  // F1-13: a menos de 1 mm de un corte de PHASES el error de medida cambia el
-  // tramo; si el Ø del cuerpo cae al otro lado, se dice con su cifra.
-  const corte = m ? nearCut(m.max_diameter_mm, PHASES_CUTS) : null;
+  // F1-13: cerca de un corte de PHASES el error de medida cambia el tramo; si
+  // el Ø del cuerpo cae al otro lado, se dice con su cifra. Se avisa a menos
+  // de 1 mm, o del margen si es mayor (un vóxel grueso): el margen solo cuenta
+  // la resolución, así que no estrecha la ventana.
+  const lineal = mg?.lineal_mm ?? null;
+  const corte = m
+    ? nearCut(m.max_diameter_mm, PHASES_CUTS, Math.max(CUT_MARGIN_MM, lineal ?? 0))
+    : null;
   const bodyMm = m?.body_max_diameter_mm ?? null;
   const avisoCorte = m && corte != null
-    ? `Ø máximo junto al corte de ${corte} mm de PHASES: un error de medida de menos de 1 mm cambia de tramo` +
-      (bodyMm != null && crossedCut(m.max_diameter_mm, bodyMm, [corte]) != null
-        ? `, y con el Ø del cuerpo (${cifra(bodyMm, 1)} mm) ya cae al otro lado.`
-        : ".")
+    ? avisoCorteTexto(m.max_diameter_mm, corte, lineal, bodyMm)
     : null;
 
   // El bloque «Plano de cuello»: con una medida que refinar o, con un

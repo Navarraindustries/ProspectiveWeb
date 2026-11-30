@@ -23,7 +23,8 @@ vi.mock("../../api/client", () => ({
 }));
 
 import { api } from "../../api/client";
-import { MorphometryPanel, margenTexto, notaMargen, siteChangeNotice } from "./MorphometryPanel";
+import { MorphometryPanel, avisoCorteTexto, margenTexto, notaMargen, siteChangeNotice } from "./MorphometryPanel";
+import { nearCut } from "./diameterCut";
 import { PlanningProvider, usePlanning } from "../../store/planning";
 import type { MorphometryResult } from "../../api/types";
 
@@ -634,5 +635,58 @@ describe("el margen de error junto a cada cifra", () => {
 
   it("notaMargen da el vóxel sin ceros de relleno", () => {
     expect(notaMargen(0.7)).toContain("(0,7 mm, su lado mayor)");
+  });
+});
+
+/* El aviso del corte de PHASES decía «un error de medida de menos de 1 mm»
+   justo encima de un «± 0,3» (Case 3, 30-11). Con margen conocido dice la
+   distancia al corte frente a ese margen. */
+describe("el aviso de corte con el margen real", () => {
+  it("dentro del margen: puede caer a cualquier lado", () => {
+    const t = avisoCorteTexto(10.2, 10, 0.322, null);
+    expect(t).toBe("Ø máximo a 0,2 mm del corte de 10 mm de PHASES, dentro de su margen de ± 0,3 mm: puede caer a cualquier lado del corte.");
+  });
+
+  it("fuera del margen sigue avisando: el margen no cuenta la segmentación ni el cuello", () => {
+    const t = avisoCorteTexto(9.4, 10, 0.322, null);
+    expect(t).toContain("a 0,6 mm del corte de 10 mm");
+    expect(t).toContain("fuera del margen por resolución (± 0,3 mm)");
+    expect(t).toContain("umbral de la segmentación o el cuello marcado");
+  });
+
+  it("compara las cifras como se leen: a 0,3 de un ± 0,3 es dentro", () => {
+    expect(avisoCorteTexto(10.34, 10, 0.32, null)).toContain("a 0,3 mm del corte de 10 mm de PHASES, dentro de su margen");
+  });
+
+  it("encima del corte lo dice así", () => {
+    expect(avisoCorteTexto(10.02, 10, 0.3, null)).toContain("Ø máximo sobre el corte de 10 mm");
+  });
+
+  it("conserva la cola del Ø del cuerpo", () => {
+    expect(avisoCorteTexto(10.2, 10, 0.322, 7.9)).toMatch(/, y con el Ø del cuerpo \(7,9 mm\) ya cae al otro lado\.$/);
+  });
+
+  it("sin margen, el texto de siempre", () => {
+    expect(avisoCorteTexto(9.5, 10, null, null)).toBe(
+      "Ø máximo junto al corte de 10 mm de PHASES: un error de medida de menos de 1 mm cambia de tramo.");
+  });
+
+  it("en el panel, con el margen de la medida", async () => {
+    withMorphometry({ ...openCap, max_diameter_mm: 10.2, margen: { lineal_mm: 0.322, volumen_mm3: null, area_mm2: null, dnr: null, ar: null, bf: null } } as unknown as MorphometryResult);
+    expect(await screen.findByText(/dentro de su margen de ± 0,3 mm/)).toBeInTheDocument();
+    expect(screen.queryByText(/menos de 1 mm/)).not.toBeInTheDocument();
+  });
+
+  it("un vóxel grueso abre la ventana del aviso; uno fino no la estrecha", async () => {
+    // 11,3 está a 1,3 del corte de 10: con ± 1,5 avisa; con ± 0,3, a 0,8, también.
+    expect(nearCut(11.3, [10], 1.5)).toBe(10);
+    expect(nearCut(11.3, [10])).toBeNull();
+    withMorphometry({ ...openCap, max_diameter_mm: 11.3, margen: { lineal_mm: 1.5, volumen_mm3: null, area_mm2: null, dnr: null, ar: null, bf: null } } as unknown as MorphometryResult);
+    expect(await screen.findByText(/a 1,3 mm del corte de 10 mm de PHASES, dentro de su margen de ± 1,5 mm/)).toBeInTheDocument();
+  });
+
+  it("con ± 0,3 el aviso sigue saliendo a 0,8 mm del corte", async () => {
+    withMorphometry({ ...openCap, max_diameter_mm: 10.8, margen: { lineal_mm: 0.322, volumen_mm3: null, area_mm2: null, dnr: null, ar: null, bf: null } } as unknown as MorphometryResult);
+    expect(await screen.findByText(/a 0,8 mm del corte de 10 mm de PHASES, fuera del margen/)).toBeInTheDocument();
   });
 });

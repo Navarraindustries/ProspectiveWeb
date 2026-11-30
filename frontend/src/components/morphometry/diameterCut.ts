@@ -30,12 +30,12 @@ export const UIATS_CUTS = [...new Set([...UIATS_DIAMETER_CUTS, ...UIATS_SIZE_RIS
 /** Distancia a un corte por debajo de la cual se avisa: el orden del error de medida. */
 export const CUT_MARGIN_MM = 1;
 
-/** El corte más cercano a menos de 1 mm, o null. */
-export function nearCut(x: number, cuts: readonly number[]): number | null {
+/** El corte más cercano a menos de *tol* mm (1 por defecto), o null. */
+export function nearCut(x: number, cuts: readonly number[], tol: number = CUT_MARGIN_MM): number | null {
   if (!(x > 0)) return null;
   let best: number | null = null;
   for (const c of cuts) {
-    if (Math.abs(x - c) < CUT_MARGIN_MM && (best === null || Math.abs(x - c) < Math.abs(x - best))) best = c;
+    if (Math.abs(x - c) < tol && (best === null || Math.abs(x - c) < Math.abs(x - best))) best = c;
   }
   return best;
 }

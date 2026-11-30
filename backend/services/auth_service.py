@@ -21,7 +21,11 @@ from typing import Annotated
 
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from jose import JWTError, jwt
+# PyJWT. python-jose quedó sin mantenimiento y con vulnerabilidades sin
+# arreglo (también en su dependencia ecdsa); los tokens HS256 son los mismos,
+# así que las sesiones abiertas siguen valiendo.
+import jwt
+from jwt import InvalidTokenError as JWTError
 import bcrypt
 from sqlalchemy.orm import Session
 

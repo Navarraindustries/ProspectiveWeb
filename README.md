@@ -184,7 +184,7 @@ rotacional 3D.
 | API framework | FastAPI 0.110+ with Uvicorn |
 | Medical imaging | SimpleITK 2.3, VTK 9.3, pydicom 2.4, scipy 1.12, Pillow 10 |
 | Mesh processing | VTK (Marching Cubes, smoothing, decimation, STL export) |
-| Auth | python-jose (JWT HS256), passlib + bcrypt 4.x |
+| Auth | PyJWT (JWT HS256), bcrypt 4.x |
 | Database | SQLAlchemy 2.0 + SQLite (WAL mode) |
 | Report generation | reportlab 4.x (PDF), pydicom (DICOM SR) |
 | Study archive | local filesystem; AWS S3 unfinished (see Security notes) |

@@ -124,7 +124,7 @@ def session_patient_id(db: Session, session_id: str) -> Optional[int]:
     return ps.patient_id if ps is not None else None
 
 
-def can_access_session(db: Session, user: Optional[User], session_id: str, *, reclamar: bool = True) -> bool:
+def can_access_session(db: Session, user: Optional[User], session_id: str) -> bool:
     """La regla de una sesión, viva o guardada.
 
     - Ligada a un paciente: quien ve a ese paciente.
@@ -132,19 +132,20 @@ def can_access_session(db: Session, user: Optional[User], session_id: str, *, re
       bastaba conocer su identificador, que viaja en los nombres de los
       ficheros descargados y en los registros.
     - Sin paciente ni dueño (sesiones abiertas antes de guardar el dueño):
-      queda para el primero que la usa, para no cortar el trabajo en curso
-      (salvo con `reclamar=False`: mirar no la hace de nadie).
+      queda para el primero que la usa, para no cortar el trabajo en curso.
+      Solo se reclama una sesión viva: una que existe solo como copia guardada
+      no se la queda quien la toque por otra ruta; la abre un administrador.
     """
     if is_admin(user):
         return True
     ps = session_row(db, session_id)
     if ps is not None and ps.patient_id is not None:
         return can_access_patient(db, user, ps.patient_id)
-    from services.sessions import has_saved_session, session_exists, session_owner, set_session_owner
+    from services.sessions import session_exists, session_owner, set_session_owner
     dueno = session_owner(session_id)
     if dueno is not None:
         return dueno == user.id
-    if reclamar and (session_exists(session_id) or has_saved_session(session_id)):
+    if session_exists(session_id):
         set_session_owner(session_id, user.id)
     return True
 
@@ -161,12 +162,12 @@ def can_open_unassigned(user: Optional[User], session_id: str) -> bool:
     return user is not None and dueno is not None and dueno == user.id
 
 
-def require_session(db: Session, user: Optional[User], session_id: str, *, reclamar: bool = True) -> None:
+def require_session(db: Session, user: Optional[User], session_id: str) -> None:
     """403 si este usuario no puede usar la sesión (ver can_access_session).
 
     Con paciente, el motivo es el paciente, y se dice igual que en el resto de
     la aplicación."""
-    if can_access_session(db, user, session_id, reclamar=reclamar):
+    if can_access_session(db, user, session_id):
         return
     if session_patient_id(db, session_id) is not None:
         raise HTTPException(status_code=403, detail="No autorizado sobre este paciente.")
@@ -218,11 +219,8 @@ async def require_session_params(request: Request, user: User = Depends(require_
     from services.sessions import touch_session
     db = SessionLocal()
     try:
-        # Reanudar una guardada sin dueño no la reclama: lo decide
-        # `restore_session` (can_open_unassigned).
-        reclamar = not request.url.path.endswith("/restore")
         for sid in sorted(sesiones):
-            require_session(db, user, sid, reclamar=reclamar)
+            require_session(db, user, sid)
             # Usarla la mantiene viva: el barrido borra por inactividad.
             touch_session(sid)
         for cid in sorted(casos):

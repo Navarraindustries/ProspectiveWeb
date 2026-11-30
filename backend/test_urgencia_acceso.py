@@ -67,11 +67,15 @@ def test_restore_sin_paciente_del_dueno_y_admin_200():
 def test_restore_sin_paciente_ni_dueno_solo_admin():
     a, _ = _medico(); b, _ = _medico()
     sid = _guardada_de(a)
-    for d in (session_dir(sid), _saved(sid)):
-        (d / OWNER_FILE).unlink(missing_ok=True)
+    shutil.rmtree(session_dir(sid))          # solo queda la copia guardada
+    (_saved(sid) / OWNER_FILE).unlink(missing_ok=True)
+    assert session_owner(sid) is None
+    # Tocar la guardada por otra ruta tampoco la hace de B.
+    b.get("/api/ground-truth/current", params={"session_id": sid})
     assert session_owner(sid) is None
     assert b.post(f"/api/sessions/{sid}/restore").status_code == 403
     assert admin.post(f"/api/sessions/{sid}/restore").status_code == 200
+    assert session_owner(sid) is None
 
 
 def test_el_dueno_viaja_a_la_guardada():
@@ -95,6 +99,40 @@ def test_asignar_por_otro_comparte_con_quien_abrio():
         assert can_access_patient(db, db.get(User, uid), pid)
     finally:
         db.close()
+
+
+def test_asignar_tras_reanudar_comparte_con_el_abridor_original():
+    a, uid = _medico()
+    sid = _guardada_de(a)
+    nuevo = admin.post(f"/api/sessions/{sid}/restore").json()["session_id"]
+    r = admin.post(f"/api/sessions/{nuevo}/attach", json={
+        "new_patient": {"surname": "Reanudada", "hospital_id": f"HC-{uuid.uuid4().hex[:8]}"},
+        "new_case": {"dx_principal": "Aneurisma"}})
+    assert r.status_code == 200, r.text
+    db = SessionLocal()
+    try:
+        assert db.query(PatientShare).filter_by(patient_id=r.json()["patient"]["id"], user_id=uid).count() == 1
+    finally:
+        db.close()
+
+
+def test_el_compartido_automatico_deja_quien_lo_asigno_y_auditoria():
+    import json
+    from services.audit import SkullChain
+    a, uid = _medico()
+    sid = _guardada_de(a)
+    r = admin.post(f"/api/sessions/{sid}/attach", json={
+        "new_patient": {"surname": "Auditada", "hospital_id": f"HC-{uuid.uuid4().hex[:8]}"},
+        "new_case": {"dx_principal": "Aneurisma"}})
+    pid = r.json()["patient"]["id"]
+    db = SessionLocal()
+    try:
+        asignador = db.query(User).filter_by(username="admin").one().id
+        assert db.query(PatientShare).filter_by(patient_id=pid, user_id=uid).one().shared_by == asignador
+    finally:
+        db.close()
+    bloques = [b for b in SkullChain.instance().get_all_blocks() if b["action"] == "PATIENT_SHARED"]
+    assert json.loads(bloques[-1]["payload_json"]) == {"patient_id": pid, "user_ids": [uid]}
 
 
 def test_asignar_el_mismo_no_crea_compartido():

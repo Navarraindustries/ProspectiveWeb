@@ -67,10 +67,10 @@ def _f(raw: str) -> float:
         return 0.0
 
 
-def resolucion_sesion(session_id: str) -> Resolucion:
-    from services.sessions import read_state, session_subdir
+def _malla(session_id: str, r: Resolucion) -> Resolucion:
+    """Rellena en *r* el vóxel del volumen segmentado y el factor de la malla."""
+    from services.sessions import read_state
 
-    r = Resolucion()
     sp = tuple(_f(read_state(session_id, f"dicom.spacing_{k}", "")) for k in "xyz")
     # Sin malla no hay medida que acompañar: el vóxel del DICOM cargado solo
     # no dice nada de una morfometría que no existe.
@@ -81,6 +81,22 @@ def resolucion_sesion(session_id: str) -> Resolucion:
         except ValueError:
             r.factor = 1
         r.preprocesado = bool(read_state(session_id, "preprocess.ops", ""))
+    return r
+
+
+def lado_malla_mm(session_id: str) -> float | None:
+    """El lado mayor del vóxel de la malla: el margen de una longitud medida en ella.
+
+    Solo lee el estado; sin la línea central ni el barrido de ramas, que
+    `resolucion_sesion` sí abre. Lo usa la morfometría en cada respuesta.
+    """
+    return _malla(session_id, Resolucion()).lado_mayor_mm
+
+
+def resolucion_sesion(session_id: str) -> Resolucion:
+    from services.sessions import session_subdir
+
+    r = _malla(session_id, Resolucion())
 
     try:
         from services.centerline import voxel_linea

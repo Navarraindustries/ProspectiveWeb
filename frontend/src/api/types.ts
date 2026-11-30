@@ -1100,7 +1100,23 @@ export interface AneurysmDetectionResult {
 
 export type RiskLabel = "Alto" | "Moderado" | "Bajo";
 
+/** El ± de cada medida por la resolución de la malla (backend
+ *  services/margen_medida.py), el mismo de la nota del informe. Cota del error
+ *  de discretización: no cuenta el umbral de la segmentación ni dónde se marcó
+ *  el cuello. Un campo en null es una medida sin margen. */
+export interface MargenMedida {
+  /** ± de toda longitud: el lado mayor del vóxel de la malla. */
+  lineal_mm: number;
+  volumen_mm3: number | null;
+  area_mm2: number | null;
+  dnr: number | null;
+  ar: number | null;
+  bf: number | null;
+}
+
 export interface MorphometryResult {
+  /** null sin vóxel conocido; falta en las sesiones medidas antes. */
+  margen?: MargenMedida | null;
   volume_mm3: number;
   surface_area_mm2: number;
   eq_sphere_diam_mm: number;

@@ -2269,9 +2269,22 @@ def _morfometria_sin_cerrojo(
     if sac_name and (vtp_path.parent / sac_name).exists():
         sac_url = f"{mesh_url(session_id, sac_name)}?v={int(time.time() * 1000)}"
 
+    # El ± de cada cifra, el mismo de la nota del informe: la pantalla lo
+    # enseña junto a la medida (services/margen_medida.py).
+    from services.margen_medida import margen_morfometria
+    from services.resolucion import lado_malla_mm
+    margen = margen_morfometria(
+        lado_malla_mm(session_id),
+        volume_valid=volume_valid, neck_valid=neck_valid,
+        surface_area_mm2=mr.surface_area_mm2, eq_sphere_diam_mm=mr.eq_sphere_diam_mm,
+        dome_width_mm=mr.dome_width_mm, neck_mm=mr.neck_diameter_mm,
+        dome_height_mm=mr.dome_height_mm, dnr=mr.dome_to_neck_ratio, ar=mr.aspect_ratio,
+    )
+
     return MorphometryResult(
         sac_mesh_url      = sac_url,
         body_max_diameter_mm = body_max,
+        margen            = margen,
         volume_mm3        = round(mr.volume_mm3,        2),
         surface_area_mm2  = round(mr.surface_area_mm2,  2),
         eq_sphere_diam_mm = round(mr.eq_sphere_diam_mm, 3),

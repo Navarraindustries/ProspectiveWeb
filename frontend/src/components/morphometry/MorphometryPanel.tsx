@@ -25,7 +25,7 @@ import { LongitudinalChart } from "./LongitudinalChart";
 import { usePlanning } from "../../store/planning";
 import type { MorphometryResult } from "../../api/types";
 import { MANUAL_NO_SAC, isManual } from "../planning/detectCopy";
-import { cifra, coordenadas } from "../../lib/numero";
+import { cifra, cifraCorta, coordenadas } from "../../lib/numero";
 
 /* PHASES, ELAPSS y UIATS pasaron a Decisión (`planning/EscalasClinicas`):
    son escalas que piden datos del paciente, no medidas de forma (decidido el 11-11). */
@@ -57,6 +57,21 @@ function siteOptions(current: string | null | undefined) {
   if (current !== LEGACY_BASILAR) return opts;
   const at = opts.findIndex((o) => o.value === "Punta basilar");
   return [...opts.slice(0, at), { value: LEGACY_BASILAR, label: LEGACY_BASILAR_LABEL }, ...opts.slice(at)];
+}
+
+/** El margen de una fila ya formateado, o undefined si no hay (sin vóxel
+ *  conocido, medida anulada o un margen que se redondea a cero). */
+export function margenTexto(x: number | null | undefined, decimales: number): string | undefined {
+  if (x == null || !(x > 0)) return undefined;
+  const txt = cifra(x, decimales);
+  return /[1-9]/.test(txt) ? txt : undefined;
+}
+
+/** La nota que explica el ± de las filas. */
+export function notaMargen(linealMm: number): string {
+  return `± = margen por la resolución del estudio: un vóxel de la malla (${cifraCorta(linealMm)} mm, ` +
+    "su lado mayor) en cada longitud, propagado al volumen, al área y a los cocientes. " +
+    "No cuenta el umbral de la segmentación ni dónde se marcó el cuello.";
 }
 
 /** «(1,2; 4,6; −7,9) mm»: coma decimal y punto y coma entre ejes, para que
@@ -249,6 +264,9 @@ export function MorphometryPanel({ onNext, children }: { onNext: () => void; chi
   const shapeOk = volOk && neckOk;
   // F1-151: sin ningún índice de forma medido la etiqueta no tiene de qué salir.
   const riskMeasured = volOk || neckOk;
+  // El ± de cada cifra por la resolución de la malla, el mismo de la nota del
+  // informe. Una fila en «—» no lleva margen: se pasa solo con su grupo válido.
+  const mg = m?.margen ?? null;
   // F1-157: con el saco hasta el límite del recorte, Ø, volumen e índices
   // miden también vaso padre; se marcan como provisionales aquí, en PHASES y
   // (desde el backend) en la nota de Decisión.
@@ -491,6 +509,7 @@ export function MorphometryPanel({ onNext, children }: { onNext: () => void; chi
                     visor, que no consulta la bandera, seguía anotándolo en 3D. */}
                 <div title={MORE_TIP.dmax}>
                   <Metric label="Ø máximo" value={(m.reliable ? <Odometro value={m.max_diameter_mm} decimals={1} /> : cifra(m.max_diameter_mm, 1))} unit=" mm"
+                          margin={margenTexto(mg?.lineal_mm, 1)}
                           badge={provisional ? ["provisional", "warning"] : undefined} />
                 </div>
                 {avisoCorte && (
@@ -501,22 +520,27 @@ export function MorphometryPanel({ onNext, children }: { onNext: () => void; chi
                 {/* El mismo Ø sin ramas finas pegadas al saco: si se separa del de
                     arriba, el aviso explica por qué (services/sac_body.py). */}
                 {m.body_max_diameter_mm != null && (
-                  <Metric label="Ø máximo del cuerpo (sin ramas finas)" value={(m.reliable ? <Odometro value={m.body_max_diameter_mm} decimals={1} /> : cifra(m.body_max_diameter_mm, 1))} unit=" mm" />
+                  <Metric label="Ø máximo del cuerpo (sin ramas finas)" value={(m.reliable ? <Odometro value={m.body_max_diameter_mm} decimals={1} /> : cifra(m.body_max_diameter_mm, 1))} unit=" mm" margin={margenTexto(mg?.lineal_mm, 1)} />
                 )}
-                <Metric label="Cuello" value={neckOk ? (m.reliable ? <Odometro value={m.neck_mm} decimals={1} /> : cifra(m.neck_mm, 1)) : "—"} unit={neckOk ? " mm" : ""} />
-                <Metric label="Altura de domo" value={neckOk ? (m.reliable ? <Odometro value={m.dome_height_mm} decimals={1} /> : cifra(m.dome_height_mm, 1)) : "—"} unit={neckOk ? " mm" : ""} />
+                <Metric label="Cuello" value={neckOk ? (m.reliable ? <Odometro value={m.neck_mm} decimals={1} /> : cifra(m.neck_mm, 1)) : "—"} unit={neckOk ? " mm" : ""}
+                        margin={neckOk ? margenTexto(mg?.lineal_mm, 1) : undefined} />
+                <Metric label="Altura de domo" value={neckOk ? (m.reliable ? <Odometro value={m.dome_height_mm} decimals={1} /> : cifra(m.dome_height_mm, 1)) : "—"} unit={neckOk ? " mm" : ""}
+                        margin={neckOk ? margenTexto(mg?.lineal_mm, 1) : undefined} />
                 {/* P17: el numerador del DNR y del BF. Las sesiones medidas antes
                     no lo traen y la fila no sale. */}
                 {m.dome_width_mm != null && (
                   <div title={MORE_TIP.dome}>
-                    <Metric label="Ancho del domo" value={neckOk && m.dome_width_mm > 0 ? cifra(m.dome_width_mm, 1) : "—"} unit={neckOk && m.dome_width_mm > 0 ? " mm" : ""} />
+                    <Metric label="Ancho del domo" value={neckOk && m.dome_width_mm > 0 ? cifra(m.dome_width_mm, 1) : "—"} unit={neckOk && m.dome_width_mm > 0 ? " mm" : ""}
+                            margin={neckOk && m.dome_width_mm > 0 ? margenTexto(mg?.lineal_mm, 1) : undefined} />
                   </div>
                 )}
                 <Metric label="Volumen" value={volOk ? (m.reliable ? <Odometro value={m.volume_mm3} decimals={1} /> : cifra(m.volume_mm3, 1)) : "—"} unit={volOk ? " mm³" : ""}
+                        margin={volOk ? margenTexto(mg?.volumen_mm3, 1) : undefined}
                         badge={provisional && volOk ? ["provisional", "warning"] : undefined} />
                 {/* F1-159: con la malla abierta el área es la del parche, no la del
                     saco, igual que el volumen: «—» como el resto del grupo. */}
-                <Metric label="Área superficie" value={volOk ? (m.reliable ? <Odometro value={m.surface_area_mm2} decimals={1} /> : cifra(m.surface_area_mm2, 1)) : "—"} unit={volOk ? " mm²" : ""} />
+                <Metric label="Área superficie" value={volOk ? (m.reliable ? <Odometro value={m.surface_area_mm2} decimals={1} /> : cifra(m.surface_area_mm2, 1)) : "—"} unit={volOk ? " mm²" : ""}
+                        margin={volOk ? margenTexto(mg?.area_mm2, 1) : undefined} />
                 {/* F1-160/161/162: un corte por índice, el mismo que la etiqueta de
                     riesgo y Decisión (thresholds.ts), con su fuente en el tooltip.
                     El BF decía «Cuello ancho» justo con el cuello estrecho. */}
@@ -524,6 +548,7 @@ export function MorphometryPanel({ onNext, children }: { onNext: () => void; chi
                   <Metric
                     label="DNR"
                     value={neckOk ? cifra(m.dnr, 2) : "—"}
+                    margin={neckOk ? margenTexto(mg?.dnr, 2) : undefined}
                     badge={!neckOk ? ["sin medir", "outline"] : badgeFor("dnr", m.dnr)}
                   />
                 </div>
@@ -531,6 +556,7 @@ export function MorphometryPanel({ onNext, children }: { onNext: () => void; chi
                   <Metric
                     label="AR"
                     value={neckOk ? cifra(m.ar, 2) : "—"}
+                    margin={neckOk ? margenTexto(mg?.ar, 2) : undefined}
                     badge={!neckOk ? ["sin medir", "outline"] : badgeFor("ar", m.ar)}
                   />
                 </div>
@@ -538,9 +564,15 @@ export function MorphometryPanel({ onNext, children }: { onNext: () => void; chi
                   <Metric
                     label="BF"
                     value={neckOk ? cifra(m.bf, 2) : "—"}
+                    margin={neckOk ? margenTexto(mg?.bf, 2) : undefined}
                     badge={!neckOk ? ["sin medir", "outline"] : badgeFor("bf", m.bf)}
                   />
                 </div>
+                {mg && (
+                  <div data-nota-margen style={{ fontSize: 12, color: "var(--muted-foreground)", lineHeight: 1.5, margin: "6px 0" }}>
+                    {notaMargen(mg.lineal_mm)}
+                  </div>
+                )}
                 {/* F1-151 / F1-68: la etiqueta de forma, con su criterio y separada
                     del riesgo de rotura de la pestaña de al lado. */}
                 <div data-fila-riesgo title={riskMeasured ? MORPHO_RISK_CRITERIA : undefined}>
@@ -599,7 +631,8 @@ export function MorphometryPanel({ onNext, children }: { onNext: () => void; chi
                       <Metric label="Compacidad (Wadell)" value={volOk ? cifra(m.compactness, 2) : "—"} badge={!volOk ? ["sin medir", "outline"] : undefined} />
                     </div>
                     <div title={MORE_TIP.eq}>
-                      <Metric label="Ø esfera equivalente" value={volOk ? cifra(m.eq_sphere_diam_mm, 1) : "—"} unit={volOk ? " mm" : ""} />
+                      <Metric label="Ø esfera equivalente" value={volOk ? cifra(m.eq_sphere_diam_mm, 1) : "—"} unit={volOk ? " mm" : ""}
+                              margin={volOk ? margenTexto(mg?.lineal_mm, 1) : undefined} />
                     </div>
                   </Collapsible>
                 </div>

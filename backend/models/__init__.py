@@ -42,6 +42,7 @@ from .detection import (
     AneurysmCandidate,
     AneurysmDetectionResult,
     DetectionDiagnostics,
+    MargenMedida,
     MorphometryResult,
     NeckPlaneRequest,
     Position3D,
@@ -93,7 +94,7 @@ __all__ = [
     "CoilLibraryItem", "CoilPlacement", "CoilPlanRequest", "CoilPlanResult",
     "CoilPreviewRequest", "CoilPreviewResult", "CoilPreviewRow",
     # detection
-    "AneurysmCandidate", "AneurysmDetectionResult", "DetectionDiagnostics", "MorphometryResult", "NeckPlaneRequest", "Position3D", "Veto",
+    "AneurysmCandidate", "AneurysmDetectionResult", "DetectionDiagnostics", "MargenMedida", "MorphometryResult", "NeckPlaneRequest", "Position3D", "Veto",
     # dicom
     "CalidadEstudio", "SeriesInfo", "SpacingXYZ", "UploadResult",
     # longitudinal

@@ -88,6 +88,7 @@ export type Contrato = [
   Cabe<Completo<S["LongitudinalEntry"]>, ui.LongitudinalEntry>,
   Cabe<Completo<S["LongitudinalResult"]>, ui.LongitudinalResult>,
   Cabe<Completo<S["ManufactureSpecOut"]>, ui.ManufactureSpecOut>,
+  Cabe<Completo<S["MargenMedida"]>, ui.MargenMedida>,
   Cabe<Completo<S["MeshCropRequest"]>, ui.MeshCropRequest>,
   Cabe<Completo<S["MeshCropResult"]>, ui.MeshCropResult>,
   Cabe<Completo<S["MeshRestoreResult"]>, ui.MeshRestoreResult>,

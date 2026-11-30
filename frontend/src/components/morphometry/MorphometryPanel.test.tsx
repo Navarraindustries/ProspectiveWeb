@@ -23,7 +23,7 @@ vi.mock("../../api/client", () => ({
 }));
 
 import { api } from "../../api/client";
-import { MorphometryPanel, siteChangeNotice } from "./MorphometryPanel";
+import { MorphometryPanel, margenTexto, notaMargen, siteChangeNotice } from "./MorphometryPanel";
 import { PlanningProvider, usePlanning } from "../../store/planning";
 import type { MorphometryResult } from "../../api/types";
 
@@ -579,5 +579,60 @@ describe("P17: tamaño, ancho del domo, EI y NSI", () => {
     expect(ei.textContent).toContain("—");
     const nsi = screen.getByText("NSI · No-esfericidad").closest("[title]") as HTMLElement;
     expect(nsi.textContent).toContain("—");
+  });
+});
+
+/* El médico que trabajó en Japón pidió que la herramienta rinda con estudios
+   de 64 filas: con un vóxel de 1 mm el margen dobla al de uno de 0,5. El
+   informe lo decía en una nota; la pantalla, junto a cada cifra. */
+describe("el margen de error junto a cada cifra", () => {
+  const margen = { lineal_mm: 0.62, volumen_mm3: 69.84, area_mm2: 33.26, dnr: 0.21, ar: 0.17, bf: 0.21 };
+  const conMargen = {
+    ...openCap, volume_mm3: 310.2, eq_sphere_diam_mm: 8.4, compactness: 0.72,
+    volume_valid: true, neck_valid: true, margen,
+  } as unknown as MorphometryResult;
+
+  const margenes = (c: HTMLElement) => [...c.querySelectorAll("[data-margen]")].map((e) => e.textContent?.trim());
+
+  it("cada longitud, el volumen, el área y los cocientes llevan su ±", async () => {
+    const { container } = withMorphometry(conMargen);
+    await screen.findByText("310,2");
+    // Ø máximo, cuello y altura (0,6), volumen, área, DNR, AR y BF.
+    expect(margenes(container)).toEqual(["± 0,6", "± 0,6", "± 0,6", "± 69,8", "± 33,3", "± 0,21", "± 0,17", "± 0,21"]);
+  });
+
+  it("una nota dice de dónde sale y qué no cuenta", async () => {
+    const { container } = withMorphometry(conMargen);
+    await screen.findByText("310,2");
+    const nota = container.querySelector("[data-nota-margen]")?.textContent ?? "";
+    expect(nota).toContain("0,62 mm");
+    expect(nota).toContain("No cuenta el umbral de la segmentación");
+  });
+
+  it("una fila sin medir no lleva margen", async () => {
+    const abierta = { ...openCap, margen: { ...margen, volumen_mm3: null, area_mm2: null } } as unknown as MorphometryResult;
+    const { container } = withMorphometry(abierta);
+    await screen.findByText("7,0");
+    // Ø máximo, cuello, altura y los tres cocientes; ni volumen ni área.
+    expect(margenes(container)).toEqual(["± 0,6", "± 0,6", "± 0,6", "± 0,21", "± 0,17", "± 0,21"]);
+  });
+
+  it("sin vóxel conocido no se inventa: ni ± ni nota", async () => {
+    const { container } = withMorphometry({ ...conMargen, margen: null } as MorphometryResult);
+    await screen.findByText("310,2");
+    expect(container.querySelector("[data-margen]")).toBeNull();
+    expect(container.querySelector("[data-nota-margen]")).toBeNull();
+  });
+
+  it("margenTexto: nada sin margen ni con uno que se redondea a cero", () => {
+    expect(margenTexto(null, 1)).toBeUndefined();
+    expect(margenTexto(0, 1)).toBeUndefined();
+    expect(margenTexto(0.04, 1)).toBeUndefined();
+    expect(margenTexto(0.62, 1)).toBe("0,6");
+    expect(margenTexto(0.172, 2)).toBe("0,17");
+  });
+
+  it("notaMargen da el vóxel sin ceros de relleno", () => {
+    expect(notaMargen(0.7)).toContain("(0,7 mm, su lado mayor)");
   });
 });

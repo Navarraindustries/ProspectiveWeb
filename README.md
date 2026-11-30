@@ -597,7 +597,7 @@ Qué hace cada control y cuándo usarlo. Lo que no está aquí no existe.
 | Cargar | Carga DICOM de paciente y caso; calidad del estudio (buena, aceptable, limitada o no apta para 3D) según grosor de corte, píxel, cobertura, campo de la RM y tipo de imagen, con el equipo y qué pedir al centro. Es informativa: no bloquea ni cambia la imagen, y entra en el informe |
 | Segmentar | Preprocesamiento avanzado (recorte HU, remuestreo), método tubular o umbral con vista previa, borrado por radio, pieza suelta y región pegada, tijera, recorte de malla por ROI esférico (radio), caja de recorte, historial de la malla |
 | Detectar | Candidatos y descartados, confirmación de la lesión |
-| Morfometría | Cuello y ápice (o borde), métricas e índices, seguimiento, ramas cerca del cuello, línea central y calibre (clic, arrastre o flechas en la gráfica llevan al sitio) |
+| Morfometría | Cuello y ápice (o borde), métricas e índices con su margen de error (± un vóxel de la malla, propagado al volumen, al área y a los cocientes), seguimiento, ramas cerca del cuello, línea central y calibre (clic, arrastre o flechas en la gráfica llevan al sitio) |
 | Decisión | Factores y recomendación terapéutica; escalas de riesgo PHASES · ELAPSS · UIATS (edad desde la ficha), plegadas |
 | Dispositivos | Clips (trayectoria de abordaje con valoración del corredor y su ángulo respecto al eje del aneurisma —sin morfometría, respecto al eje vertical del estudio—, campo, ensayo de colocación), coils, stents, Stent CL, WEB |
 | Fabricación | Fabricación de la pieza a medida, pedidos de clips y preparación del modelo para impresión 3D |

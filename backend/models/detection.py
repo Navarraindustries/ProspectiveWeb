@@ -184,6 +184,28 @@ class AneurysmDetectionResult(BaseModel):
     )
 
 
+class MargenMedida(BaseModel):
+    """El ± de cada medida por la resolución de la malla (services/margen_medida.py).
+
+    Cota de primer orden del error de discretización, no un intervalo de
+    confianza: no cuenta el umbral de la segmentación ni dónde se marcó el
+    cuello. Un campo en None es una medida sin margen (anulada o sin cuello).
+    """
+
+    lineal_mm: float = Field(
+        ..., gt=0.0,
+        description=(
+            "± de toda longitud (Ø máximo, Ø del cuerpo, cuello, altura y ancho del "
+            "domo, Ø de la esfera equivalente): el lado mayor del vóxel de la malla."
+        ),
+    )
+    volumen_mm3: float | None = Field(None, ge=0.0, description="± del volumen: S·δ/2.")
+    area_mm2: float | None = Field(None, ge=0.0, description="± del área: 2·S·δ/D_eq.")
+    dnr: float | None = Field(None, ge=0.0, description="± del DNR, sumando los errores relativos.")
+    ar: float | None = Field(None, ge=0.0, description="± del AR, sumando los errores relativos.")
+    bf: float | None = Field(None, ge=0.0, description="± del BF (el mismo cociente que el DNR).")
+
+
 class MorphometryResult(BaseModel):
     """Full quantitative morphometry of the selected aneurysm.
 
@@ -309,6 +331,13 @@ class MorphometryResult(BaseModel):
             "Ø máximo del CUERPO del saco, sin lo más fino de 1 mm (ramas o "
             "ruido pegados al aislarlo), con la misma definición que el Ø "
             "máximo. Solo con saco aislado. Ver services/sac_body.py."
+        ),
+    )
+    margen: MargenMedida | None = Field(
+        None,
+        description=(
+            "El ± de cada medida por la resolución de la malla, el mismo que la "
+            "nota del informe. None si no se conoce el vóxel con que se midió."
         ),
     )
     sac_mesh_url: str = Field(

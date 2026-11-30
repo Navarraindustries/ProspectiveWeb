@@ -7342,6 +7342,46 @@ export interface components {
             stl_url?: string | null;
         };
         /**
+         * MargenMedida
+         * @description El ± de cada medida por la resolución de la malla (services/margen_medida.py).
+         *
+         *     Cota de primer orden del error de discretización, no un intervalo de
+         *     confianza: no cuenta el umbral de la segmentación ni dónde se marcó el
+         *     cuello. Un campo en None es una medida sin margen (anulada o sin cuello).
+         */
+        MargenMedida: {
+            /**
+             * Ar
+             * @description ± del AR, sumando los errores relativos.
+             */
+            ar?: number | null;
+            /**
+             * Area Mm2
+             * @description ± del área: 2·S·δ/D_eq.
+             */
+            area_mm2?: number | null;
+            /**
+             * Bf
+             * @description ± del BF (el mismo cociente que el DNR).
+             */
+            bf?: number | null;
+            /**
+             * Dnr
+             * @description ± del DNR, sumando los errores relativos.
+             */
+            dnr?: number | null;
+            /**
+             * Lineal Mm
+             * @description ± de toda longitud (Ø máximo, Ø del cuerpo, cuello, altura y ancho del domo, Ø de la esfera equivalente): el lado mayor del vóxel de la malla.
+             */
+            lineal_mm: number;
+            /**
+             * Volumen Mm3
+             * @description ± del volumen: S·δ/2.
+             */
+            volumen_mm3?: number | null;
+        };
+        /**
          * MeshBoundsResult
          * @description La caja de la malla, para que el deslizador tenga extremos reales.
          */
@@ -7582,6 +7622,8 @@ export interface components {
              * @description Diameter of the volume-equivalent sphere (mm)
              */
             eq_sphere_diam_mm: number;
+            /** @description El ± de cada medida por la resolución de la malla, el mismo que la nota del informe. None si no se conoce el vóxel con que se midió. */
+            margen?: components["schemas"]["MargenMedida"] | null;
             /**
              * Max Diameter Mm
              * @description Tamaño: la mayor distancia entre dos puntos del saco (mm). No depende de la orientación del estudio (P17; antes era el lado mayor de la caja alineada a los ejes).

@@ -22,9 +22,10 @@ export function EtapaConfirmar({ guardar, onConfirmada, onAbrirCompleto }: {
   const [ocupado, setOcupado] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Solo vale la confirmación de un candidato: una marca a mano o «sin
-  // aneurisma» no dice qué medir.
-  const idConfirmado = confirmacion?.source === "candidate" ? confirmacion.candidate_id ?? null : null;
+  // Vale cualquier confirmación que traiga candidato (también una marca a
+  // mano, que crea uno manual); «sin aneurisma» no dice qué medir.
+  const idConfirmado = confirmacion?.candidate_id ?? null;
+  const sinCandidato = confirmacion != null && !idConfirmado;
   const puede = !!sessionId && !!idConfirmado && !!aneurysmSite && !ocupado;
 
   const continuar = async () => {
@@ -60,11 +61,17 @@ export function EtapaConfirmar({ guardar, onConfirmada, onAbrirCompleto }: {
         <LesionConfirm onConfirmacion={setConfirmacion} />
         <SelectorLocalizacion />
         <ErrorNote>{error}</ErrorNote>
+        {sinCandidato && (
+          <div role="status" style={{ fontSize: 12, color: "var(--warning)", lineHeight: 1.5 }}>
+            La confirmación no señala ningún candidato que medir: sigue en la planificación completa.
+          </div>
+        )}
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: "auto" }}>
           <Button onClick={() => void continuar()} disabled={!puede}>
             {ocupado ? "Midiendo…" : "Continuar"}
           </Button>
           <Button variant="ghost" onClick={onAbrirCompleto}>Ninguno es el aneurisma</Button>
+          {sinCandidato && <Button variant="outline" onClick={onAbrirCompleto}>Abrir en planificación completa</Button>}
         </div>
       </div>
     </div>

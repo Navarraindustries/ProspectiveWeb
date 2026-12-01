@@ -23,7 +23,8 @@ vi.mock("../components/planning/LesionConfirm", () => ({
   LesionConfirm: ({ onConfirmacion }: { onConfirmacion?: (c: unknown) => void }) => (
     <div>
       <button onClick={() => onConfirmacion?.({ source: "candidate", candidate_id: "cand-002" })}>conf-2</button>
-      <button onClick={() => onConfirmacion?.({ source: "marked", candidate_id: "cand-009" })}>conf-marcada</button>
+      <button onClick={() => onConfirmacion?.({ source: "marked", candidate_id: "cand-001" })}>conf-marcada</button>
+      <button onClick={() => onConfirmacion?.({ source: "no_lesion", candidate_id: null })}>conf-ninguna</button>
     </div>
   ),
 }));
@@ -53,11 +54,23 @@ describe("EtapaConfirmar", () => {
     fireEvent.click(screen.getByText("conf-2"));
     expect(continuar().disabled).toBe(true);
   });
-  it("una marca a mano no basta: hace falta un candidato", () => {
+  it("una marca a mano con candidato habilita «Continuar» y mide ese candidato", async () => {
     planning.aneurysmSite = "AComA";
     montar();
     fireEvent.click(screen.getByText("conf-marcada"));
+    expect(continuar().disabled).toBe(false);
+    fireEvent.click(continuar());
+    await waitFor(() => expect(api.morphometry).toHaveBeenCalledWith("s1", "cand-001"));
+  });
+  it("una confirmación sin candidato lo deja deshabilitado, con motivo y salida al flujo completo", () => {
+    planning.aneurysmSite = "AComA";
+    const onAbrirCompleto = vi.fn();
+    montar({ onAbrirCompleto });
+    fireEvent.click(screen.getByText("conf-ninguna"));
     expect(continuar().disabled).toBe(true);
+    expect(screen.getByText(/no señala ningún candidato/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Abrir en planificación completa" }));
+    expect(onAbrirCompleto).toHaveBeenCalled();
   });
   it("con ambas, mide el candidato confirmado y guarda el paso 2", async () => {
     planning.aneurysmSite = "AComA";

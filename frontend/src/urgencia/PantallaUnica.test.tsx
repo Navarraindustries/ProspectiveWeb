@@ -19,11 +19,13 @@ const planning = vi.hoisted(() => ({
   setCase: vi.fn(),
   setImagingStudyId: vi.fn(),
   setAneurysmSite: vi.fn(),
+  marcarCambios: vi.fn(),
 }));
 const api = vi.hoisted(() => ({
   treatmentDecision: vi.fn(),
   shortReport: vi.fn(),
   setTeamDecision: vi.fn(),
+  getTeamDecision: vi.fn(),
   setClinicalSite: vi.fn(),
   saveSession: vi.fn(),
 }));
@@ -57,6 +59,7 @@ beforeEach(() => {
   Object.values(planning).forEach((f) => typeof f === "function" && (f as ReturnType<typeof vi.fn>).mockClear());
   api.treatmentDecision.mockReset().mockResolvedValue(RESULTADO);
   api.shortReport.mockReset().mockResolvedValue({ pdf_url: "/api/files/informe.pdf" });
+  api.getTeamDecision.mockReset().mockResolvedValue({ team_decision: null, decided_by: "", other_text: "" });
   api.setTeamDecision.mockReset().mockImplementation(async (_s: string, t: unknown) => t);
   vi.stubGlobal("open", vi.fn());
 });
@@ -88,6 +91,12 @@ describe("PantallaUnica", () => {
     expect(pedido).toMatchObject({ session_id: "s1", location: "AComA", is_ruptured: false, wfns_grade: null, fisher_grade: null });
     expect(pedido).not.toHaveProperty("team_decision");
   });
+  it("sin «roto» respondido pide ese dato en vez de la recomendación", () => {
+    planning.treatment = RESULTADO;
+    montar(datos({ roto: null, wfns: null, fisher: null }));
+    expect(screen.getByText("Indica si el aneurisma está roto para ver la recomendación.")).toBeTruthy();
+    expect(screen.queryByText(/Tratamiento endovascular/)).toBeNull();
+  });
   it("sin paciente: aviso y «Asignar paciente»", () => {
     montar();
     expect(screen.getByText("Paciente sin identificar: asígnalo cuando puedas.")).toBeTruthy();
@@ -106,10 +115,10 @@ describe("PantallaUnica", () => {
     fireEvent.click(screen.getByRole("button", { name: "Informe corto PDF" }));
     await waitFor(() => expect(api.shortReport).toHaveBeenCalledWith("s1"));
   });
-  it("la decisión del equipo se guarda con el nombre del usuario, aparte de la recomendación", async () => {
+  it("la decisión del equipo se guarda sin rellenar «quién decide» con el usuario", async () => {
     montar();
     fireEvent.change(screen.getByLabelText("Decisión del equipo"), { target: { value: "clipaje" } });
     await waitFor(() => expect(api.setTeamDecision).toHaveBeenCalledWith(
-      "s1", { team_decision: "clipaje", decided_by: "Dra. Prueba", other_text: "" }));
+      "s1", { team_decision: "clipaje", decided_by: "", other_text: "" }));
   });
 });

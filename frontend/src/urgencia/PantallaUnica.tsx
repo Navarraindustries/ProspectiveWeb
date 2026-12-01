@@ -10,11 +10,11 @@ import { AttachCaseSheet } from "../components/AttachCaseSheet";
 import { Button } from "../components/Button";
 import { Metric } from "../components/Metric";
 import { ErrorNote } from "../components/PanelHead";
+import { TeamDecisionCard } from "../components/planning/TeamDecisionCard";
 import { margenTexto } from "../components/morphometry/MorphometryPanel";
 import { cifra } from "../lib/numero";
 import { usePlanning } from "../store/planning";
 import { ViewerWorkspace } from "../vtk/Viewer";
-import { DecisionEquipoUrgencia } from "./DecisionEquipoUrgencia";
 import { FormularioClinico, type DatosClinicos } from "./FormularioClinico";
 import { RecomendacionUrgencia } from "./RecomendacionUrgencia";
 import { SelectorLocalizacion } from "./SelectorLocalizacion";
@@ -145,11 +145,12 @@ export function PantallaUnica({ datos, onDatos, onContinuar }: {
               Indica si el aneurisma está roto para ver la recomendación.
             </div>
           )}
-          {treatment && <RecomendacionUrgencia t={treatment} />}
+          {datos.roto !== null && treatment && <RecomendacionUrgencia t={treatment} />}
           <div style={{ fontSize: 12, color: "var(--muted-foreground)", lineHeight: 1.5 }}>
             Se ha confirmado una lesión; si sospechas más de un aneurisma, revísalo en el flujo completo.
           </div>
-          <DecisionEquipoUrgencia />
+          {/* El mismo componente que el paso de Decisión: «quién decide» se escribe, no se rellena con el usuario (F1-176). */}
+          <TeamDecisionCard />
           <ErrorNote>{error}</ErrorNote>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: "auto" }}>
             {!patient && <Button variant="outline" onClick={() => setAdjuntando(true)}>Asignar paciente</Button>}

@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import logging
-from typing import Annotated
+from typing import Annotated, Mapping
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
@@ -44,12 +44,20 @@ def stored_team(session_id: str) -> TeamDecision | None:
                         other_text=read_state(session_id, "treatment.team_other", ""))
 
 
-def stored_decision(session_id: str) -> TreatmentDecisionResult | None:
+def stored_decision(session_id: str, *, estado: Mapping[str, str] | None = None
+                    ) -> TreatmentDecisionResult | None:
     """La última recomendación guardada en la sesión, o None si no la hay.
 
     Lleva la decisión del equipo (`team`) leída aparte, así que reanudar la
-    devuelve sin más (routers/session_state.py usa esta función)."""
-    raw = read_state(session_id, RESULT_KEY, "")
+    devuelve sin más (routers/session_state.py usa esta función).
+
+    Con `estado` (el mapa de claves de una sesión, viva o solo guardada) se
+    lee de ahí y es de SOLO LECTURA: no rehace ni escribe el blob y no lleva
+    `team`. Es lo que usa una lista, que no debe escribir en cada consulta."""
+    solo_lectura = estado is not None
+    leer = (lambda k, d="": estado.get(k, d)) if solo_lectura else (
+        lambda k, d="": read_state(session_id, k, d))
+    raw = leer(RESULT_KEY, "")
     if raw:
         try:
             result = TreatmentDecisionResult.model_validate_json(raw)
@@ -61,7 +69,7 @@ def stored_decision(session_id: str) -> TreatmentDecisionResult | None:
         # claves sueltas que escribe `decide` (las que lee el informe). Con
         # ellas se rehace la decisión y se guarda el blob para la próxima vez;
         # sin ellas, no hubo decisión.
-        result = _decision_from_split_keys(session_id)
+        result = _decision_from_split_keys(session_id, leer)
         if result is None:
             return None
     # Los textos de una decisión guardada antes de F1-225/F1-227 se leen con
@@ -72,29 +80,33 @@ def stored_decision(session_id: str) -> TreatmentDecisionResult | None:
         f.source = modern_factor_source(f.source)
     result.clip_factors = [modern_factor_name(n) for n in result.clip_factors]
     result.endo_factors = [modern_factor_name(n) for n in result.endo_factors]
-    if not raw:
+    if not raw and not solo_lectura:
         # El blob rehecho se guarda ya con los textos vigentes (sin `team`,
         # que va aparte, igual que en `decide`).
         write_state(session_id, RESULT_KEY, result.model_dump_json())
-    result.team = stored_team(session_id)
+    if not solo_lectura:
+        result.team = stored_team(session_id)
     return result
 
 
-def _decision_from_split_keys(session_id: str) -> TreatmentDecisionResult | None:
+def _decision_from_split_keys(session_id: str, leer=None) -> TreatmentDecisionResult | None:
     """Rehace la decisión desde `treatment.recommendation`, `factors_json`,
     `notes_json`, `endovascular_json`, `perforators_json` y `jsdb_json`.
 
     Los factores viajan sin `detail` (nunca se guardó): queda vacío. La
     cobertura y los datos que faltaban tampoco se guardaban: se asume el
     100 % y ninguno, que es lo que esa pantalla enseñaba entonces."""
-    recommendation = read_state(session_id, "treatment.recommendation", "")
-    key = read_state(session_id, "treatment.recommendation_key", "")
-    confidence = read_state(session_id, "treatment.confidence", "")
+    if leer is None:
+        def leer(k, d=""):
+            return read_state(session_id, k, d)
+    recommendation = leer("treatment.recommendation", "")
+    key = leer("treatment.recommendation_key", "")
+    confidence = leer("treatment.confidence", "")
     if not (recommendation and key and confidence):
         return None
 
     def _json(k: str, default):
-        raw = read_state(session_id, k, "")
+        raw = leer(k, "")
         if not raw:
             return default
         try:

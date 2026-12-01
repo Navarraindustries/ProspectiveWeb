@@ -143,3 +143,44 @@ def test_recomendacion_solo_en_la_guardada():
     shutil.rmtree(session_dir(sid))
     it = _item(a, sid)
     assert it["recomendacion"] == "TRATAMIENTO ENDOVASCULAR"
+
+
+def _estado_txt(sid: str) -> str:
+    return (session_dir(sid) / "state.txt").read_text(encoding="utf-8")
+
+
+def test_blob_de_la_decision_solo_en_la_guardada():
+    from routers.treatment import _decision_from_split_keys
+    a, _ = _medico()
+    sid = _guardar(a)
+    write_states(sid, {"treatment.recommendation": "CLIPPING QUIRÚRGICO",
+                       "treatment.recommendation_key": "clip", "treatment.confidence": "Alta"})
+    blob = _decision_from_split_keys(sid)          # un blob válido, como lo escribe `decide`
+    write_states(sid, {"treatment.result_json": blob.model_dump_json(),
+                       "treatment.recommendation": "OTRA COSA"})
+    a.post("/api/sessions/save", json={"session_id": sid, "current_step": 4, "urgencia": True})
+    shutil.rmtree(session_dir(sid))
+    assert _item(a, sid)["recomendacion"] == "CLIPPING QUIRÚRGICO"
+
+
+def test_blob_corrupto_no_inventa_recomendacion():
+    a, _ = _medico()
+    sid = _guardar(a)
+    write_states(sid, {"treatment.result_json": "{no es json",
+                       "treatment.recommendation": "CLIPPING QUIRÚRGICO",
+                       "treatment.recommendation_key": "clip", "treatment.confidence": "Alta"})
+    a.post("/api/sessions/save", json={"session_id": sid, "current_step": 4, "urgencia": True})
+    shutil.rmtree(session_dir(sid))
+    assert _item(a, sid)["recomendacion"] is None, "igual que stored_decision: ilegible = sin decisión"
+
+
+def test_listar_no_escribe_el_estado():
+    a, _ = _medico()
+    sid = _guardar(a)
+    write_states(sid, {"treatment.recommendation": "TRATAMIENTO ENDOVASCULAR",
+                       "treatment.recommendation_key": "endo", "treatment.confidence": "Alta"})
+    antes = _estado_txt(sid)
+    assert _item(a, sid)["recomendacion"] == "TRATAMIENTO ENDOVASCULAR"
+    _item(a, sid)
+    assert _estado_txt(sid) == antes
+    assert "treatment.result_json" not in antes and "treatment.result_json" not in _estado_txt(sid)

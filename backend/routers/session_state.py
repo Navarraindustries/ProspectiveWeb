@@ -381,22 +381,6 @@ def _estado_de(session_id: str) -> tuple[Path, dict[str, str]]:
     return session_dir(session_id), {}
 
 
-def _recomendacion_de(session_id: str, base: Path, estado: dict[str, str]) -> str | None:
-    """La etiqueta de la vía recomendada que quedó guardada (sin cifras)."""
-    from routers.treatment import RESULT_KEY, stored_decision
-
-    if base == session_dir(session_id):
-        decision = stored_decision(session_id)
-        return decision.recommendation or None if decision else None
-    # Solo queda la copia guardada: se lee la misma etiqueta de su estado.
-    try:
-        blob = json.loads(estado.get(RESULT_KEY) or "null")
-    except ValueError:
-        blob = None
-    etiqueta = blob.get("recommendation") if isinstance(blob, dict) else None
-    return (etiqueta or estado.get("treatment.recommendation") or None)
-
-
 @router.get(
     "/urgencias",
     response_model=list[UrgenciaItem],
@@ -411,6 +395,8 @@ async def list_urgencias(
     db: Annotated[Session, Depends(get_db)],
     current_user: Annotated[User | None, Depends(get_current_user)],
 ) -> list[UrgenciaItem]:
+    from routers.treatment import stored_decision
+
     filas = (
         db.query(PlanningSession)
         .filter(PlanningSession.urgencia.is_(True), PlanningSession.patient_id.is_(None))
@@ -422,7 +408,9 @@ async def list_urgencias(
         if not can_open_unassigned(current_user, ps.session_id):
             continue
         base, estado = _estado_de(ps.session_id)
-        recomendacion = _recomendacion_de(ps.session_id, base, estado)
+        # El mismo lector que reanudar, sobre el mapa de estado y sin escribir.
+        decision = stored_decision(ps.session_id, estado=estado)
+        recomendacion = (decision.recommendation or None) if decision else None
         # Las etapas de la pantalla de urgencia: con la lesión confirmada abre
         # en el resumen (que calcula la recomendación al entrar).
         if _lesion_confirmed(db, ps.session_id, ps.imaging_study_id):

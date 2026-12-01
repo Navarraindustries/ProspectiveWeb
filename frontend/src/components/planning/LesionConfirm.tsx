@@ -50,7 +50,9 @@ export function summaryText(s: LesionSummary): string | null {
     + `entre las 3 primeras en ${s.top3} y no la encontró en ${s.missed}.`;
 }
 
-export function LesionConfirm() {
+/** `onConfirmacion` avisa de la confirmación vigente (la vía rápida de urgencia
+ *  la necesita para habilitar «Continuar»). */
+export function LesionConfirm({ onConfirmacion }: { onConfirmacion?: (c: LesionConfirmation | null) => void } = {}) {
   const {
     sessionId, imagingStudyId, candidates, rejectedCandidates, allCandidates, selectedCandidate,
     setCandidates, setSelectedCandidate, clearMorphometry,
@@ -63,6 +65,8 @@ export function LesionConfirm() {
   // F1-147: «No hay aneurisma» quedaba registrado a tu nombre al primer clic,
   // y cuenta en la estadística del detector.
   const [askingNone, setAskingNone] = useState(false);
+
+  useEffect(() => { onConfirmacion?.(current); }, [current]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!sessionId) return;

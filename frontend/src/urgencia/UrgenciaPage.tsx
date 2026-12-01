@@ -2,12 +2,14 @@
    confirmar, resumen) viven aquí como estado; su contenido real llega después.
    Comparte el store de planificación con el quirófano completo, por eso
    «Seguir en planificación completa» no reinicia nada. */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AppShell } from "../components/shell/AppShell";
 import { usePlanning } from "../store/planning";
 import { api } from "../api/client";
 import type { AneurysmLocation, TreatmentDecisionRequest } from "../api/types";
+import { EtapaConfirmar } from "./EtapaConfirmar";
 import { EtapaSubida } from "./EtapaSubida";
+import { PantallaUnica } from "./PantallaUnica";
 import type { DatosClinicos } from "./FormularioClinico";
 import { useUrgencia } from "./useUrgencia";
 
@@ -81,6 +83,15 @@ export function UrgenciaPage({ onContinuar, onSalir }: {
     if (etapa === "subida" && iniciada && trabajo.paso === "listo") setEtapa("confirmar");
   }, [etapa, iniciada, trabajo.paso]);
 
+  // Al entrar en el resumen por primera vez queda guardado el paso 4.
+  const guardadoResumen = useRef(false);
+  useEffect(() => {
+    if (etapa !== "resumen" || guardadoResumen.current) return;
+    guardadoResumen.current = true;
+    void trabajo.guardar(4).catch(() => { /* «Guardar progreso» lo reintenta en la planificación completa */ });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [etapa]);
+
   return (
     <AppShell crumbs={[{ label: "Pacientes", onClick: onSalir }, { label: "Urgencia" }]}>
       <div data-testid="etapa-urgencia" hidden>{etapa}</div>
@@ -95,10 +106,14 @@ export function UrgenciaPage({ onContinuar, onSalir }: {
           onAbrirCompleta={onContinuar}
         />
       )}
-      {etapa === "confirmar" && <p>Confirma la lesión y márcala.</p>}
-      {etapa === "resumen" && (
-        <button type="button" onClick={onContinuar}>Seguir en planificación completa</button>
+      {etapa === "confirmar" && (
+        <EtapaConfirmar
+          guardar={trabajo.guardar}
+          onConfirmada={() => setEtapa("resumen")}
+          onAbrirCompleto={onContinuar}
+        />
       )}
+      {etapa === "resumen" && <PantallaUnica datos={datos} onDatos={setDatos} onContinuar={onContinuar} />}
     </AppShell>
   );
 }

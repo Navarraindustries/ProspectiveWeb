@@ -11,12 +11,14 @@ const planning = vi.hoisted(() => ({
   setTreatmentInputs: vi.fn(),
 }));
 const trabajo = vi.hoisted(() => ({
-  paso: "subiendo" as string, error: null, subida: null, empezar: vi.fn(), guardar: vi.fn(),
+  paso: "subiendo" as string, error: null, subida: null, empezar: vi.fn(), guardar: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock("./useUrgencia", () => ({ useUrgencia: () => trabajo }));
 vi.mock("../api/client", () => ({
   api: { sessionIdentity: vi.fn().mockResolvedValue({ suggestion: { dob: "" } }) },
 }));
+vi.mock("./EtapaConfirmar", () => ({ EtapaConfirmar: () => <div>etapa-confirmar</div> }));
+vi.mock("./PantallaUnica", () => ({ PantallaUnica: () => <div>pantalla-unica</div> }));
 vi.mock("../store/planning", () => ({ usePlanning: () => planning }));
 vi.mock("../components/shell/AppShell", () => ({
   AppShell: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,

@@ -1,0 +1,72 @@
+/* Etapa 2 de la vía rápida: el médico confirma cuál es la lesión y la
+   localiza. El candidato confirmado es el que se mide: aquí van juntos. */
+import { useState } from "react";
+import { api } from "../api/client";
+import type { LesionConfirmation } from "../api/types";
+import { Button } from "../components/Button";
+import { ErrorNote } from "../components/PanelHead";
+import { LesionConfirm } from "../components/planning/LesionConfirm";
+import { usePlanning } from "../store/planning";
+import { ViewerWorkspace } from "../vtk/Viewer";
+import { SelectorLocalizacion } from "./SelectorLocalizacion";
+
+export function EtapaConfirmar({ guardar, onConfirmada, onAbrirCompleto }: {
+  guardar: (paso: number) => Promise<void>;
+  onConfirmada: () => void;
+  /** Lleva a la planificación completa (el `onContinuar` de la página). */
+  onAbrirCompleto: () => void;
+}) {
+  const planning = usePlanning();
+  const { sessionId, aneurysmSite, allCandidates } = planning;
+  const [confirmacion, setConfirmacion] = useState<LesionConfirmation | null>(null);
+  const [ocupado, setOcupado] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  // Solo vale la confirmación de un candidato: una marca a mano o «sin
+  // aneurisma» no dice qué medir.
+  const idConfirmado = confirmacion?.source === "candidate" ? confirmacion.candidate_id ?? null : null;
+  const puede = !!sessionId && !!idConfirmado && !!aneurysmSite && !ocupado;
+
+  const continuar = async () => {
+    if (!sessionId || !idConfirmado) return;
+    setOcupado(true);
+    setError(null);
+    try {
+      // Elegirlo en el store antes de medir: cambiar la elección vacía la
+      // morfometría, y la medida de este candidato llega después.
+      const idx = allCandidates.findIndex((c) => c.id === idConfirmado);
+      if (idx >= 0) planning.setSelectedCandidate(idx);
+      const m = await api.morphometry(sessionId, idConfirmado);
+      planning.setMorphometry(m);
+      await guardar(2);
+      onConfirmada();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "No se pudo medir la lesión. Vuelve a intentarlo.");
+    } finally {
+      setOcupado(false);
+    }
+  };
+
+  return (
+    <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) 380px", gap: 16, minHeight: "70vh" }}>
+      <div style={{ position: "relative", minHeight: 480, borderRadius: "var(--radius-lg)", overflow: "hidden" }}>
+        <ViewerWorkspace step="detect" />
+      </div>
+      <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+        <div style={{ fontSize: 15, fontWeight: 600 }}>Confirma la lesión</div>
+        <div style={{ fontSize: 12, color: "var(--muted-foreground)", lineHeight: 1.5 }}>
+          Elige el candidato que es el aneurisma y márcalo; sin las dos cosas no se avanza.
+        </div>
+        <LesionConfirm onConfirmacion={setConfirmacion} />
+        <SelectorLocalizacion />
+        <ErrorNote>{error}</ErrorNote>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: "auto" }}>
+          <Button onClick={() => void continuar()} disabled={!puede}>
+            {ocupado ? "Midiendo…" : "Continuar"}
+          </Button>
+          <Button variant="ghost" onClick={onAbrirCompleto}>Ninguno es el aneurisma</Button>
+        </div>
+      </div>
+    </div>
+  );
+}

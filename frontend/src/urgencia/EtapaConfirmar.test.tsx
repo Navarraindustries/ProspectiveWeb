@@ -1,0 +1,81 @@
+/* Confirmar la lesión: sin confirmación con candidato y localización no se avanza. */
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const planning = vi.hoisted(() => ({
+  sessionId: "s1",
+  aneurysmSite: null as string | null,
+  allCandidates: [{ id: "cand-001" }, { id: "cand-002" }] as { id: string }[],
+  setAneurysmSite: vi.fn(),
+  setTreatment: vi.fn(),
+  setMorphometry: vi.fn(),
+  setSelectedCandidate: vi.fn(),
+}));
+const trabajo = vi.hoisted(() => ({ guardar: vi.fn() }));
+const api = vi.hoisted(() => ({
+  morphometry: vi.fn(),
+  setClinicalSite: vi.fn(),
+}));
+vi.mock("../store/planning", () => ({ usePlanning: () => planning }));
+vi.mock("../api/client", () => ({ api }));
+vi.mock("../vtk/Viewer", () => ({ ViewerWorkspace: () => <div data-testid="visor" /> }));
+vi.mock("../components/planning/LesionConfirm", () => ({
+  LesionConfirm: ({ onConfirmacion }: { onConfirmacion?: (c: unknown) => void }) => (
+    <div>
+      <button onClick={() => onConfirmacion?.({ source: "candidate", candidate_id: "cand-002" })}>conf-2</button>
+      <button onClick={() => onConfirmacion?.({ source: "marked", candidate_id: "cand-009" })}>conf-marcada</button>
+    </div>
+  ),
+}));
+
+import { EtapaConfirmar } from "./EtapaConfirmar";
+
+const montar = (extra: Partial<Parameters<typeof EtapaConfirmar>[0]> = {}) =>
+  render(<EtapaConfirmar guardar={trabajo.guardar} onConfirmada={vi.fn()} onAbrirCompleto={vi.fn()} {...extra} />);
+const continuar = () => screen.getByRole("button", { name: "Continuar" }) as HTMLButtonElement;
+
+beforeEach(() => {
+  planning.aneurysmSite = null;
+  Object.values(planning).forEach((f) => typeof f === "function" && (f as ReturnType<typeof vi.fn>).mockClear());
+  trabajo.guardar.mockReset().mockResolvedValue(undefined);
+  api.morphometry.mockReset().mockResolvedValue({ max_diameter_mm: 5 });
+  api.setClinicalSite.mockReset().mockResolvedValue({ cleared: [], recalculated: [], pending: [] });
+});
+
+describe("EtapaConfirmar", () => {
+  it("«Continuar» sigue deshabilitado sin confirmación", () => {
+    planning.aneurysmSite = "AComA";
+    montar();
+    expect(continuar().disabled).toBe(true);
+  });
+  it("deshabilitado con confirmación y sin localización", () => {
+    montar();
+    fireEvent.click(screen.getByText("conf-2"));
+    expect(continuar().disabled).toBe(true);
+  });
+  it("una marca a mano no basta: hace falta un candidato", () => {
+    planning.aneurysmSite = "AComA";
+    montar();
+    fireEvent.click(screen.getByText("conf-marcada"));
+    expect(continuar().disabled).toBe(true);
+  });
+  it("con ambas, mide el candidato confirmado y guarda el paso 2", async () => {
+    planning.aneurysmSite = "AComA";
+    const onConfirmada = vi.fn();
+    montar({ onConfirmada });
+    fireEvent.click(screen.getByText("conf-2"));
+    expect(continuar().disabled).toBe(false);
+    fireEvent.click(continuar());
+    await waitFor(() => expect(onConfirmada).toHaveBeenCalled());
+    expect(api.morphometry).toHaveBeenCalledWith("s1", "cand-002");
+    expect(planning.setSelectedCandidate).toHaveBeenCalledWith(1);
+    expect(planning.setMorphometry).toHaveBeenCalledWith({ max_diameter_mm: 5 });
+    expect(trabajo.guardar).toHaveBeenCalledWith(2);
+  });
+  it("«Ninguno es el aneurisma» abre la planificación completa", () => {
+    const onAbrirCompleto = vi.fn();
+    montar({ onAbrirCompleto });
+    fireEvent.click(screen.getByText("Ninguno es el aneurisma"));
+    expect(onAbrirCompleto).toHaveBeenCalled();
+  });
+});

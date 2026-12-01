@@ -106,6 +106,7 @@ import type {
   SeriesInfo,
   SessionRestoreResult,
   SessionListItem,
+  UrgenciaItem,
   SavedSessionRenameIn,
   UserBrief,
   SessionSaveRequest,
@@ -1018,6 +1019,8 @@ export const api = {
   exportDicomSeg: (sessionId: string) => post<DicomSegResult>(`/api/export/dicom-seg/${sessionId}`),
 
   /* sessions */
+  /** Las urgencias sin paciente de quien las abrió (un administrador ve todas). */
+  urgencias: () => get<UrgenciaItem[]>("/api/sessions/urgencias"),
   saveSession: (req: SessionSaveRequest) =>
     post<SessionSaveResult>("/api/sessions/save", req),
   /** Con límite de tiempo: un servidor caído dejaba «Restaurando sesión…»

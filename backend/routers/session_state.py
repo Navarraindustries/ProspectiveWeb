@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 
 from models import (
     SessionSaveRequest, SessionSaveResult, SessionRestoreResult, SessionListItem,
-    CalidadEstudio, SeriesInfo, SpacingXYZ, ReportUrls, SavedSessionRenameIn,
+    CalidadEstudio, SeriesInfo, SpacingXYZ, ReportUrls, SavedSessionRenameIn, UrgenciaItem,
 )
 from services.database import get_db
 from services.isolated import CalculoCaido, run_isolated
@@ -33,7 +33,7 @@ from services.sessions import (
     set_session_owner,
     delete_saved_session, session_lineage, LINEAGE_KEY, record_repoint, session_ttl_hours,
     saved_session_size, size_of_row, live_sessions_from, purge_saved_session,
-    live_session_expires_at,
+    live_session_expires_at, session_dir, saved_session_dir, _read_state_map,
 )
 from services.errores import mensaje_error
 
@@ -368,6 +368,77 @@ async def list_sessions(
                 urgencia=ps.urgencia,
             )
         )
+    return items
+
+
+# ── GET /sessions/urgencias ────────────────────────────────────────────────── #
+
+def _estado_de(session_id: str) -> tuple[Path, dict[str, str]]:
+    """Carpeta y estado de la sesión: la viva si sigue ahí; si caducó, la guardada."""
+    for base in (session_dir(session_id), saved_session_dir(session_id)):
+        if (base / "state.txt").exists() or (base / "meshes").exists():
+            return base, _read_state_map(base / "state.txt")
+    return session_dir(session_id), {}
+
+
+def _recomendacion_de(session_id: str, base: Path, estado: dict[str, str]) -> str | None:
+    """La etiqueta de la vía recomendada que quedó guardada (sin cifras)."""
+    from routers.treatment import RESULT_KEY, stored_decision
+
+    if base == session_dir(session_id):
+        decision = stored_decision(session_id)
+        return decision.recommendation or None if decision else None
+    # Solo queda la copia guardada: se lee la misma etiqueta de su estado.
+    try:
+        blob = json.loads(estado.get(RESULT_KEY) or "null")
+    except ValueError:
+        blob = None
+    etiqueta = blob.get("recommendation") if isinstance(blob, dict) else None
+    return (etiqueta or estado.get("treatment.recommendation") or None)
+
+
+@router.get(
+    "/urgencias",
+    response_model=list[UrgenciaItem],
+    summary="Urgencias sin asignar",
+    description=(
+        "Las sesiones abiertas por la vía rápida de urgencia que aún no tienen "
+        "paciente, de quien las abrió (un administrador ve todas), la más "
+        "reciente primero. Declarada antes de las rutas `/{session_id}`."
+    ),
+)
+async def list_urgencias(
+    db: Annotated[Session, Depends(get_db)],
+    current_user: Annotated[User | None, Depends(get_current_user)],
+) -> list[UrgenciaItem]:
+    filas = (
+        db.query(PlanningSession)
+        .filter(PlanningSession.urgencia.is_(True), PlanningSession.patient_id.is_(None))
+        .order_by(PlanningSession.created_at.desc(), PlanningSession.id.desc())
+        .all()
+    )
+    items: list[UrgenciaItem] = []
+    for ps in filas:
+        if not can_open_unassigned(current_user, ps.session_id):
+            continue
+        base, estado = _estado_de(ps.session_id)
+        recomendacion = _recomendacion_de(ps.session_id, base, estado)
+        hay_malla = (base / "meshes" / "vessel_tree.vtp").exists()
+        if recomendacion:
+            situacion = "lista"
+        elif hay_malla and not _lesion_confirmed(db, ps.session_id, ps.imaging_study_id):
+            situacion = "sin_confirmar"
+        else:
+            situacion = "sin_segmentar"
+        calidad = None
+        try:
+            calidad = CalidadEstudio.model_validate_json(estado.get("dicom.calidad") or "").nivel
+        except ValueError:
+            pass
+        items.append(UrgenciaItem(
+            session_id=ps.session_id, created_at=ps.created_at, estado=situacion,
+            calidad=calidad, max_diameter_mm=ps.max_diameter_mm, recomendacion=recomendacion,
+        ))
     return items
 
 

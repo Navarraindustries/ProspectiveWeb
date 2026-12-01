@@ -540,6 +540,19 @@ export interface SessionListItem {
   urgencia?: boolean;
 }
 
+/** Una urgencia sin paciente (GET /api/sessions/urgencias). */
+export interface UrgenciaItem {
+  session_id: string;
+  created_at: string;
+  /** Qué falta: segmentar, confirmar la lesión, o nada (hay recomendación). */
+  estado: "sin_segmentar" | "sin_confirmar" | "lista";
+  /** Nivel del semáforo de calidad del estudio; null si no consta. */
+  calidad: string | null;
+  max_diameter_mm: number | null;
+  /** Etiqueta de la vía recomendada, sin cifras. */
+  recomendacion: string | null;
+}
+
 /** Nuevo nombre de una sesión guardada (1–256 caracteres, sin espacios en los extremos). */
 export interface SavedSessionRenameIn {
   label: string;

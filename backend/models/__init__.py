@@ -61,6 +61,7 @@ from .session_state import (
     SessionRestoreResult,
     SessionSaveRequest,
     SessionSaveResult,
+    UrgenciaItem,
     ReportUrls,
     ViewerWindow,
 )
@@ -110,7 +111,7 @@ __all__ = [
     # segmentation
     "AutoThresholdResult", "SegmentRequest", "SegmentResult",
     # session
-    "SavedSessionRenameIn", "SessionListItem", "SessionRestoreResult", "SessionSaveRequest", "SessionSaveResult",
+    "SavedSessionRenameIn", "SessionListItem", "SessionRestoreResult", "SessionSaveRequest", "SessionSaveResult", "UrgenciaItem",
     "ReportUrls", "ViewerWindow",
     # treatment
     "AneurysmLocation", "ClinicalSiteRequest", "ClinicalSiteResult", "Confidence", "DecisionFactor",

@@ -2642,6 +2642,26 @@ export interface paths {
         patch: operations["rename_saved_session_api_sessions_saved__session_id__patch"];
         trace?: never;
     };
+    "/api/sessions/urgencias": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Urgencias sin asignar
+         * @description Las sesiones abiertas por la vía rápida de urgencia que aún no tienen paciente, de quien las abrió (un administrador ve todas), la más reciente primero. Declarada antes de las rutas `/{session_id}`.
+         */
+        get: operations["list_urgencias_api_sessions_urgencias_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/sessions/{session_id}/attach": {
         parameters: {
             query?: never;
@@ -11386,6 +11406,37 @@ export interface components {
             total_files: number;
         };
         /**
+         * UrgenciaItem
+         * @description Una urgencia sin paciente de quien la abrió (o de todos, para un administrador).
+         */
+        UrgenciaItem: {
+            /**
+             * Calidad
+             * @description Nivel del semáforo de calidad del estudio; null si no consta
+             */
+            calidad?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Estado
+             * @description Qué falta: segmentar, confirmar la lesión, o nada (hay recomendación)
+             * @enum {string}
+             */
+            estado: "sin_segmentar" | "sin_confirmar" | "lista";
+            /** Max Diameter Mm */
+            max_diameter_mm?: number | null;
+            /**
+             * Recomendacion
+             * @description Etiqueta de la vía recomendada, sin cifras
+             */
+            recomendacion?: string | null;
+            /** Session Id */
+            session_id: string;
+        };
+        /**
          * UserAdminInfo
          * @description Full user record for the admin user-management panel.
          */
@@ -16720,6 +16771,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_urgencias_api_sessions_urgencias_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UrgenciaItem"][];
                 };
             };
         };

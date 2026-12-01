@@ -12876,6 +12876,72 @@
     "title": "UploadResult",
     "type": "object"
    },
+   "UrgenciaItem": {
+    "description": "Una urgencia sin paciente de quien la abrió (o de todos, para un administrador).",
+    "properties": {
+     "calidad": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Nivel del semáforo de calidad del estudio; null si no consta",
+      "title": "Calidad"
+     },
+     "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+     },
+     "estado": {
+      "description": "Qué falta: segmentar, confirmar la lesión, o nada (hay recomendación)",
+      "enum": [
+       "sin_segmentar",
+       "sin_confirmar",
+       "lista"
+      ],
+      "title": "Estado",
+      "type": "string"
+     },
+     "max_diameter_mm": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Max Diameter Mm"
+     },
+     "recomendacion": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Etiqueta de la vía recomendada, sin cifras",
+      "title": "Recomendacion"
+     },
+     "session_id": {
+      "title": "Session Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "session_id",
+     "created_at",
+     "estado"
+    ],
+    "title": "UrgenciaItem",
+    "type": "object"
+   },
    "UserAdminInfo": {
     "description": "Full user record for the admin user-management panel.",
     "properties": {
@@ -21558,6 +21624,37 @@
      }
     ],
     "summary": "Rename a saved session",
+    "tags": [
+     "sessions"
+    ]
+   }
+  },
+  "/api/sessions/urgencias": {
+   "get": {
+    "description": "Las sesiones abiertas por la vía rápida de urgencia que aún no tienen paciente, de quien las abrió (un administrador ve todas), la más reciente primero. Declarada antes de las rutas `/{session_id}`.",
+    "operationId": "list_urgencias_api_sessions_urgencias_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/UrgenciaItem"
+         },
+         "title": "Response List Urgencias Api Sessions Urgencias Get",
+         "type": "array"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Urgencias sin asignar",
     "tags": [
      "sessions"
     ]

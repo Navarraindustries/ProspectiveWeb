@@ -6,6 +6,7 @@ Allows the user to save progress and resume from any step.
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -192,6 +193,18 @@ class SessionListItem(BaseModel):
     file_size_kb: float
     size_bytes: int = 0
     urgencia: bool = False
+
+
+class UrgenciaItem(BaseModel):
+    """Una urgencia sin paciente de quien la abrió (o de todos, para un administrador)."""
+
+    session_id: str
+    created_at: datetime
+    estado: Literal["sin_segmentar", "sin_confirmar", "lista"] = Field(
+        ..., description="Qué falta: segmentar, confirmar la lesión, o nada (hay recomendación)")
+    calidad: str | None = Field(None, description="Nivel del semáforo de calidad del estudio; null si no consta")
+    max_diameter_mm: float | None = None
+    recomendacion: str | None = Field(None, description="Etiqueta de la vía recomendada, sin cifras")
 
 
 class SavedSessionRenameIn(BaseModel):

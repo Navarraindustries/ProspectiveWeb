@@ -15,6 +15,7 @@ import { estiloPaso, type AspectoPaso } from "../components/stepper/StepDock";
 import { useMovil, useTableta } from "../hooks/useEstrecho";
 import { tramoDePaso } from "../lib/pacientes";
 import { glass } from "../styles/glass";
+import { TEXTO_OCULTO } from "../styles/oculto";
 import type { EtapaUrgencia } from "./UrgenciaPage";
 import type { PasoTrabajo } from "./useUrgencia";
 
@@ -121,10 +122,6 @@ const ASPECTO: Record<EstadoEtapa, AspectoPaso> = {
 const PARA_LECTOR: Record<EstadoEtapa, string> = {
   hecha: "hecha", en_curso: "en curso", pendiente: "pendiente", fallo: "falló",
 };
-/** Solo para el lector de pantalla (el círculo ya lo dice a la vista). */
-const SOLO_LECTOR: CSSProperties = {
-  position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)", whiteSpace: "nowrap",
-};
 /** El lado del círculo: el del dock compacto (no se pulsa, no necesita 44 px). */
 const LADO = 36;
 
@@ -143,7 +140,7 @@ function Detalle({ etapa }: { etapa: Etapa }) {
   );
 }
 
-const ROTULO: CSSProperties = { fontSize: 13, fontWeight: 600, color: "var(--foreground)", minWidth: 0 };
+const ROTULO: CSSProperties = { fontSize: "var(--text-label)", fontWeight: 600, color: "var(--foreground)", minWidth: 0 };
 
 export function BarraEtapas(props: EntradaEtapas) {
   const etapas = etapasUrgencia(props);
@@ -188,10 +185,10 @@ export function BarraEtapas(props: EntradaEtapas) {
                     : i + 1}
                 </span>
                 {movil
-                  ? <span style={SOLO_LECTOR}>{x.rotulo}</span>
+                  ? <span style={TEXTO_OCULTO}>{x.rotulo}</span>
                   : <span className="truncate" style={ROTULO}>{x.rotulo}</span>}
                 {/* En móvil la línea de la etapa en curso se ve debajo (oculta al lector): aquí se le dice. */}
-                <span style={SOLO_LECTOR}>{PARA_LECTOR[x.estado]}{movil && enCurso ? `: ${x.linea}` : ""}</span>
+                <span style={TEXTO_OCULTO}>{PARA_LECTOR[x.estado]}{movil && enCurso ? `: ${x.linea}` : ""}</span>
               </div>
               {!movil && (!tableta || enCurso) && <Detalle etapa={x} />}
             </li>

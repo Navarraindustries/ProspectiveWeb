@@ -68,6 +68,25 @@ describe("switching to another study", () => {
   });
 });
 
+describe("la marca de urgencia", () => {
+  it("la pone marcarUrgencia, la quita reset y no la toca resetDownstream", () => {
+    // La pantalla de urgencia solo adopta la sesión del store si la lleva.
+    const { result } = renderHook(() => usePlanning(), { wrapper });
+    expect(result.current.urgencia).toBe(false);
+    act(() => {
+      result.current.setSession("u1");
+      result.current.marcarUrgencia("2026-11-30T13:05:00");
+    });
+    expect(result.current.urgencia).toBe(true);
+    expect(result.current.urgenciaAbiertaEn).toBe("2026-11-30T13:05:00");
+    act(() => result.current.resetDownstream());
+    expect(result.current.urgencia).toBe(true);
+    act(() => result.current.reset());
+    expect(result.current.urgencia).toBe(false);
+    expect(result.current.urgenciaAbiertaEn).toBeNull();
+  });
+});
+
 describe("re-running a step", () => {
   it("clears everything downstream of the segmentation", () => {
     // Detection, morphometry and the plan are all derived from the mesh; keeping

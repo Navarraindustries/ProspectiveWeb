@@ -690,6 +690,7 @@ def _armar_resultado(sid: str, ps: "PlanningSession | None", db: Session, *,
         centerline_mesh_url=cl_url,
         centerline_arc_mm=cl_arc,
         urgencia=bool(ps.urgencia) if ps else False,
+        created_at=ps.created_at if ps else None,
         **_restored_work(sid, ps, db),
     )
 

@@ -128,3 +128,15 @@ def test_migracion_0009_idempotente():
             mig.upgrade()
         cols = [r[1] for r in c.execute(text("PRAGMA table_info(planning_sessions)"))]
     assert cols.count("urgencia") == 1
+
+
+def test_restore_devuelve_cuando_se_abrio():
+    # La cabecera de la pantalla única pone la hora en que se abrió la urgencia
+    # (el primer guardado), no la de adquisición del DICOM.
+    sid = _con_volumen()
+    _guardar(sid, urgencia=True)
+    creada = _fila(sid).created_at
+    r = client.post(f"/api/sessions/{sid}/restore")
+    assert r.status_code == 200, r.text
+    from datetime import datetime
+    assert datetime.fromisoformat(r.json()["created_at"]).replace(tzinfo=None) == creada.replace(tzinfo=None)

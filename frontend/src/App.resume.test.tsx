@@ -224,6 +224,19 @@ describe("Reanudar rellena el store con lo guardado", () => {
 });
 
 describe("a qué pantalla vuelve una sesión restaurada", () => {
+  it("restaurar una urgencia la marca en el store, con la hora en que se abrió", async () => {
+    const { result } = montar();
+    await act(async () => {
+      await rehydrateSession(result.current, restored({ urgencia: true, current_step: 4, created_at: "2026-11-30T13:05:00" }));
+    });
+    expect(result.current.urgencia).toBe(true);
+    expect(result.current.urgenciaAbiertaEn).toBe("2026-11-30T13:05:00");
+  });
+  it("restaurar una sesión normal no la marca como urgencia", async () => {
+    const { result } = montar();
+    await act(async () => { await rehydrateSession(result.current, restored({ urgencia: false })); });
+    expect(result.current.urgencia).toBe(false);
+  });
   it("una urgencia antes del informe vuelve a su pantalla única", () => {
     expect(pantallaTrasRestaurar(restored({ urgencia: true, current_step: 4 }))).toBe("urgencia");
   });

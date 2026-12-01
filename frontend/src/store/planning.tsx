@@ -79,6 +79,13 @@ interface PlanningState {
   /** Imaging study (acquisition) loaded in this session, once archived. */
   imagingStudyId: number | null;
   sessionId: string | null;
+  /** La sesión del store es una urgencia (vía rápida). La pone «Urgencia» y
+   *  la restauración de una urgencia; la quita `reset`. La pantalla de urgencia
+   *  solo adopta la sesión del store si la lleva: volver con «Atrás» desde una
+   *  sesión normal no la marca como urgencia ni le reescribe el paso. */
+  urgencia: boolean;
+  /** Cuándo se abrió la urgencia (ISO; sin zona = UTC). Etiqueta y cabecera. */
+  urgenciaAbiertaEn: string | null;
   series: SeriesInfo | null;
   /** Todas las series del estudio cargado, para poder cambiar de una a otra.
    *  Vivía en el estado local del panel de carga, que solo lo rellenaba al
@@ -376,6 +383,8 @@ interface PlanningState {
   setCase: (id: number | null, label?: string) => void;
   setImagingStudyId: (id: number | null) => void;
   setSession: (id: string | null) => void;
+  /** Marca la sesión del store como urgencia abierta en `abiertaEn`. */
+  marcarUrgencia: (abiertaEn: string | null) => void;
   setSeries: (s: SeriesInfo | null) => void;
   setSeriesList: (s: SeriesInfo[]) => void;
   setPreviewBand: (b: [number, number] | null) => void;
@@ -538,6 +547,12 @@ export function PlanningProvider({ children }: { children: ReactNode }) {
   const [imagingStudyId, setImagingStudyId] = useState<number | null>(null);
   const setCase = (id: number | null, label = "") => { setCaseId(id); setCaseLabel(label); };
   const [sessionId, setSession] = useState<string | null>(null);
+  const [urgencia, setUrgencia] = useState(false);
+  const [urgenciaAbiertaEn, setUrgenciaAbiertaEn] = useState<string | null>(null);
+  const marcarUrgencia = useCallback((abiertaEn: string | null) => {
+    setUrgencia(true);
+    setUrgenciaAbiertaEn(abiertaEn);
+  }, []);
   const [series, setSeries] = useState<SeriesInfo | null>(null);
   const [seriesList, setSeriesList] = useState<SeriesInfo[]>([]);
   const [previewBand, setPreviewBand] = useState<[number, number] | null>(null);
@@ -934,6 +949,8 @@ export function PlanningProvider({ children }: { children: ReactNode }) {
     setCase(null);
     setImagingStudyId(null);
     setSession(null);
+    setUrgencia(false);
+    setUrgenciaAbiertaEn(null);
     setSeries(null);
     setSeriesList([]);
     setOrientationManual(null);
@@ -975,7 +992,7 @@ export function PlanningProvider({ children }: { children: ReactNode }) {
   return (
     <PlanningContext.Provider
       value={{
-        patient, caseId, caseLabel, imagingStudyId, sessionId, series, previewBand, previewMeshUrl, segmentation, candidates, rejectedCandidates, allCandidates,
+        patient, caseId, caseLabel, imagingStudyId, sessionId, urgencia, urgenciaAbiertaEn, marcarUrgencia, series, previewBand, previewMeshUrl, segmentation, candidates, rejectedCandidates, allCandidates,
         selectedCandidate, morphoInvalidatedNotice, morphometry, aneurysmSite, setAneurysmSite, treatment, deviceMeshes,
         centerlineMesh, centerline, setCenterline, obliqueWalk, setObliqueWalk, recorridoVaso, setRecorridoVaso, segmentando, setSegmentando, centerlineArcMm, stentMap, setStentMap, mprWl, restoreWl, takeRestoredWl, pickMode, clSource, clTarget, stentSac, neckOrigin, neckDome,
         annotations, annotationDraft, selectedAnnotation, annotationsSync, annotationsFlushRef, annotationsLoadedRef, annotationsLoadState, noteFocusRequest, neckRim, scissorsPoints, scissorsPreview, scissorsKeepSide, perforators, visiblePerforators, perforatorZones, clipRehearsal, clipField, showClipField, placedClips, plannedClips, clipPlan, setClipPlan, fieldClips, fieldMeshOnScreen, clipsTabActive, selectedClipKey, clipParts, sacFrame, setSacFrame, cropCenter, lesionMark, setLesionMark, followup, setFollowup, erasePick, boxCut, setBoxCut, cropRadius, cropInvert, trajEntry, trajTarget, trajSaved, setTrajSaved: setTrajSavedConCambios, trajectorySavedAt, setTrajectorySavedAt, pickMiss, setPickMiss, reportUrls, setReportUrls, morphoOverlay, showRejectedIn3d, captureViewport, captureCase, setCaptureCase, viewerRecording, setViewerRecording, centerOnLesion, sceneFramer, dirty,

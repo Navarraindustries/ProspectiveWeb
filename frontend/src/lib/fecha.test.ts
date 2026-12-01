@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { desdeServidor, fecha, fechaDia, fechaEpoch, fechaHora, hora, hoyLocal, selloArchivo } from "./fecha";
+import { desdeServidor, diaYHora, fecha, fechaDia, fechaEpoch, fechaHora, hora, hoyLocal, selloArchivo } from "./fecha";
 
 const BOGOTA = { timeZone: "America/Bogota" }; // UTC−5 todo el año
 
@@ -71,5 +71,15 @@ describe("selloArchivo", () => {
   });
   it("una fecha ilegible da «sin-fecha»", () => {
     expect(selloArchivo("fecha mala")).toBe("sin-fecha");
+  });
+});
+
+describe("diaYHora", () => {
+  it("«dd/mm hh:mm» en la hora de quien mira, leyendo sin zona como UTC", () => {
+    expect(diaYHora("2026-11-30T19:05:00", { timeZone: "America/Bogota" })).toBe("30/11 14:05");
+  });
+  it("vacío o ilegible da null", () => {
+    expect(diaYHora(null)).toBeNull();
+    expect(diaYHora("no es fecha")).toBeNull();
   });
 });

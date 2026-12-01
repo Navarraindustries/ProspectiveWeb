@@ -10389,6 +10389,11 @@ export interface components {
              */
             centerline_mesh_url: string;
             /**
+             * Created At
+             * @description Cuándo se guardó por primera vez la sesión (en una urgencia, cuándo se abrió: se guarda nada más subir el estudio). Sin zona, en UTC. null si la sesión no tiene fila guardada.
+             */
+            created_at?: string | null;
+            /**
              * Current Step
              * @description Step the session was saved at
              */

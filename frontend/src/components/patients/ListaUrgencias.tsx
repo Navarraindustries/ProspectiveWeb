@@ -5,7 +5,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../../api/client";
 import type { UrgenciaItem } from "../../api/types";
-import { LOCALE, desdeServidor } from "../../lib/fecha";
+import { diaYHora } from "../../lib/fecha";
 import { mm } from "../../lib/numero";
 import { glass } from "../../styles/glass";
 import { Button } from "../Button";
@@ -20,13 +20,7 @@ const ESTADOS: Record<UrgenciaItem["estado"], string> = {
 };
 
 /** «30/11 09:05», en la hora de quien mira. */
-function hora(iso: string): string {
-  const d = desdeServidor(iso);
-  if (Number.isNaN(d.getTime())) return "—";
-  const dia = d.toLocaleDateString(LOCALE, { day: "2-digit", month: "2-digit" });
-  const h = d.toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit", hour12: false });
-  return `${dia} ${h}`;
-}
+const hora = (iso: string): string => diaYHora(iso) ?? "—";
 
 export function ListaUrgencias({ onAbrir }: { onAbrir: (sessionId: string) => void }) {
   const [items, setItems] = useState<UrgenciaItem[]>([]);

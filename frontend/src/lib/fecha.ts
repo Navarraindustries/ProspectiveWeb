@@ -101,3 +101,16 @@ export function selloArchivo(iso: string, o?: OpcionesFecha): string {
  *  (no en mono, que queda para cifras y códigos) con cifras tabulares para que
  *  las columnas de fechas alineen. */
 export const ESTILO_FECHA = { fontFamily: "var(--font-sans)", fontVariantNumeric: "tabular-nums" } as const;
+
+/** «30/11 09:05» de un instante del servidor (sin zona = UTC), en la hora de
+ *  quien mira; null si no hay o no se lee. Lo usan la lista de urgencias, la
+ *  etiqueta de una urgencia guardada y la cabecera de su pantalla única. */
+export function diaYHora(iso: string | null | undefined, o?: OpcionesFecha): string | null {
+  if (!iso) return null;
+  const d = desdeServidor(iso);
+  if (Number.isNaN(d.getTime())) return null;
+  const zona = o?.timeZone ? { timeZone: o.timeZone } : {};
+  const dia = d.toLocaleDateString(LOCALE, { day: "2-digit", month: "2-digit", ...zona });
+  const h = d.toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit", hour12: false, ...zona });
+  return `${dia} ${h}`;
+}

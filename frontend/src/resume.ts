@@ -54,6 +54,9 @@ export async function rehydrateSession(
   planning.setCase(r.study_id, r.study_label);
   planning.setImagingStudyId(r.imaging_study_id);
   planning.setSession(r.session_id);
+  // Una urgencia lo dice en el store: la pantalla de urgencia solo adopta la
+  // sesión del store si la lleva, y pone en la cabecera cuándo se abrió.
+  if (r.urgencia) planning.marcarUrgencia(r.created_at ?? null);
   // The volume came back with the snapshot; mirror its series so step 1
   // shows the study instead of an empty drop zone.
   planning.setSeries(r.series);

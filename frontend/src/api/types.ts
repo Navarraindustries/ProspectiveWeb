@@ -2008,6 +2008,8 @@ export interface SessionRestoreResult {
   centerline_arc_mm: number;
   /** La sesión guardada es una urgencia (vía rápida). */
   urgencia?: boolean;
+  /** Cuándo se guardó por primera vez (una urgencia: cuándo se abrió). Sin zona, en UTC. */
+  created_at?: string | null;
   /* Lo hecho después de detectar (familia S); null = no se hizo. */
   treatment?: TreatmentDecisionResult | null;
   treatment_inputs?: TreatmentDecisionRequest | null;

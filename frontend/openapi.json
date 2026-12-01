@@ -11099,6 +11099,19 @@
       "title": "Centerline Mesh Url",
       "type": "string"
      },
+     "created_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Cuándo se guardó por primera vez la sesión (en una urgencia, cuándo se abrió: se guarda nada más subir el estudio). Sin zona, en UTC. null si la sesión no tiene fila guardada.",
+      "title": "Created At"
+     },
      "current_step": {
       "description": "Step the session was saved at",
       "title": "Current Step",

@@ -171,6 +171,14 @@ class SessionRestoreResult(BaseModel):
         None, description="Enlaces al PDF y al SR ya generados, si siguen en disco"
     )
     urgencia: bool = Field(False, description="La sesión guardada es una urgencia (vía rápida)")
+    created_at: datetime | None = Field(
+        None,
+        description=(
+            "Cuándo se guardó por primera vez la sesión (en una urgencia, cuándo se "
+            "abrió: se guarda nada más subir el estudio). Sin zona, en UTC. null "
+            "si la sesión no tiene fila guardada."
+        ),
+    )
     lesion_confirmed: bool = Field(
         False,
         description=(

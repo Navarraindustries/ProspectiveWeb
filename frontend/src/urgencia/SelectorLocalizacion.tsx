@@ -3,23 +3,29 @@
    localización marcada no hay resultado, así que arranca vacío.
 
    Táctil, como el formulario clínico: una pastilla de la app (`Pastillas`)
-   por opción de `siteOptions`, con la sigla («ACA / ACoA») en vez del nombre
-   entero. «Desconocida / No especificada» es una respuesta más: pulsada, no
-   es lo mismo que sin elegir (ninguna pulsada). */
+   por opción de `siteOptions`, con la sigla («ACA / ACoA») o el nombre sin el
+   paréntesis («ACI proximal») en vez del nombre entero, que va en el `title`
+   (en móvil, a 360 px, las de la ACI desbordaban). El valor guardado es
+   siempre el completo. «Desconocida / No especificada» es una respuesta más:
+   pulsada, no es lo mismo que sin elegir (ninguna pulsada). */
 import { useState, type CSSProperties } from "react";
 import { api } from "../api/client";
-import { ANEURYSM_LOCATIONS } from "../api/types";
+import { ANEURYSM_LOCATIONS, LEGACY_BASILAR } from "../api/types";
 import type { AneurysmLocation } from "../api/types";
 import { ErrorNote } from "../components/PanelHead";
 import { Pastillas } from "../components/Pastillas";
 import { siteOptions } from "../components/morphometry/MorphometryPanel";
 import { usePlanning } from "../store/planning";
 
-/** La sigla de una localización: lo que va antes de la raya
- *  («ACM — Arteria Cerebral Media» → «ACM»); sin raya, entera. */
+/** El rótulo corto de una localización: lo que va antes de la raya
+ *  («ACM — Arteria Cerebral Media» → «ACM») o del paréntesis («ACI proximal
+ *  (segm. cavernoso / clinoideo)» → «ACI proximal»); sin ninguno, entera. */
 export function sitioCorto(sitio: string): string {
-  return sitio.split(" — ")[0]!.trim();
+  return sitio.split(" — ")[0]!.split(" (")[0]!.trim();
 }
+
+/** La basilar antigua (F1-174) no se queda en «Basilar»: tiene que verse que falta precisarla. */
+const BASILAR_SIN_PRECISAR = "Basilar sin precisar";
 
 /** El rótulo de cada pregunta, como el de los campos de la app (`Input`). */
 const ROTULO: CSSProperties = {
@@ -50,7 +56,10 @@ export function SelectorLocalizacion({ onCambiada }: { onCambiada?: (l: Aneurysm
   };
 
   const actual = pendiente ?? aneurysmSite;
-  const opciones = siteOptions(actual).map((o) => ({ id: o.value, label: sitioCorto(o.label) }));
+  const opciones = siteOptions(actual).map((o) => {
+    const label = o.value === LEGACY_BASILAR ? BASILAR_SIN_PRECISAR : sitioCorto(o.label);
+    return { id: o.value, label, ...(label !== o.label ? { title: o.label } : {}) };
+  });
   return (
     <div>
       <div style={ROTULO}>Localización</div>

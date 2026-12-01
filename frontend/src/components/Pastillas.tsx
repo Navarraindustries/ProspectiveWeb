@@ -9,6 +9,8 @@ export interface OpcionPastilla {
   /** Tono de la pastilla pulsada: por defecto el primario; «destructive» para
    *  la opción que es una alarma clínica (el aneurisma roto de la urgencia). */
   tono?: "destructive";
+  /** Texto de ayuda del botón: la etiqueta entera cuando `label` es un rótulo acortado. */
+  title?: string;
 }
 
 export function Pastillas({
@@ -37,6 +39,7 @@ export function Pastillas({
             key={o.id}
             type="button"
             aria-pressed={activa}
+            title={o.title}
             data-glass={activa ? undefined : ""}
             onClick={() => onCambiar(o.id)}
             style={{

@@ -28,6 +28,15 @@ describe("Pastillas", () => {
   });
 });
 
+describe("Pastillas: rótulo corto", () => {
+  it("una opción con `title` lo lleva en el botón (la etiqueta entera de un rótulo acortado)", () => {
+    const ops = [{ id: "largo", label: "Corto", title: "Corto (con todo el detalle)" }, { id: "b", label: "B" }];
+    render(<Pastillas rotulo="R" valor="" onCambiar={() => {}} opciones={ops} />);
+    expect(screen.getByRole("button", { name: "Corto" })).toHaveAttribute("title", "Corto (con todo el detalle)");
+    expect(screen.getByRole("button", { name: "B" })).not.toHaveAttribute("title");
+  });
+});
+
 describe("Pastillas: tono", () => {
   it("una opción con tono destructivo, pulsada, va en los tokens de ese tono", () => {
     const ops = [{ id: "si", label: "Roto", tono: "destructive" as const }, { id: "no", label: "No roto" }];

@@ -50,19 +50,28 @@ export function Metric({
             {value}
           </span>
         ) : (
-          <span style={{ whiteSpace: "nowrap", lineHeight: 1.15 }}>
+          // Solo la cifra no se parte. En una columna estrecha (~320 px, dos
+          // tarjetas por fila) «± margen unidad» baja de línea entero en vez de
+          // desbordar la tarjeta.
+          <span style={{ lineHeight: 1.15 }}>
             <span style={{
+              whiteSpace: "nowrap",
               fontFamily: "var(--font-mono)", fontSize: "var(--text-hero)", fontWeight: 600,
               letterSpacing: "var(--tracking-title)", color: "var(--foreground)", fontVariantNumeric: "tabular-nums",
             }}>
               {value}
             </span>
-            {margin && (
-              <span data-margen="" style={{ fontFamily: "var(--font-mono)", color: "var(--muted-foreground)", fontSize: "var(--text-desc)" }}>
-                {` ± ${margin}`}
+            {margin && " "}
+            {(margin || unit) && (
+              <span style={{ whiteSpace: "nowrap" }}>
+                {margin && (
+                  <span data-margen="" style={{ fontFamily: "var(--font-mono)", color: "var(--muted-foreground)", fontSize: "var(--text-desc)" }}>
+                    {`± ${margin}`}
+                  </span>
+                )}
+                {unit && <span style={{ color: "var(--muted-foreground)", fontSize: "var(--text-micro)" }}>{unit}</span>}
               </span>
             )}
-            {unit && <span style={{ color: "var(--muted-foreground)", fontSize: "var(--text-micro)" }}>{unit}</span>}
           </span>
         )}
         {nota && <span style={{ fontSize: "var(--text-micro)", color: "var(--muted-foreground)", lineHeight: 1.4 }}>{nota}</span>}

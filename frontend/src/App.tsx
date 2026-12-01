@@ -220,9 +220,12 @@ function Router() {
     setScreen("workspace");
   }, [planning, setScreen]);
 
-  // Vía rápida de urgencia: sesión nueva, sin paciente, en su pantalla.
+  // Vía rápida de urgencia: sesión nueva, sin paciente, en su pantalla. La
+  // marca del store es lo que la pantalla de urgencia adopta (y la hora de
+  // apertura, la de su etiqueta y su cabecera).
   const startUrgencia = useCallback(() => {
     planning.reset();
+    planning.marcarUrgencia(new Date().toISOString());
     setScreen("urgencia");
   }, [planning, setScreen]);
 
@@ -500,9 +503,11 @@ function Router() {
   else if (effective === "urgencia")
     view = (
       <UrgenciaPage
+        // «Seguir en planificación completa»: Dispositivos, con Decisión hecha.
         onContinuar={() => { setResumeStep(5); setScreen("workspace"); }}
+        // Las salidas por fallo: Segmentación (sin malla) o Detección (con ella).
+        onAbrirCompleto={(paso) => { setResumeStep(paso); setScreen("workspace"); }}
         onSalir={() => setScreen("patients")}
-        onReanudar={() => {}}
       />
     );
   else if (effective === "audit") view = <AuditTrail onBack={() => setScreen("patients")} />;

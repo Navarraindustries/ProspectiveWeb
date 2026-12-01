@@ -29,7 +29,8 @@ const OPTIONS: { value: string; label: string }[] = [
   { value: "otra", label: "Otra" },
 ];
 
-export function TeamDecisionCard() {
+/** `onGuardada`: tras guardarla en la sesión viva (la urgencia la lleva a la guardada). */
+export function TeamDecisionCard({ onGuardada }: { onGuardada?: () => void } = {}) {
   const planning = usePlanning();
   const { sessionId, treatment } = planning;
   const [team, setTeam] = useState<TeamDecision>(() => treatment?.team ?? EMPTY);
@@ -63,6 +64,7 @@ export function TeamDecisionCard() {
       if (treatment) planning.setTreatment({ ...treatment, team: res.team_decision ? res : null });
       // FE-8: entra en la sesión guardada con «Guardar progreso».
       else planning.marcarCambios();
+      onGuardada?.();
     } catch (err) {
       setError(err instanceof Error ? err.message : "No se pudo guardar la decisión del equipo. Vuelve a intentarlo.");
     }

@@ -749,7 +749,11 @@ en Pacientes (la primera y destacada) o el comando «Urgencia» de la paleta. Ab
 
 1. **Subir.** Al soltar el estudio, la segmentación y la detección arrancan solas.
    Si otra segmentación tubular está en marcha se muestra «En cola». Mientras se
-   espera se rellena el formulario clínico.
+   espera se rellena el formulario clínico. Si la segmentación o la detección
+   fallan, o no hay candidatos: «Reintentar» (sobre el mismo estudio, sin volver
+   a subirlo) y «Abrir en planificación completa» (en Segmentación sin malla, en
+   Detección con ella). Una urgencia reabierta sin candidatos ofrece «Continuar
+   con este estudio».
 2. **Confirmar.** Hay que confirmar la lesión y marcar su localización; sin ambas
    no se muestra ningún resultado.
 3. **Resumen.** Una pantalla con las medidas y su margen de error, la
@@ -760,18 +764,24 @@ en Pacientes (la primera y destacada) o el comando «Urgencia» de la paleta. Ab
 
 Los cálculos son los del flujo completo: no hay fórmulas ni umbrales propios.
 
-- **Sin paciente identificado.** La sesión se guarda sola tras subir, tras
-  confirmar y al llegar al resumen, marcada con `planning_sessions.urgencia`
-  (migración 0009).
+- **Sin paciente identificado.** La sesión se guarda sola tras subir, con la
+  malla, con los candidatos, al confirmar y tras cada cambio del resumen
+  (recomendación nueva o decisión del equipo, con una espera corta y nunca dos
+  guardados a la vez), marcada con `planning_sessions.urgencia` (migración 0009)
+  y con la etiqueta «Urgencia dd/mm hh:mm» si nadie le puso otra.
 - **«Urgencias sin asignar»** (Pacientes): las lista `GET /api/sessions/urgencias`
   con Abrir y Descartar. Solo las ven quien las abrió y los administradores. Una
-  sesión guardada sin paciente solo la reanuda su autor o un administrador y nadie
-  la reclama por tocarla primero.
+  sesión guardada sin paciente solo la reanuda, renombra o borra su autor o un
+  administrador (sin autor apuntado, solo un administrador), y nadie la reclama
+  por tocarla primero; si la abre un administrador, sigue siendo de su autor.
 - **Asignar paciente** la comparte con quien la abrió (queda en la auditoría).
 - En la ficha del paciente la sesión lleva la etiqueta «Urgencia»; «Reanudar»
   abre la vista de urgencia mientras `current_step` < 5.
 - `TreatmentDecisionResult` añade `etiqueta` y `motivos`; `PatientSessionInfo`
-  añade `urgencia`.
+  añade `urgencia`; `SessionRestoreResult` añade `urgencia` y `created_at` (la
+  hora de apertura que enseña la cabecera del resumen).
+- El informe corto responde 409 si la medida guardada es de otro candidato que
+  el confirmado.
 
 Session files are served statically under `/data/sessions/` so vtk.js can fetch
 mesh URLs directly — behind a middleware that requires the same token as the API,

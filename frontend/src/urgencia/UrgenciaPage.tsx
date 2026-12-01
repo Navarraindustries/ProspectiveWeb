@@ -1,12 +1,18 @@
-/* Vía rápida de urgencia: esqueleto de la pantalla. Las tres etapas (subida,
-   confirmar, resumen) viven aquí como estado; su contenido real llega después.
-   Comparte el store de planificación con el quirófano completo, por eso
-   «Seguir en planificación completa» no reinicia nada. */
+/* Vía rápida de urgencia: la pantalla y sus tres etapas (subida, confirmar,
+   resumen), que viven aquí como estado. Comparte el store de planificación con
+   el quirófano completo, por eso «Seguir en planificación completa» no reinicia
+   nada.
+
+   Solo adopta la sesión del store si es una urgencia (la marca `urgencia` del
+   store): volver aquí con «Atrás» desde una sesión normal empieza otra urgencia
+   con el store limpio, y nunca guarda sobre aquella. Guarda el paso 4 al pasar
+   de confirmar al resumen y tras cada cambio del resumen (recomendación nueva o
+   decisión del equipo), nunca al montar. */
 import { useEffect, useRef, useState } from "react";
 import { AppShell } from "../components/shell/AppShell";
 import { usePlanning } from "../store/planning";
 import { api } from "../api/client";
-import type { AneurysmLocation } from "../api/types";
+import type { AneurysmLocation, TreatmentDecisionRequest } from "../api/types";
 import { EtapaConfirmar } from "./EtapaConfirmar";
 import { EtapaSubida } from "./EtapaSubida";
 import { PantallaUnica } from "./PantallaUnica";
@@ -17,6 +23,8 @@ import { useUrgencia } from "./useUrgencia";
 export type EtapaUrgencia = "subida" | "confirmar" | "resumen";
 
 const SIN_LOCALIZAR: AneurysmLocation = "Desconocida / No especificada";
+/** El paso que se guarda desde el resumen: Decisión (pipeline/steps.ts). */
+const PASO_RESUMEN = 4;
 
 /** Edad en años desde la fecha de nacimiento de la cabecera (AAAAMMDD o AAAA-MM-DD). */
 export function edadDesdeNacimiento(dob: string, hoy = new Date()): number | null {
@@ -28,30 +36,55 @@ export function edadDesdeNacimiento(dob: string, hoy = new Date()): number | nul
   return edad >= 0 && edad <= 120 ? edad : null;
 }
 
-export function UrgenciaPage({ onContinuar, onSalir }: {
+/** ¿Dos pedidos de la decisión dicen lo mismo? (lo que cambia la recomendación) */
+function mismoPedido(a: TreatmentDecisionRequest, b: TreatmentDecisionRequest): boolean {
+  return a.location === b.location && a.is_ruptured === b.is_ruptured
+    && (a.wfns_grade ?? null) === (b.wfns_grade ?? null)
+    && (a.fisher_grade ?? null) === (b.fisher_grade ?? null)
+    && (a.patient_age ?? null) === (b.patient_age ?? null)
+    && (a.has_comorbidities ?? false) === (b.has_comorbidities ?? false)
+    && (a.prior_stroke ?? null) === (b.prior_stroke ?? null);
+}
+
+export function UrgenciaPage({ onContinuar, onAbrirCompleto, onSalir }: {
+  /** «Seguir en planificación completa»: el quirófano en Dispositivos. */
   onContinuar: () => void;
+  /** Las salidas por fallo: el quirófano en ese paso (Segmentación o Detección). */
+  onAbrirCompleto: (paso: number) => void;
   onSalir: () => void;
-  onReanudar: (sessionId: string) => void;
 }) {
   const planning = usePlanning();
-  // Con sesión en el store (volver desde el quirófano completo) se deduce la etapa.
+  // La sesión del store es de esta pantalla solo si es una urgencia.
+  const propia = planning.urgencia && !!planning.sessionId;
+  // Con una urgencia en el store (restaurada, o de vuelta del quirófano) se deduce la etapa.
   const [etapa, setEtapa] = useState<EtapaUrgencia>(() =>
-    !planning.sessionId ? "subida"
+    !propia ? "subida"
       : planning.treatment ? "resumen"
       : planning.candidates.length > 0 ? "confirmar"
       : "subida");
+  // Sin urgencia en el store, se empieza una con el store limpio: lo que hubiera
+  // (una sesión normal, de otro paciente) no es de esta pantalla.
+  useEffect(() => {
+    if (planning.urgencia) return;
+    planning.reset();
+    planning.marcarUrgencia(new Date().toISOString());
+    // Solo al entrar.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const trabajo = useUrgencia();
   // Los datos clínicos viven aquí, no en la etapa: sobreviven al cambio de
-  // etapa (el resumen reutilizará este mismo estado).
-  // Si la página arranca ya en el resumen (volver desde el quirófano completo),
-  // se parte de lo evaluado y no de un formulario vacío.
+  // etapa (el resumen reutiliza este mismo estado).
+  // Si la página arranca ya en el resumen, se parte de lo evaluado y no de un
+  // formulario vacío.
+  const evaluadoAlEntrar = propia && planning.treatment ? planning.treatmentInputs : null;
   const [datos, setDatos] = useState<DatosClinicos>(() => {
-    const t = planning.treatment ? planning.treatmentInputs : null;
+    const t = evaluadoAlEntrar;
     return t
-      ? { roto: t.is_ruptured, wfns: t.wfns_grade, fisher: t.fisher_grade, edad: t.patient_age }
+      ? { roto: t.is_ruptured, wfns: t.wfns_grade ?? null, fisher: t.fisher_grade ?? null, edad: t.patient_age ?? null }
       : { roto: null, wfns: null, fisher: null, edad: null };
   });
-  const { sessionId, treatmentInputs, setTreatmentInputs } = planning;
+  const { treatmentInputs, setTreatmentInputs } = planning;
+  const sessionId = planning.urgencia ? planning.sessionId : null;
 
   // La edad se propone una vez, solo si la cabecera DICOM la trae, y no pisa
   // lo que el médico ya haya escrito.
@@ -83,14 +116,22 @@ export function UrgenciaPage({ onContinuar, onSalir }: {
     if (etapa === "subida" && iniciada && trabajo.paso === "listo") setEtapa("confirmar");
   }, [etapa, iniciada, trabajo.paso]);
 
-  // Al entrar en el resumen por primera vez queda guardado el paso 4.
-  const guardadoResumen = useRef(false);
-  useEffect(() => {
-    if (etapa !== "resumen" || guardadoResumen.current) return;
-    guardadoResumen.current = true;
-    void trabajo.guardar(4).catch(() => { /* «Guardar progreso» lo reintenta en la planificación completa */ });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [etapa]);
+  // Arrancando en el resumen, lo evaluado ya está guardado: el recálculo de lo
+  // mismo al montar no es nada nuevo. Tras el primer guardado, todo cuenta.
+  const pedidoGuardado = useRef<TreatmentDecisionRequest | null>(evaluadoAlEntrar);
+  const guardarCambio = () => {
+    pedidoGuardado.current = null;
+    trabajo.programarGuardado(PASO_RESUMEN);
+  };
+  const alRecomendar = (pedido: TreatmentDecisionRequest) => {
+    if (pedidoGuardado.current && mismoPedido(pedidoGuardado.current, pedido)) return;
+    guardarCambio();
+  };
+  const alConfirmar = () => {
+    setEtapa("resumen");
+    // Un fallo lo dice el resumen (`guardadoFallido`) y el siguiente cambio lo reintenta.
+    void trabajo.guardar(PASO_RESUMEN).catch(() => undefined);
+  };
 
   return (
     <AppShell crumbs={[{ label: "Pacientes", onClick: onSalir }, { label: "Urgencia" }]}>
@@ -103,17 +144,28 @@ export function UrgenciaPage({ onContinuar, onSalir }: {
           datos={datos}
           onDatos={setDatos}
           onEmpezar={(files) => { setIniciada(true); void trabajo.empezar(files); }}
-          onAbrirCompleta={onContinuar}
+          onContinuarEstudio={() => { setIniciada(true); void trabajo.continuar(); }}
+          onAbrirCompleta={onAbrirCompleto}
         />
       )}
       {etapa === "confirmar" && (
         <EtapaConfirmar
           guardar={trabajo.guardar}
-          onConfirmada={() => setEtapa("resumen")}
-          onAbrirCompleto={onContinuar}
+          onConfirmada={alConfirmar}
+          onAbrirCompleto={onAbrirCompleto}
         />
       )}
-      {etapa === "resumen" && <PantallaUnica datos={datos} onDatos={setDatos} onContinuar={onContinuar} />}
+      {etapa === "resumen" && (
+        <PantallaUnica
+          datos={datos}
+          onDatos={setDatos}
+          onContinuar={onContinuar}
+          guardar={trabajo.guardar}
+          onRecomendacion={alRecomendar}
+          onDecisionEquipo={guardarCambio}
+          guardadoFallido={trabajo.guardadoFallido}
+        />
+      )}
     </AppShell>
   );
 }

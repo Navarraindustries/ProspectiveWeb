@@ -1,6 +1,6 @@
 /* Etapa 2 de la vía rápida: el médico confirma cuál es la lesión y la
    localiza. El candidato confirmado es el que se mide: aquí van juntos. */
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { api } from "../api/client";
 import type { LesionConfirmation } from "../api/types";
 import { Button } from "../components/Button";
@@ -10,11 +10,14 @@ import { usePlanning } from "../store/planning";
 import { ViewerWorkspace } from "../vtk/Viewer";
 import { SelectorLocalizacion } from "./SelectorLocalizacion";
 
+/** Detección en el flujo completo (pipeline/steps.ts): la malla ya está hecha. */
+const PASO_DETECCION = 2;
+
 export function EtapaConfirmar({ guardar, onConfirmada, onAbrirCompleto }: {
   guardar: (paso: number) => Promise<void>;
   onConfirmada: () => void;
-  /** Lleva a la planificación completa (el `onContinuar` de la página). */
-  onAbrirCompleto: () => void;
+  /** Lleva a la planificación completa, en ese paso. */
+  onAbrirCompleto: (paso: number) => void;
 }) {
   const planning = usePlanning();
   const { sessionId, aneurysmSite, allCandidates } = planning;
@@ -22,6 +25,9 @@ export function EtapaConfirmar({ guardar, onConfirmada, onAbrirCompleto }: {
   const [ocupado, setOcupado] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [fueraDeLista, setFueraDeLista] = useState(false);
+  // La confirmación vigente, leída al acabar de medir: si cambió mientras se
+  // medía, la medida es de otro candidato y no se avanza con ella.
+  const vigente = useRef<LesionConfirmation | null>(null);
 
   // Vale cualquier confirmación que traiga candidato (también una marca a
   // mano, que crea uno manual); «sin aneurisma» no dice qué medir.
@@ -44,6 +50,10 @@ export function EtapaConfirmar({ guardar, onConfirmada, onAbrirCompleto }: {
       }
       planning.setSelectedCandidate(idx);
       const m = await api.morphometry(sessionId, idConfirmado);
+      if ((vigente.current?.candidate_id ?? null) !== idConfirmado) {
+        setError("La confirmación cambió mientras se medía: vuelve a pulsar «Continuar».");
+        return;
+      }
       planning.setMorphometry(m);
       await guardar(2);
       onConfirmada();
@@ -64,7 +74,10 @@ export function EtapaConfirmar({ guardar, onConfirmada, onAbrirCompleto }: {
         <div style={{ fontSize: 12, color: "var(--muted-foreground)", lineHeight: 1.5 }}>
           Elige el candidato que es el aneurisma y márcalo; sin las dos cosas no se avanza.
         </div>
-        <LesionConfirm onConfirmacion={(c) => { setConfirmacion(c); setFueraDeLista(false); }} />
+        {/* Mientras se mide no se cambia la confirmación: el candidato medido es el confirmado. */}
+        <fieldset disabled={ocupado} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+          <LesionConfirm onConfirmacion={(c) => { vigente.current = c; setConfirmacion(c); setFueraDeLista(false); }} />
+        </fieldset>
         <SelectorLocalizacion />
         <ErrorNote>{error}</ErrorNote>
         {salidaAlCompleto && (
@@ -78,8 +91,10 @@ export function EtapaConfirmar({ guardar, onConfirmada, onAbrirCompleto }: {
           <Button onClick={() => void continuar()} disabled={!puede}>
             {ocupado ? "Midiendo…" : "Continuar"}
           </Button>
-          <Button variant="ghost" onClick={onAbrirCompleto}>Ninguno es el aneurisma</Button>
-          {salidaAlCompleto && <Button variant="outline" onClick={onAbrirCompleto}>Abrir en planificación completa</Button>}
+          <Button variant="ghost" onClick={() => onAbrirCompleto(PASO_DETECCION)}>Ninguno es el aneurisma</Button>
+          {salidaAlCompleto && (
+            <Button variant="outline" onClick={() => onAbrirCompleto(PASO_DETECCION)}>Abrir en planificación completa</Button>
+          )}
         </div>
       </div>
     </div>

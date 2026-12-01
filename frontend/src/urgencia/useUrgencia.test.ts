@@ -5,6 +5,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const llamadas: string[] = [];
 const planning = vi.hoisted(() => ({
   epoca: 0,
+  sessionId: null as string | null,
+  series: null as unknown,
+  segmentation: null as unknown,
+  urgenciaAbiertaEn: null as string | null,
   setSession: vi.fn(), clearAnnotations: vi.fn(), setAnnotationsLoadState: vi.fn(),
   setSeries: vi.fn(), setSeriesList: vi.fn(), setSegmentation: vi.fn(),
   setCandidates: vi.fn(), setRejectedCandidates: vi.fn(), setSelectedCandidate: vi.fn(),
@@ -25,7 +29,7 @@ vi.mock("../api/client", () => ({
 }));
 
 import { ApiError } from "../api/client";
-import { useUrgencia } from "./useUrgencia";
+import { ESPERA_GUARDADO_MS, etiquetaUrgencia, useUrgencia } from "./useUrgencia";
 
 const serie = { series_id: "se1" };
 const cand = { id: "c1" };
@@ -34,6 +38,8 @@ beforeEach(() => {
   vi.useFakeTimers();
   llamadas.length = 0;
   planning.epoca = 0;
+  planning.sessionId = null; planning.series = null; planning.segmentation = null;
+  planning.urgenciaAbiertaEn = null;
   api.upload.mockImplementation(async () => { llamadas.push("upload"); return { session_id: "s1", series: [serie], total_files: 1 }; });
   api.saveSession.mockImplementation(async () => { llamadas.push("saveSession"); return {}; });
   api.suggestedBand.mockImplementation(async () => { llamadas.push("suggestedBand"); return { lower: 100, upper: 400 }; });
@@ -48,8 +54,13 @@ describe("useUrgencia", () => {
   it("encadena en orden y acaba en «listo»", async () => {
     const { result } = renderHook(() => useUrgencia());
     await act(async () => { await result.current.empezar(f); });
-    expect(llamadas).toEqual(["upload", "saveSession", "suggestedBand", "segment", "detect"]);
-    expect(api.saveSession).toHaveBeenCalledWith({ session_id: "s1", urgencia: true, current_step: 0 });
+    // Guarda al subir, con la malla y con los candidatos: reabrirla no vuelve a la subida.
+    expect(llamadas).toEqual(["upload", "saveSession", "suggestedBand", "segment", "saveSession", "detect", "saveSession"]);
+    expect(api.saveSession.mock.calls.map((c) => c[0])).toEqual([
+      { session_id: "s1", urgencia: true, current_step: 0 },
+      { session_id: "s1", urgencia: true, current_step: 1 },
+      { session_id: "s1", urgencia: true, current_step: 2 },
+    ]);
     expect(planning.setSelectedCandidate).toHaveBeenCalledWith(0);
     expect(result.current.paso).toBe("listo");
   });
@@ -73,11 +84,93 @@ describe("useUrgencia", () => {
     expect(result.current.error).toBeNull();
   });
 
-  it("sin candidatos ni descartados: «sin_candidatos»", async () => {
+  it("sin candidatos ni descartados: «sin_candidatos», guardada con la malla (paso 1)", async () => {
     api.detect.mockResolvedValue({ found: false, candidates: [], rejected: [] });
     const { result } = renderHook(() => useUrgencia());
     await act(async () => { await result.current.empezar(f); });
     expect(result.current.paso).toBe("sin_candidatos");
+    expect(api.saveSession.mock.calls.map((c) => c[0].current_step)).toEqual([0, 1]);
+  });
+
+  it("con la hora de apertura en el store, la etiqueta «Urgencia dd/mm hh:mm»", async () => {
+    planning.urgenciaAbiertaEn = "2026-11-30T13:05:00";
+    const { result } = renderHook(() => useUrgencia());
+    await act(async () => { await result.current.empezar(f); });
+    const etiqueta = api.saveSession.mock.calls[0]![0].label as string;
+    expect(etiqueta).toBe(etiquetaUrgencia("2026-11-30T13:05:00"));
+    expect(etiqueta).toMatch(/^Urgencia 30\/11 \d{2}:\d{2}$/);
+  });
+
+  it("«continuar» sobre una sesión ya subida segmenta y detecta sin volver a subir ni guardar el paso 0", async () => {
+    planning.sessionId = "s9"; planning.series = serie;
+    const { result } = renderHook(() => useUrgencia());
+    await act(async () => { await result.current.continuar(); });
+    expect(api.upload).not.toHaveBeenCalled();
+    expect(llamadas).toEqual(["suggestedBand", "segment", "saveSession", "detect", "saveSession"]);
+    expect(api.saveSession.mock.calls.map((c) => [c[0].session_id, c[0].current_step])).toEqual([["s9", 1], ["s9", 2]]);
+    expect(result.current.paso).toBe("listo");
+  });
+
+  it("«continuar» con la malla ya hecha solo detecta", async () => {
+    planning.sessionId = "s9"; planning.series = serie; planning.segmentation = { mesh: 1 };
+    const { result } = renderHook(() => useUrgencia());
+    await act(async () => { await result.current.continuar(); });
+    expect(llamadas).toEqual(["detect", "saveSession"]);
+  });
+
+  it("si falló el guardado inicial, reintentar empieza guardando el paso 0", async () => {
+    api.saveSession.mockRejectedValueOnce(new ApiError(500, "Disco lleno"));
+    const { result } = renderHook(() => useUrgencia());
+    await act(async () => { await result.current.empezar(f); });
+    expect(result.current.paso).toBe("error");
+    expect(result.current.guardadoFallido).toBe(true);
+    planning.sessionId = "s1"; planning.series = serie;
+    llamadas.length = 0;
+    await act(async () => { await result.current.continuar(); });
+    expect(api.saveSession.mock.calls.slice(1).map((c) => c[0].current_step)).toEqual([0, 1, 2]);
+    expect(result.current.paso).toBe("listo");
+    expect(result.current.guardadoFallido).toBe(false);
+  });
+
+  it("los guardados van en fila, nunca dos a la vez", async () => {
+    planning.sessionId = "s1";
+    let enCurso = 0, maximo = 0;
+    const fin: (() => void)[] = [];
+    api.saveSession.mockImplementation(() => new Promise<void>((r) => {
+      enCurso++; maximo = Math.max(maximo, enCurso);
+      fin.push(() => { enCurso--; r(); });
+    }));
+    const { result } = renderHook(() => useUrgencia());
+    let a!: Promise<void>, b!: Promise<void>;
+    await act(async () => { a = result.current.guardar(2); b = result.current.guardar(4); await vi.advanceTimersByTimeAsync(0); });
+    expect(api.saveSession).toHaveBeenCalledTimes(1);
+    await act(async () => { fin.shift()!(); await vi.advanceTimersByTimeAsync(0); });
+    expect(api.saveSession).toHaveBeenCalledTimes(2);
+    await act(async () => { fin.shift()!(); await a; await b; });
+    expect(maximo).toBe(1);
+    expect(api.saveSession.mock.calls.map((c) => c[0].current_step)).toEqual([2, 4]);
+  });
+
+  it("programarGuardado agrupa una ráfaga en un solo guardado tras la espera", async () => {
+    planning.sessionId = "s1";
+    const { result } = renderHook(() => useUrgencia());
+    act(() => { result.current.programarGuardado(4); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(ESPERA_GUARDADO_MS - 100); });
+    act(() => { result.current.programarGuardado(4); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(ESPERA_GUARDADO_MS - 100); });
+    expect(api.saveSession).not.toHaveBeenCalled();
+    await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+    expect(api.saveSession).toHaveBeenCalledTimes(1);
+    expect(api.saveSession).toHaveBeenCalledWith({ session_id: "s1", urgencia: true, current_step: 4 });
+  });
+
+  it("al desmontar con un guardado programado, se guarda ya (no se pierde)", async () => {
+    planning.sessionId = "s1";
+    const { result, unmount } = renderHook(() => useUrgencia());
+    act(() => { result.current.programarGuardado(4); });
+    unmount();
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(api.saveSession).toHaveBeenCalledTimes(1);
   });
 
   it("si falla la detección: «error» con mensaje", async () => {

@@ -1,5 +1,5 @@
 /* Confirmar la lesión: sin confirmación con candidato y localización no se avanza. */
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const planning = vi.hoisted(() => ({
@@ -19,8 +19,10 @@ const api = vi.hoisted(() => ({
 vi.mock("../store/planning", () => ({ usePlanning: () => planning }));
 vi.mock("../api/client", () => ({ api }));
 vi.mock("../vtk/Viewer", () => ({ ViewerWorkspace: () => <div data-testid="visor" /> }));
+let confirmarFuera: ((c: unknown) => void) | undefined;
 vi.mock("../components/planning/LesionConfirm", () => ({
   LesionConfirm: ({ onConfirmacion }: { onConfirmacion?: (c: unknown) => void }) => (
+    confirmarFuera = (c) => act(() => onConfirmacion?.(c)),
     <div>
       <button onClick={() => onConfirmacion?.({ source: "candidate", candidate_id: "cand-002" })}>conf-2</button>
       <button onClick={() => onConfirmacion?.({ source: "marked", candidate_id: "cand-001" })}>conf-marcada</button>
@@ -70,7 +72,7 @@ describe("EtapaConfirmar", () => {
     expect(continuar().disabled).toBe(true);
     expect(screen.getByText(/no señala ningún candidato/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Abrir en planificación completa" }));
-    expect(onAbrirCompleto).toHaveBeenCalled();
+    expect(onAbrirCompleto).toHaveBeenCalledWith(2);
   });
   it("un candidato confirmado que no está en la lista no se mide: motivo y salida al flujo completo", async () => {
     planning.aneurysmSite = "AComA";
@@ -84,7 +86,7 @@ describe("EtapaConfirmar", () => {
     expect(api.morphometry).not.toHaveBeenCalled();
     expect(onConfirmada).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Abrir en planificación completa" }));
-    expect(onAbrirCompleto).toHaveBeenCalled();
+    expect(onAbrirCompleto).toHaveBeenCalledWith(2);
     planning.allCandidates = [{ id: "cand-001" }, { id: "cand-002" }];
   });
   it("con ambas, mide el candidato confirmado y guarda el paso 2", async () => {
@@ -104,6 +106,36 @@ describe("EtapaConfirmar", () => {
     const onAbrirCompleto = vi.fn();
     montar({ onAbrirCompleto });
     fireEvent.click(screen.getByText("Ninguno es el aneurisma"));
-    expect(onAbrirCompleto).toHaveBeenCalled();
+    // A Detección (paso 2), con la malla ya hecha: no a Dispositivos.
+    expect(onAbrirCompleto).toHaveBeenCalledWith(2);
+  });
+  it("mientras mide, la confirmación no se puede cambiar", async () => {
+    planning.aneurysmSite = "AComA";
+    let medir!: (m: unknown) => void;
+    api.morphometry.mockReturnValue(new Promise((r) => { medir = r; }));
+    montar();
+    fireEvent.click(screen.getByText("conf-2"));
+    fireEvent.click(continuar());
+    await waitFor(() => expect(api.morphometry).toHaveBeenCalled());
+    expect((screen.getByText("conf-marcada") as HTMLButtonElement).closest("fieldset")?.disabled).toBe(true);
+    medir({ max_diameter_mm: 5 });
+    await waitFor(() => expect((screen.getByText("conf-marcada").closest("fieldset") as HTMLFieldSetElement).disabled).toBe(false));
+  });
+  it("si la confirmación cambia mientras mide, descarta la medida y no avanza", async () => {
+    planning.aneurysmSite = "AComA";
+    let medir!: (m: unknown) => void;
+    api.morphometry.mockReturnValue(new Promise((r) => { medir = r; }));
+    const onConfirmada = vi.fn();
+    montar({ onConfirmada });
+    fireEvent.click(screen.getByText("conf-2"));
+    fireEvent.click(continuar());
+    await waitFor(() => expect(api.morphometry).toHaveBeenCalledWith("s1", "cand-002"));
+    // Otra confirmación llega igual (p. ej. desde el visor) mientras se mide cand-002.
+    confirmarFuera!({ source: "candidate", candidate_id: "cand-001" });
+    medir({ max_diameter_mm: 5 });
+    await waitFor(() => expect(screen.getByText(/La confirmación cambió mientras se medía/)).toBeTruthy());
+    expect(onConfirmada).not.toHaveBeenCalled();
+    expect(planning.setMorphometry).not.toHaveBeenCalled();
+    expect(trabajo.guardar).not.toHaveBeenCalled();
   });
 });

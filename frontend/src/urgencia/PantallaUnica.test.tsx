@@ -4,9 +4,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const planning = vi.hoisted(() => ({
   sessionId: "s1",
+  urgenciaAbiertaEn: "2026-11-30T13:05:00" as string | null,
   patient: null as unknown,
   aneurysmSite: "AComA" as string | null,
-  series: { modality: "CT", acquisition_date: "2026-11-30", acquisition_time: "14:05", calidad: { nivel: "bueno" } },
+  series: { modality: "CT", acquisition_date: "2026-10-02", acquisition_time: "08:15", calidad: { nivel: "bueno" } },
   morphometry: {
     max_diameter_mm: 7.2, neck_mm: 3.1, dnr: 1.9, ar: 2.1, neck_valid: true, reliable: true,
     margen: { lineal_mm: 0.5, volumen_mm3: null, area_mm2: null, dnr: 0.4, ar: 0.4, bf: null },
@@ -56,14 +57,26 @@ const RESULTADO = {
   team: null,
 };
 const datos = (d: Partial<DatosClinicos> = {}): DatosClinicos => ({ roto: true, wfns: 2, fisher: 3, edad: 64, ...d });
+const props = vi.hoisted(() => ({
+  guardar: vi.fn(), onRecomendacion: vi.fn(), onDecisionEquipo: vi.fn(), onContinuar: vi.fn(),
+}));
 const montar = (d = datos(), onDatos = vi.fn()) =>
-  render(<PantallaUnica datos={d} onDatos={onDatos} onContinuar={vi.fn()} />);
+  render(<PantallaUnica datos={d} onDatos={onDatos} {...props} />);
+const remontar = (rerender: (ui: React.ReactElement) => void, d: DatosClinicos, onDatos = vi.fn()) =>
+  rerender(<PantallaUnica datos={d} onDatos={onDatos} {...props} />);
+const informeBtn = () => screen.getByRole("button", { name: "Informe corto PDF" }) as HTMLButtonElement;
 
 const ventana = { location: { href: "" }, close: vi.fn() };
 
 beforeEach(() => {
   planning.patient = null;
   planning.treatment = null;
+  planning.urgenciaAbiertaEn = "2026-11-30T13:05:00";
+  props.guardar.mockReset().mockResolvedValue(undefined);
+  props.onRecomendacion.mockReset();
+  props.onDecisionEquipo.mockReset();
+  // Como el store real: la recomendación que llega queda en el store.
+  planning.setTreatment.mockImplementation((t: unknown) => { planning.treatment = t; });
   Object.values(planning).forEach((f) => typeof f === "function" && (f as ReturnType<typeof vi.fn>).mockClear());
   api.treatmentDecision.mockReset().mockResolvedValue(RESULTADO);
   api.shortReport.mockReset().mockResolvedValue({ pdf_url: "/api/files/informe.pdf" });
@@ -96,7 +109,7 @@ describe("PantallaUnica", () => {
     const { rerender } = montar(datos(), onDatos);
     await waitFor(() => expect(api.treatmentDecision).toHaveBeenCalled());
     api.treatmentDecision.mockClear();
-    rerender(<PantallaUnica datos={datos({ roto: false, wfns: null, fisher: null })} onDatos={onDatos} onContinuar={vi.fn()} />);
+    remontar(rerender, datos({ roto: false, wfns: null, fisher: null }), onDatos);
     await waitFor(() => expect(api.treatmentDecision).toHaveBeenCalled());
     const pedido = api.treatmentDecision.mock.calls[0]![0];
     expect(pedido).toMatchObject({ session_id: "s1", location: "AComA", is_ruptured: false, wfns_grade: null, fisher_grade: null });
@@ -123,21 +136,24 @@ describe("PantallaUnica", () => {
   });
   it("«Informe corto PDF» pide el informe de la sesión", async () => {
     montar();
-    fireEvent.click(screen.getByRole("button", { name: "Informe corto PDF" }));
+    await waitFor(() => expect(informeBtn().disabled).toBe(false));
+    fireEvent.click(informeBtn());
     await waitFor(() => expect(api.shortReport).toHaveBeenCalledWith("s1"));
     await waitFor(() => expect(ventana.location.href).toBe("/api/files/informe.pdf"));
   });
   it("si el informe corto falla, se cierra la pestaña y se dice", async () => {
     api.shortReport.mockRejectedValue(new Error("Falta la lesión"));
     montar();
-    fireEvent.click(screen.getByRole("button", { name: "Informe corto PDF" }));
+    await waitFor(() => expect(informeBtn().disabled).toBe(false));
+    fireEvent.click(informeBtn());
     await waitFor(() => expect(screen.getByText("Falta la lesión")).toBeTruthy());
     expect(ventana.close).toHaveBeenCalled();
   });
   it("si el navegador bloquea la pestaña, ofrece el enlace", async () => {
     vi.stubGlobal("open", vi.fn(() => null));
     montar();
-    fireEvent.click(screen.getByRole("button", { name: "Informe corto PDF" }));
+    await waitFor(() => expect(informeBtn().disabled).toBe(false));
+    fireEvent.click(informeBtn());
     const enlace = await screen.findByText("Abrir informe corto");
     expect(enlace.getAttribute("href")).toBe("/api/files/informe.pdf");
   });
@@ -147,7 +163,7 @@ describe("PantallaUnica", () => {
     const { rerender } = montar(datos(), onDatos);
     await waitFor(() => expect(screen.getByText(/Recomendación: Tratamiento endovascular/)).toBeTruthy());
     api.treatmentDecision.mockReset().mockRejectedValue(new Error("Servidor caído"));
-    rerender(<PantallaUnica datos={datos({ roto: false, wfns: null, fisher: null })} onDatos={onDatos} onContinuar={vi.fn()} />);
+    remontar(rerender, datos({ roto: false, wfns: null, fisher: null }), onDatos);
     // Mientras recalcula tampoco se enseña la anterior.
     expect(screen.queryByText(/Recomendación: Tratamiento endovascular/)).toBeNull();
     await waitFor(() => expect(screen.getByText("Servidor caído")).toBeTruthy());
@@ -161,14 +177,21 @@ describe("PantallaUnica", () => {
     const onDatos = vi.fn();
     const { rerender } = montar(datos({ edad: 6 }), onDatos);
     await waitFor(() => expect(api.treatmentDecision).toHaveBeenCalledTimes(1));
-    rerender(<PantallaUnica datos={datos({ edad: 64 })} onDatos={onDatos} onContinuar={vi.fn()} />);
-    rerender(<PantallaUnica datos={datos({ edad: 645 })} onDatos={onDatos} onContinuar={vi.fn()} />);
+    remontar(rerender, datos({ edad: 64 }), onDatos);
+    remontar(rerender, datos({ edad: 645 }), onDatos);
     expect(api.treatmentDecision).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(api.treatmentDecision).toHaveBeenCalledTimes(2));
     expect(api.treatmentDecision.mock.calls[1]![0].patient_age).toBe(645);
   });
+  it("asignar el paciente guarda por la fila de la urgencia (paso 4, con el paciente)", async () => {
+    montar();
+    fireEvent.click(screen.getByRole("button", { name: "Asignar paciente" }));
+    fireEvent.click(screen.getByText("adjuntar-ok"));
+    await waitFor(() => expect(props.guardar).toHaveBeenCalledWith(4, { patient_id: 1, study_id: 2, imaging_study_id: 3 }));
+    expect(api.saveSession).not.toHaveBeenCalled();
+  });
   it("si falla guardar la sesión tras asignar el paciente, lo dice", async () => {
-    api.saveSession.mockRejectedValue(new Error("sin red"));
+    props.guardar.mockRejectedValue(new Error("sin red"));
     montar();
     fireEvent.click(screen.getByRole("button", { name: "Asignar paciente" }));
     fireEvent.click(screen.getByText("adjuntar-ok"));
@@ -180,5 +203,41 @@ describe("PantallaUnica", () => {
     fireEvent.change(screen.getByLabelText("Decisión del equipo"), { target: { value: "clipaje" } });
     await waitFor(() => expect(api.setTeamDecision).toHaveBeenCalledWith(
       "s1", { team_decision: "clipaje", decided_by: "", other_text: "" }));
+    // Y queda en la sesión guardada.
+    await waitFor(() => expect(props.onDecisionEquipo).toHaveBeenCalled());
+  });
+  it("cada recomendación correcta avisa a la página con su pedido (para guardarla); un fallo no", async () => {
+    const onDatos = vi.fn();
+    const { rerender } = montar(datos(), onDatos);
+    await waitFor(() => expect(props.onRecomendacion).toHaveBeenCalledTimes(1));
+    expect(props.onRecomendacion.mock.calls[0]![0]).toMatchObject({ session_id: "s1", is_ruptured: true, location: "AComA" });
+    remontar(rerender, datos({ fisher: 4 }), onDatos);
+    await waitFor(() => expect(props.onRecomendacion).toHaveBeenCalledTimes(2));
+    api.treatmentDecision.mockReset().mockRejectedValue(new Error("Servidor caído"));
+    remontar(rerender, datos({ fisher: 2 }), onDatos);
+    await waitFor(() => expect(screen.getByText("Servidor caído")).toBeTruthy());
+    expect(props.onRecomendacion).toHaveBeenCalledTimes(2);
+  });
+  it("la cabecera lleva la hora en que se abrió la urgencia, no la de adquisición", () => {
+    const { container } = montar();
+    const cabecera = container.textContent ?? "";
+    expect(cabecera).toMatch(/Urgencia · Paciente sin identificar · 30\/11 \d{2}:\d{2}/);
+    expect(cabecera).not.toContain("02/10");
+  });
+  it("«Informe corto PDF» solo con la recomendación a la vista (recalculando, con fallo o sin ella, no)", async () => {
+    let responder!: (r: unknown) => void;
+    api.treatmentDecision.mockReset().mockReturnValue(new Promise((r) => { responder = r; }));
+    const onDatos = vi.fn();
+    const { rerender } = montar(datos(), onDatos);
+    expect(informeBtn().disabled).toBe(true);                     // recalculando
+    responder(RESULTADO);
+    await waitFor(() => expect(informeBtn().disabled).toBe(false));
+    api.treatmentDecision.mockReset().mockRejectedValue(new Error("Servidor caído"));
+    remontar(rerender, datos({ fisher: 4 }), onDatos);
+    await waitFor(() => expect(screen.getByText("Servidor caído")).toBeTruthy());
+    expect(informeBtn().disabled).toBe(true);                     // con fallo
+    planning.treatment = RESULTADO;
+    remontar(rerender, datos({ roto: null, wfns: null, fisher: null }), onDatos);
+    expect(informeBtn().disabled).toBe(true);                     // sin «roto» no hay recomendación a la vista
   });
 });

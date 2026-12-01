@@ -5,7 +5,7 @@
    puntuaciones ni cifras de riesgo: recomendación y motivos. */
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api/client";
-import type { AttachResult } from "../api/types";
+import type { AttachResult, TreatmentDecisionRequest } from "../api/types";
 import { AttachCaseSheet } from "../components/AttachCaseSheet";
 import { Button } from "../components/Button";
 import { Metric } from "../components/Metric";
@@ -13,6 +13,7 @@ import { ErrorNote } from "../components/PanelHead";
 import { TeamDecisionCard } from "../components/planning/TeamDecisionCard";
 import { margenTexto } from "../components/morphometry/MorphometryPanel";
 import { abrirPdfEnPestana } from "../lib/abrirPdf";
+import { diaYHora } from "../lib/fecha";
 import { cifra } from "../lib/numero";
 import { usePlanning } from "../store/planning";
 import { ViewerWorkspace } from "../vtk/Viewer";
@@ -20,25 +21,27 @@ import { FormularioClinico, type DatosClinicos } from "./FormularioClinico";
 import { RecomendacionUrgencia } from "./RecomendacionUrgencia";
 import { peticionTratamiento } from "./peticionTratamiento";
 import { SelectorLocalizacion } from "./SelectorLocalizacion";
+import type { ExtraGuardado } from "./useUrgencia";
 
 /** La edad se teclea: el recálculo espera a que se deje de escribir. */
 const ESPERA_EDAD_MS = 400;
 
-/** «2026-11-30» + «14:05» → «30/11 14:05»; vacío si la cabecera no trae fecha. */
-function fechaHora(fecha: string | undefined, hora: string | undefined): string | null {
-  const m = /^\d{4}-(\d{2})-(\d{2})$/.exec(fecha ?? "");
-  if (!m) return null;
-  return `${m[2]}/${m[1]}${hora ? ` ${hora}` : ""}`;
-}
-
-export function PantallaUnica({ datos, onDatos, onContinuar }: {
+export function PantallaUnica({ datos, onDatos, onContinuar, guardar, onRecomendacion, onDecisionEquipo, guardadoFallido = false }: {
   /** Los datos clínicos viven en la página y sobreviven al cambio de etapa. */
   datos: DatosClinicos;
   onDatos: (d: DatosClinicos) => void;
   onContinuar: () => void;
+  /** El guardado de la urgencia (en fila con los demás). */
+  guardar: (paso: number, extra?: ExtraGuardado) => Promise<void>;
+  /** Llegó una recomendación nueva (ya escrita en la sesión viva): la página la guarda. */
+  onRecomendacion: (pedido: TreatmentDecisionRequest) => void;
+  /** Se registró la decisión del equipo en la sesión viva: la página la guarda. */
+  onDecisionEquipo: () => void;
+  /** El último guardado automático falló. */
+  guardadoFallido?: boolean;
 }) {
   const planning = usePlanning();
-  const { sessionId, patient, series, morphometry: m, treatment, aneurysmSite, treatmentInputs } = planning;
+  const { sessionId, patient, series, morphometry: m, treatment, aneurysmSite, treatmentInputs, urgenciaAbiertaEn } = planning;
   const [adjuntando, setAdjuntando] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [informe, setInforme] = useState(false);
@@ -70,6 +73,7 @@ export function PantallaUnica({ datos, onDatos, onContinuar }: {
           planning.setTreatmentInputs(pedido);
           planning.setTreatment(res);
           setCalculando(false);
+          onRecomendacion(pedido);
         })
         .catch((e) => {
           if (!viva) return;
@@ -89,10 +93,7 @@ export function PantallaUnica({ datos, onDatos, onContinuar }: {
     planning.setImagingStudyId(r.imaging_study_id);
     if (!sessionId) return;
     try {
-      await api.saveSession({
-        session_id: sessionId, urgencia: true, patient_id: r.patient.id, study_id: r.case_id,
-        imaging_study_id: r.imaging_study_id, current_step: 4,
-      });
+      await guardar(4, { patient_id: r.patient.id, study_id: r.case_id, imaging_study_id: r.imaging_study_id });
     } catch {
       setAvisoAdjunto("El paciente quedó asignado, pero no se pudo guardar la sesión. Se guardará al seguir en la planificación completa.");
     }
@@ -112,7 +113,8 @@ export function PantallaUnica({ datos, onDatos, onContinuar }: {
     }
   };
 
-  const cuando = fechaHora(series?.acquisition_date, series?.acquisition_time);
+  // La hora en que se abrió la urgencia (no la de adquisición del DICOM).
+  const cuando = diaYHora(urgenciaAbiertaEn);
   const calidad = series?.calidad?.nivel;
   const cabecera = [
     "Urgencia",
@@ -122,6 +124,8 @@ export function PantallaUnica({ datos, onDatos, onContinuar }: {
     calidad ? `calidad: ${calidad}` : null,
   ].filter(Boolean).join(" · ");
 
+  // El informe corto dice lo mismo que la pantalla: solo con la recomendación a la vista.
+  const recomendacionVisible = datos.roto !== null && !calculando && !fallo && !!treatment;
   const mg = m?.margen;
   const cuelloOk = m ? (m.neck_valid ?? m.reliable) : false;
 
@@ -169,20 +173,25 @@ export function PantallaUnica({ datos, onDatos, onContinuar }: {
               <Button size="sm" variant="outline" onClick={() => setReintento((n) => n + 1)}>Reintentar</Button>
             </div>
           )}
-          {datos.roto !== null && !calculando && !fallo && treatment && <RecomendacionUrgencia t={treatment} />}
+          {recomendacionVisible && treatment && <RecomendacionUrgencia t={treatment} />}
           <div style={{ fontSize: 12, color: "var(--muted-foreground)", lineHeight: 1.5 }}>
             Se ha confirmado una lesión; si sospechas más de un aneurisma, revísalo en el flujo completo.
           </div>
           {/* El mismo componente que el paso de Decisión: «quién decide» se escribe, no se rellena con el usuario (F1-176). */}
-          <TeamDecisionCard />
+          <TeamDecisionCard onGuardada={onDecisionEquipo} />
           <ErrorNote>{error}</ErrorNote>
           {avisoAdjunto && <div role="status" style={{ fontSize: 12, color: "var(--warning)" }}>{avisoAdjunto}</div>}
+          {guardadoFallido && (
+            <div role="status" style={{ fontSize: 12, color: "var(--warning)" }}>
+              No se pudo guardar el último cambio; se volverá a intentar con el siguiente.
+            </div>
+          )}
           {enlaceInforme && (
             <a href={enlaceInforme} target="_blank" rel="noreferrer" style={{ fontSize: 13 }}>Abrir informe corto</a>
           )}
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: "auto" }}>
             {!patient && <Button variant="outline" onClick={() => setAdjuntando(true)}>Asignar paciente</Button>}
-            <Button variant="outline" onClick={() => void informeCorto()} disabled={informe}>
+            <Button variant="outline" onClick={() => void informeCorto()} disabled={informe || !recomendacionVisible}>
               {informe ? "Generando…" : "Informe corto PDF"}
             </Button>
             <Button onClick={onContinuar}>Seguir en planificación completa →</Button>

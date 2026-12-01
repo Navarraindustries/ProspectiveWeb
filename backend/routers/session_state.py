@@ -423,10 +423,11 @@ async def list_urgencias(
             continue
         base, estado = _estado_de(ps.session_id)
         recomendacion = _recomendacion_de(ps.session_id, base, estado)
-        hay_malla = (base / "meshes" / "vessel_tree.vtp").exists()
-        if recomendacion:
+        # Las etapas de la pantalla de urgencia: con la lesión confirmada abre
+        # en el resumen (que calcula la recomendación al entrar).
+        if _lesion_confirmed(db, ps.session_id, ps.imaging_study_id):
             situacion = "lista"
-        elif hay_malla and not _lesion_confirmed(db, ps.session_id, ps.imaging_study_id):
+        elif (base / "meshes" / "vessel_tree.vtp").exists():
             situacion = "sin_confirmar"
         else:
             situacion = "sin_segmentar"

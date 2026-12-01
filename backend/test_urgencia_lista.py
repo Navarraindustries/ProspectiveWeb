@@ -20,6 +20,7 @@ from fastapi.testclient import TestClient
 
 from main import app
 from services.database import Base, SessionLocal, engine
+from services.db_models import LesionConfirmation
 from services.sessions import session_dir, session_subdir, write_states
 from test_attach_session import _sesion
 from test_urgencia_acceso import _medico
@@ -34,6 +35,12 @@ def _guardar(c: TestClient, urgencia: bool = True) -> str:
                                            "label": "u", "urgencia": urgencia})
     assert r.status_code == 200, r.text
     return sid
+
+
+def _confirmar(sid: str) -> None:
+    db = SessionLocal()
+    db.add(LesionConfirmation(session_id=sid, source="manual", retracted=False))
+    db.commit(); db.close()
 
 
 def _ids(c: TestClient) -> list[str]:
@@ -83,9 +90,21 @@ def test_estados():
     r = a.post("/api/sessions/save", json={"session_id": sid, "current_step": 4, "urgencia": True})
     assert r.status_code == 200, r.text
     it = _item(a, sid)
-    assert it["estado"] == "lista"
+    assert it["estado"] == "sin_confirmar", "sin confirmación no hay «lista», aunque haya decisión"
     assert it["recomendacion"] == "CLIPPING QUIRÚRGICO"
     assert it["calidad"] == "aceptable"
+    _confirmar(sid)
+    it = _item(a, sid)
+    assert it["estado"] == "lista" and it["recomendacion"] == "CLIPPING QUIRÚRGICO"
+
+
+def test_malla_y_confirmacion_sin_decision_es_lista():
+    a, _ = _medico()
+    sid = _guardar(a)
+    (session_subdir(sid, "meshes") / "vessel_tree.vtp").write_text("x")
+    _confirmar(sid)
+    it = _item(a, sid)
+    assert it["estado"] == "lista" and it["recomendacion"] is None
 
 
 def test_solo_en_la_guardada():
@@ -123,4 +142,4 @@ def test_recomendacion_solo_en_la_guardada():
     a.post("/api/sessions/save", json={"session_id": sid, "current_step": 4, "urgencia": True})
     shutil.rmtree(session_dir(sid))
     it = _item(a, sid)
-    assert it["estado"] == "lista" and it["recomendacion"] == "TRATAMIENTO ENDOVASCULAR"
+    assert it["recomendacion"] == "TRATAMIENTO ENDOVASCULAR"

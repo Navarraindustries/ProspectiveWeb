@@ -30,7 +30,7 @@ import { NavProvider, SCREEN_PATH, patientIdFromPath, patientPath, screenFromPat
 import { ClipOrdersPage } from "./pages/ClipOrders";
 import { WorkshopsPage } from "./pages/Workshops";
 import type { Screen } from "./store/nav";
-import { rehydrateSession } from "./resume";
+import { pantallaTrasRestaurar, rehydrateSession } from "./resume";
 import { leerSesionViva, olvidarSesionViva, type SesionViva } from "./lib/sesionViva";
 import { restoreFailure } from "./restoreFailure";
 import { ServerDownBanner } from "./components/ServerDownBanner";
@@ -333,7 +333,7 @@ function Router() {
   // Devuelve el fallo (o null) además de avisarlo en el aviso flotante: «Abrir
   // el caso» de Pedidos lo enseña también junto al botón (F2-54).
   const resumeSession = async (
-    sessionId: string, p: PatientSummary, quiet = false,
+    sessionId: string, p: PatientSummary | null, quiet = false,
   ): Promise<unknown> => {
     setToastRetry(null);
     setToast("Restaurando sesión…");
@@ -368,7 +368,8 @@ function Router() {
       } else {
         setToast(null);
       }
-      setScreen("workspace");
+      // Una urgencia sin informe vuelve a su pantalla única; el store ya está lleno.
+      setScreen(pantallaTrasRestaurar(r));
       return null;
     } catch (e) {
       // Sin respuesta (pasado el límite del cliente) o con la copia caída en
@@ -453,6 +454,7 @@ function Router() {
         onResume={resumeSession}
         onPlanCase={planCase}
         onStartWithoutPatient={startWithoutPatient}
+        onUrgencia={startUrgencia}
       />
     );
   else if (effective === "patient" && patientId !== null)

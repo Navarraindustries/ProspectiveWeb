@@ -27,6 +27,12 @@ async function detection(sessionId: string): Promise<AneurysmDetectionResult> {
   }
 }
 
+/** A qué pantalla vuelve una sesión restaurada: una urgencia que no llegó al
+ *  informe (paso 5, el de exportar) sigue en su pantalla única; el resto, en el quirófano. */
+export function pantallaTrasRestaurar(r: Pick<SessionRestoreResult, "urgencia" | "current_step">): "urgencia" | "workspace" {
+  return r.urgencia && r.current_step < 5 ? "urgencia" : "workspace";
+}
+
 /** Rellena el store con la sesión restaurada. Devuelve el paso en el que abrir,
  *  si el backend invalidó la medida (solo puede pasar al recalcular) y qué no se
  *  pudo cargar (`faltan`), para decirlo en vez de abrir la sesión sin medida. */

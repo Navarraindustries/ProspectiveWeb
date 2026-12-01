@@ -20,7 +20,7 @@ class ApiError extends Error {
 vi.mock("./api/client", () => ({ api, ApiError }));
 
 const { PlanningProvider, usePlanning } = await import("./store/planning");
-const { rehydrateSession } = await import("./resume");
+const { rehydrateSession, pantallaTrasRestaurar } = await import("./resume");
 
 const SID = "nueva-0001";
 const cand = (id: string) => ({
@@ -204,5 +204,17 @@ describe("Reanudar rellena el store con lo guardado", () => {
     act(() => result.current.setSegmentation({ ...result.current.segmentation!, mesh_url: "/otra.vtp?v=9" }));
     expect(result.current.trajSaved?.stale).toBe(true);
     expect(result.current.trajSaved?.corridor).toBeNull();
+  });
+});
+
+describe("a qué pantalla vuelve una sesión restaurada", () => {
+  it("una urgencia antes del informe vuelve a su pantalla única", () => {
+    expect(pantallaTrasRestaurar(restored({ urgencia: true, current_step: 4 }))).toBe("urgencia");
+  });
+  it("una urgencia con el informe hecho (paso 5) va al quirófano", () => {
+    expect(pantallaTrasRestaurar(restored({ urgencia: true, current_step: 5 }))).toBe("workspace");
+  });
+  it("una sesión normal va al quirófano", () => {
+    expect(pantallaTrasRestaurar(restored({ current_step: 2 }))).toBe("workspace");
   });
 });

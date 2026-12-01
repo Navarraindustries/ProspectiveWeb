@@ -459,7 +459,7 @@ function Router() {
         onPlanCase={planCase}
         onStartWithoutPatient={startWithoutPatient}
         onUrgencia={startUrgencia}
-        onUrgenciaDescartada={(sid) => void alDescartarUrgencia(planning, sid)}
+        onUrgenciaDescartada={(sid, vivas) => alDescartarUrgencia(planning, sid, vivas)}
       />
     );
   else if (effective === "patient" && patientId !== null)

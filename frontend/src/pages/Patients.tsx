@@ -58,7 +58,7 @@ export function Patients({
   /** A la vía rápida de urgencia. */
   onUrgencia?: () => void;
   /** Se descartó una urgencia sin asignar desde su lista. */
-  onUrgenciaDescartada?: (sessionId: string) => void;
+  onUrgenciaDescartada?: (sessionId: string, vivasCerradas: string[]) => void;
 }) {
   const [patients, setPatients] = useState<PatientSummary[]>([]);
   const [loading, setLoading] = useState(true);

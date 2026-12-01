@@ -14,7 +14,7 @@ import { PanelFooter } from "../PanelFooter";
 import { useAuth } from "../../store/auth";
 import { usePlanning } from "../../store/planning";
 import { approachSummary } from "./approachSummary";
-import { capturaVisorB64 } from "./capturaVisor";
+import { capturaVisorB64, extrasInformeCorto } from "./capturaVisor";
 import { surgeonPrefill } from "../../lib/cirujano";
 import { abrirPdfEnPestana } from "../../lib/abrirPdf";
 import { cifra } from "../../lib/numero";
@@ -153,8 +153,8 @@ export function ReportPanel({ onFinish }: { onFinish: () => void }) {
     setCortoEnlace(null);
     try {
       // El mismo visor que el informe completo; sin captura, el informe sale sin imagen.
-      const captura = await capturaVisorB64(captureViewport, planning.sceneFramer);
-      setCortoEnlace(await abrirPdfEnPestana(async () => (await (captura ? api.shortReport(sessionId, captura) : api.shortReport(sessionId))).pdf_url));
+      const extra = await extrasInformeCorto({ captureViewport, sceneFramer: planning.sceneFramer, urgenciaAbiertaEn: planning.urgenciaAbiertaEn });
+      setCortoEnlace(await abrirPdfEnPestana(async () => (await api.shortReport(sessionId, extra)).pdf_url));
     } catch (e) {
       setCortoError(e instanceof Error ? e.message : "No se pudo generar el informe corto. Vuelve a intentarlo.");
     } finally {

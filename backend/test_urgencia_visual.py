@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient
 from main import app
 from services.database import Base, SessionLocal, engine
 from services.db_models import PlanningSession
-from services.sessions import SAVES_ROOT, create_session, session_exists, session_subdir, set_session_owner
+from services.sessions import SAVES_ROOT, create_session, session_exists, session_subdir
 from test_urgencia_acceso import _guardada_de, _medico
 
 Base.metadata.create_all(bind=engine)
@@ -112,28 +112,74 @@ def test_sin_localizacion_elegida_vuelve_null():
 
 # ── Descartar con la sesión viva propia ───────────────────────────────────── #
 
-def test_descartar_con_la_viva_propia_la_borra_y_despues_la_guardada():
-    c, _ = _medico()
-    sid = _guardada_de(c)
-    viva = c.post(f"/api/sessions/{sid}/restore").json()["session_id"]
-    assert c.delete(f"/api/sessions/saved/{sid}").status_code == 204
-    assert not session_exists(viva) and not (SAVES_ROOT / sid).exists()
+def _existe_fila(sid: str) -> bool:
     db = SessionLocal()
     try:
-        assert db.query(PlanningSession).filter_by(session_id=sid).first() is None
+        return db.query(PlanningSession).filter_by(session_id=sid).first() is not None
     finally:
         db.close()
 
 
-def test_descartar_con_una_viva_de_otra_persona_es_409_y_no_borra_nada():
-    a, _ = _medico(); _, uid_b = _medico()
+def test_descartar_con_la_viva_propia_la_borra_y_despues_la_guardada():
+    c, _ = _medico()
+    sid = _guardada_de(c)
+    viva = c.post(f"/api/sessions/{sid}/restore").json()["session_id"]
+    r = c.delete(f"/api/sessions/saved/{sid}")
+    assert r.status_code == 200 and r.json() == {"vivas_cerradas": [viva]}
+    assert not session_exists(viva) and not (SAVES_ROOT / sid).exists() and not _existe_fila(sid)
+
+
+def test_descartar_con_la_viva_de_un_administrador_es_409_aunque_el_dueno_sea_el_medico():
+    # El administrador reanuda: la copia conserva al médico como dueño (.owner),
+    # pero quien la tiene abierta es el administrador y es su trabajo sin guardar.
+    a, _ = _medico()
     sid = _guardada_de(a)
-    viva_a = a.post(f"/api/sessions/{sid}/restore").json()["session_id"]
-    # Otra viva salida de la misma guardada, de otra persona.
     viva_admin = admin.post(f"/api/sessions/{sid}/restore").json()["session_id"]
-    set_session_owner(viva_admin, uid_b)
     r = a.delete(f"/api/sessions/saved/{sid}")
     assert r.status_code == 409
     assert r.json()["detail"] == ("La está usando otra persona: no se puede descartar hasta que la "
                                   "cierre o caduque.")
+    assert session_exists(viva_admin) and (SAVES_ROOT / sid).is_dir() and _existe_fila(sid)
+
+
+def test_el_administrador_descarta_su_propia_copia_abierta():
+    a, _ = _medico()
+    sid = _guardada_de(a)
+    viva_admin = admin.post(f"/api/sessions/{sid}/restore").json()["session_id"]
+    r = admin.delete(f"/api/sessions/saved/{sid}")
+    assert r.status_code == 200 and r.json() == {"vivas_cerradas": [viva_admin]}
+    assert not session_exists(viva_admin) and not (SAVES_ROOT / sid).exists() and not _existe_fila(sid)
+
+
+def test_con_una_viva_de_cada_uno_no_se_borra_nada():
+    a, _ = _medico()
+    sid = _guardada_de(a)
+    viva_a = a.post(f"/api/sessions/{sid}/restore").json()["session_id"]
+    viva_admin = admin.post(f"/api/sessions/{sid}/restore").json()["session_id"]
+    assert a.delete(f"/api/sessions/saved/{sid}").status_code == 409
+    assert admin.delete(f"/api/sessions/saved/{sid}").status_code == 409
     assert session_exists(viva_a) and session_exists(viva_admin) and (SAVES_ROOT / sid).is_dir()
+
+
+def test_viva_antigua_sin_quien_la_abrio_cae_al_dueno():
+    from services.sessions import _live
+    c, uid = _medico()
+    sid = _guardada_de(c)
+    viva = c.post(f"/api/sessions/{sid}/restore").json()["session_id"]
+    # Una viva de antes de registrar quién la abrió: sin la clave, manda el dueño.
+    estado = _live(viva) / "state.txt"
+    estado.write_text("\n".join(l for l in estado.read_text(encoding="utf-8").splitlines()
+                                if not l.startswith("origin.restored_by")) + "\n", encoding="utf-8")
+    assert c.delete(f"/api/sessions/saved/{sid}").status_code == 200
+    assert not session_exists(viva)
+
+
+def test_el_descarte_apunta_las_vivas_cerradas_en_la_auditoria():
+    import json
+    from services.audit import SkullChain
+    c, _ = _medico()
+    sid = _guardada_de(c)
+    viva = c.post(f"/api/sessions/{sid}/restore").json()["session_id"]
+    c.delete(f"/api/sessions/saved/{sid}")
+    bor = [b for b in SkullChain.instance().get_all_blocks() if b["action"] == "SAVED_SESSION_DELETED"][-1]
+    assert json.loads(bor["payload_json"])["vivas_cerradas"] == [viva]

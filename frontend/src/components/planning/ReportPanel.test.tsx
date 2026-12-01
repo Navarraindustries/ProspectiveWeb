@@ -439,7 +439,7 @@ describe("informe corto", () => {
     const b = await screen.findByRole("button", { name: "Informe corto" });
     await waitFor(() => expect(b).toBeEnabled());
     fireEvent.click(b);
-    await waitFor(() => expect(api.shortReport).toHaveBeenCalledWith("s1", "QUJD"));
+    await waitFor(() => expect(api.shortReport).toHaveBeenCalledWith("s1", expect.objectContaining({ screenshotB64: "QUJD" })));
     expect(orden).toEqual(["encuadrar", "capturar", "restaurar"]);
     abrir.mockRestore();
   });
@@ -453,7 +453,7 @@ describe("informe corto", () => {
     const b = await screen.findByRole("button", { name: "Informe corto" });
     await waitFor(() => expect(b).toBeEnabled());
     fireEvent.click(b);
-    await waitFor(() => expect(api.shortReport).toHaveBeenCalledWith("s1"));
+    await waitFor(() => expect(api.shortReport).toHaveBeenCalledWith("s1", expect.anything()));
     expect(abrir).toHaveBeenCalledWith("", "_blank");
     await waitFor(() => expect(pestana.location.href).toBe("/data/s1/corto.pdf"));
     abrir.mockRestore();

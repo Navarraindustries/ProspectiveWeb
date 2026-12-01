@@ -239,6 +239,15 @@ class UrgenciaItem(BaseModel):
     recomendacion: str | None = Field(None, description="Etiqueta de la vía recomendada, sin cifras")
 
 
+class SavedSessionDeleted(BaseModel):
+    """Lo que cierra el borrado de una guardada."""
+
+    vivas_cerradas: list[str] = Field(
+        default_factory=list,
+        description="Ids de las sesiones abiertas que se cerraron con ella (urgencia propia sin paciente)",
+    )
+
+
 class SavedSessionRenameIn(BaseModel):
     """Nuevo nombre de una sesión guardada."""
 

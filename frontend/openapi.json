@@ -10463,6 +10463,21 @@
     "title": "ResetPasswordRequest",
     "type": "object"
    },
+   "SavedSessionDeleted": {
+    "description": "Lo que cierra el borrado de una guardada.",
+    "properties": {
+     "vivas_cerradas": {
+      "description": "Ids de las sesiones abiertas que se cerraron con ella (urgencia propia sin paciente)",
+      "items": {
+       "type": "string"
+      },
+      "title": "Vivas Cerradas",
+      "type": "array"
+     }
+    },
+    "title": "SavedSessionDeleted",
+    "type": "object"
+   },
    "SavedSessionRenameIn": {
     "description": "Nuevo nombre de una sesión guardada.",
     "properties": {
@@ -11529,6 +11544,32 @@
    "ShortReportRequest": {
     "description": "POST /api/report/short: el informe de una página de la vía rápida.",
     "properties": {
+     "hora_abierta": {
+      "anyOf": [
+       {
+        "maxLength": 32,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "La hora de apertura de la urgencia tal como la ve la persona (\"30/11 23:48\"): el navegador la formatea con la misma función que la etiqueta y la lista, porque el servidor no conoce su zona. Sin ella, la hora local del servidor.",
+      "title": "Hora Abierta"
+     },
+     "hora_generada": {
+      "anyOf": [
+       {
+        "maxLength": 32,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "La hora de generar el informe, formateada por el navegador como `hora_abierta`.",
+      "title": "Hora Generada"
+     },
      "screenshot_png_b64": {
       "anyOf": [
        {
@@ -21686,7 +21727,7 @@
   },
   "/api/sessions/saved/{session_id}": {
    "delete": {
-    "description": "Removes the saved snapshot, its repoint marker and its database row.",
+    "description": "Removes the saved snapshot, its repoint marker and its database row. Una urgencia sin paciente cuyas sesiones abiertas son todas de quien la descarta las cierra también: `vivas_cerradas` dice cuáles.",
     "operationId": "delete_saved_api_sessions_saved__session_id__delete",
     "parameters": [
      {
@@ -21700,7 +21741,14 @@
      }
     ],
     "responses": {
-     "204": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SavedSessionDeleted"
+        }
+       }
+      },
       "description": "Successful Response"
      },
      "422": {

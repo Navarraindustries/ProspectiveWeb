@@ -62,12 +62,12 @@ describe("ListaUrgencias", () => {
 
   it("al descartar avisa con el id", async () => {
     urgencias.mockResolvedValue([item()]);
-    deleteSavedSession.mockResolvedValue(undefined);
+    deleteSavedSession.mockResolvedValue({ vivas_cerradas: ["viva-1"] });
     const onDescartada = vi.fn();
     render(<ListaUrgencias onAbrir={vi.fn()} onDescartada={onDescartada} />);
     fireEvent.click(await screen.findByRole("button", { name: "Descartar" }));
     fireEvent.click(screen.getAllByRole("button", { name: "Descartar" }).at(-1)!);
-    await waitFor(() => expect(onDescartada).toHaveBeenCalledWith("u-1"));
+    await waitFor(() => expect(onDescartada).toHaveBeenCalledWith("u-1", ["viva-1"]));
   });
 
   it("si descartar falla no avisa y el error se enseña", async () => {

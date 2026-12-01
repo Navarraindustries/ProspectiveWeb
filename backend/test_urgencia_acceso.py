@@ -178,7 +178,7 @@ def test_descartar_sin_paciente_lo_puede_quien_la_abrio():
     sid = _guardada_de(a)
     shutil.rmtree(session_dir(sid))          # sin la viva (si no, 409 por origen abierto)
     r = a.delete(f"/api/sessions/saved/{sid}")
-    assert r.status_code == 204, r.text
+    assert r.status_code == 200, r.text
 
 
 def test_descartar_sin_paciente_de_otro_da_403():
@@ -188,7 +188,7 @@ def test_descartar_sin_paciente_de_otro_da_403():
     r = b.delete(f"/api/sessions/saved/{sid}")
     assert r.status_code == 403
     assert r.json()["detail"] == "No autorizado sobre esta sesión."
-    assert admin.delete(f"/api/sessions/saved/{sid}").status_code == 204
+    assert admin.delete(f"/api/sessions/saved/{sid}").status_code == 200
 
 
 def test_descartar_sin_paciente_ni_dueno_solo_admin():
@@ -197,7 +197,7 @@ def test_descartar_sin_paciente_ni_dueno_solo_admin():
     shutil.rmtree(session_dir(sid))
     (_saved(sid) / OWNER_FILE).unlink(missing_ok=True)
     assert a.delete(f"/api/sessions/saved/{sid}").status_code == 403
-    assert admin.delete(f"/api/sessions/saved/{sid}").status_code == 204
+    assert admin.delete(f"/api/sessions/saved/{sid}").status_code == 200
 
 
 def test_renombrar_sin_paciente_sigue_la_misma_regla():

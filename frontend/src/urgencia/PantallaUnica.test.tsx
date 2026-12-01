@@ -146,8 +146,26 @@ describe("PantallaUnica", () => {
     montar();
     await waitFor(() => expect(informeBtn().disabled).toBe(false));
     fireEvent.click(informeBtn());
-    await waitFor(() => expect(api.shortReport).toHaveBeenCalledWith("s1"));
+    await waitFor(() => expect(api.shortReport).toHaveBeenCalledWith("s1", expect.anything()));
     await waitFor(() => expect(ventana.location.href).toBe("/api/files/informe.pdf"));
+  });
+  it("el informe corto manda las horas formateadas como la cabecera y la lista", async () => {
+    const { diaYHora } = await import("../lib/fecha");
+    montar();
+    await waitFor(() => expect(informeBtn().disabled).toBe(false));
+    fireEvent.click(informeBtn());
+    const esperada = diaYHora(planning.urgenciaAbiertaEn);
+    await waitFor(() => expect(api.shortReport).toHaveBeenCalledWith(
+      "s1", expect.objectContaining({ horaAbierta: esperada, horaGenerada: expect.stringMatching(/^\d{1,2}\/\d{1,2} \d{1,2}:\d{2}$/) })));
+  });
+  it("la cabecera de la urgencia y la lista dicen la misma hora para la misma apertura", async () => {
+    const { diaYHora } = await import("../lib/fecha");
+    const { etiquetaUrgencia } = await import("./useUrgencia");
+    const { container } = montar();
+    const hora = diaYHora(planning.urgenciaAbiertaEn)!;
+    expect(container.textContent).toContain(hora);
+    // La lista pinta `diaYHora(abierta_en)` y la etiqueta `Urgencia ${diaYHora(...)}`: todas la misma cadena.
+    expect(etiquetaUrgencia(planning.urgenciaAbiertaEn)).toBe(`Urgencia ${hora}`);
   });
   it("«Informe corto PDF» manda la captura del visor si la hay", async () => {
     const captura = vi.fn().mockResolvedValue("data:image/png;base64,QUJD");
@@ -156,7 +174,7 @@ describe("PantallaUnica", () => {
       montar();
       await waitFor(() => expect(informeBtn().disabled).toBe(false));
       fireEvent.click(informeBtn());
-      await waitFor(() => expect(api.shortReport).toHaveBeenCalledWith("s1", "QUJD"));
+      await waitFor(() => expect(api.shortReport).toHaveBeenCalledWith("s1", expect.objectContaining({ screenshotB64: "QUJD" })));
     } finally {
       Object.assign(planning, { captureViewport: undefined, sceneFramer: undefined });
     }
@@ -167,7 +185,7 @@ describe("PantallaUnica", () => {
       montar();
       await waitFor(() => expect(informeBtn().disabled).toBe(false));
       fireEvent.click(informeBtn());
-      await waitFor(() => expect(api.shortReport).toHaveBeenCalledWith("s1"));
+      await waitFor(() => expect(api.shortReport).toHaveBeenCalledWith("s1", expect.objectContaining({ screenshotB64: null })));
     } finally {
       Object.assign(planning, { captureViewport: undefined, sceneFramer: undefined });
     }

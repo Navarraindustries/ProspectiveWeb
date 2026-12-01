@@ -25,7 +25,7 @@ const hora = (iso: string): string => diaYHora(iso) ?? "—";
 export function ListaUrgencias({ onAbrir, onDescartada }: {
   onAbrir: (sessionId: string) => void;
   /** Se descartó la urgencia (ya borrada en el servidor, con su sesión abierta si era propia). */
-  onDescartada?: (sessionId: string) => void;
+  onDescartada?: (sessionId: string, vivasCerradas: string[]) => void;
 }) {
   const [items, setItems] = useState<UrgenciaItem[]>([]);
   const [descartar, setDescartar] = useState<string | null>(null);
@@ -45,10 +45,10 @@ export function ListaUrgencias({ onAbrir, onDescartada }: {
     if (!descartar) return;
     setOcupado(true);
     try {
-      await api.deleteSavedSession(descartar);
+      const r = await api.deleteSavedSession(descartar);
       setItems((v) => v.filter((i) => i.session_id !== descartar));
       setError(null);
-      onDescartada?.(descartar);
+      onDescartada?.(descartar, r?.vivas_cerradas ?? []);
     } catch (e) {
       // El 409 dice qué hacer: va literal, no en un aviso genérico.
       setError(e instanceof Error ? e.message : "No se pudo descartar la urgencia. Vuelve a intentarlo.");

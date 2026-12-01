@@ -2653,7 +2653,7 @@ export interface paths {
         post?: never;
         /**
          * Delete a saved session
-         * @description Removes the saved snapshot, its repoint marker and its database row.
+         * @description Removes the saved snapshot, its repoint marker and its database row. Una urgencia sin paciente cuyas sesiones abiertas son todas de quien la descarta las cierra también: `vivas_cerradas` dice cuáles.
          */
         delete: operations["delete_saved_api_sessions_saved__session_id__delete"];
         options?: never;
@@ -9923,6 +9923,17 @@ export interface components {
             new_password: string;
         };
         /**
+         * SavedSessionDeleted
+         * @description Lo que cierra el borrado de una guardada.
+         */
+        SavedSessionDeleted: {
+            /**
+             * Vivas Cerradas
+             * @description Ids de las sesiones abiertas que se cerraron con ella (urgencia propia sin paciente)
+             */
+            vivas_cerradas?: string[];
+        };
+        /**
          * SavedSessionRenameIn
          * @description Nuevo nombre de una sesión guardada.
          */
@@ -10619,6 +10630,16 @@ export interface components {
          * @description POST /api/report/short: el informe de una página de la vía rápida.
          */
         ShortReportRequest: {
+            /**
+             * Hora Abierta
+             * @description La hora de apertura de la urgencia tal como la ve la persona ("30/11 23:48"): el navegador la formatea con la misma función que la etiqueta y la lista, porque el servidor no conoce su zona. Sin ella, la hora local del servidor.
+             */
+            hora_abierta?: string | null;
+            /**
+             * Hora Generada
+             * @description La hora de generar el informe, formateada por el navegador como `hora_abierta`.
+             */
+            hora_generada?: string | null;
             /**
              * Screenshot Png B64
              * @description Captura PNG del visor en base64, la misma que admite el informe completo. Si llega y se lee, se pinta como mucho a media página; si no se lee, el informe sale sin imagen.
@@ -16832,11 +16853,13 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description Successful Response */
-            204: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["SavedSessionDeleted"];
+                };
             };
             /** @description Validation Error */
             422: {

@@ -1941,8 +1941,18 @@ export interface ReportRequest {
 }
 
 /** POST /api/report/short: el informe de una página de la vía rápida. */
+/** Lo que cierra el borrado de una guardada. */
+export interface SavedSessionDeleted {
+  /** Ids de las sesiones abiertas que se cerraron con ella (urgencia propia sin paciente). */
+  vivas_cerradas: string[];
+}
+
 export interface ShortReportRequest {
   session_id: string;
+  /** La hora de apertura como la ve la persona («30/11 23:48»), formateada por el navegador. */
+  hora_abierta?: string | null;
+  /** La hora de generar el informe, formateada igual. */
+  hora_generada?: string | null;
   /** Captura PNG del visor en base64 (sin el prefijo data:), como la del informe completo. */
   screenshot_png_b64?: string | null;
 }

@@ -62,7 +62,7 @@ def test_borrar_quita_fila_carpeta_y_marca():
     marca = SAVES_ROOT / f"{sid}.reapuntada"
     marca.write_text("otra", encoding="utf-8")
     assert (SAVES_ROOT / sid).is_dir()
-    assert m.delete(f"/api/sessions/saved/{sid}").status_code == 204
+    assert m.delete(f"/api/sessions/saved/{sid}").status_code == 200
     assert not (SAVES_ROOT / sid).exists() and not marca.exists()
     db = SessionLocal()
     try:
@@ -82,7 +82,7 @@ def test_borrar_deja_bloque_de_auditoria():
     ren = [b for b in bl if b["action"] == "SAVED_SESSION_RENAMED"][-1]
     assert json.loads(ren["payload_json"]) == {"session_id": sid, "label_from": "Para borrar", "label_to": "Nuevo"}
     bor = [b for b in bl if b["action"] == "SAVED_SESSION_DELETED"][-1]
-    assert json.loads(bor["payload_json"]) == {"session_id": sid, "label": "Nuevo"}
+    assert json.loads(bor["payload_json"]) == {"session_id": sid, "label": "Nuevo", "vivas_cerradas": []}
 
 
 def test_el_origen_de_una_sesion_viva_no_se_borra():
@@ -105,7 +105,7 @@ def test_el_origen_de_una_sesion_viva_no_se_borra():
     # Al cerrar la viva ya se puede borrar.
     from services.sessions import delete_session
     delete_session(viva)
-    assert m.delete(f"/api/sessions/saved/{sid}").status_code == 204
+    assert m.delete(f"/api/sessions/saved/{sid}").status_code == 200
 
 
 def test_el_tamano_es_la_suma_de_la_carpeta():
@@ -202,7 +202,7 @@ def test_sesion_suelta_sin_dueno_solo_el_administrador():
     shutil.rmtree(session_dir(sid))
     assert m.patch(f"/api/sessions/saved/{sid}", json={"label": "x"}).status_code == 403
     assert m.delete(f"/api/sessions/saved/{sid}").status_code == 403
-    assert admin.delete(f"/api/sessions/saved/{sid}").status_code == 204
+    assert admin.delete(f"/api/sessions/saved/{sid}").status_code == 200
 
 
 def test_sesion_suelta_de_otro_no_se_renombra():
@@ -230,7 +230,7 @@ def test_la_pestana_hermana_con_origen_reapuntado_bloquea_el_borrado():
     r = m.delete(f"/api/sessions/saved/{l1}")
     assert r.status_code == 409 and (SAVES_ROOT / l1).is_dir()
     delete_session(l2)
-    assert m.delete(f"/api/sessions/saved/{l1}").status_code == 204
+    assert m.delete(f"/api/sessions/saved/{l1}").status_code == 200
     assert not (SAVES_ROOT / f"{a}.reapuntada").exists()
 
 
@@ -244,7 +244,7 @@ def test_la_guardada_de_la_pestana_abierta_no_se_borra():
     assert r.status_code == 409 and (SAVES_ROOT / l1).is_dir()
     assert any(s["session_id"] == l1 for s in _lista(m, pid))
     delete_session(l1)
-    assert m.delete(f"/api/sessions/saved/{l1}").status_code == 204
+    assert m.delete(f"/api/sessions/saved/{l1}").status_code == 200
 
 
 def test_un_compartido_reanuda_pero_no_renombra_ni_borra():

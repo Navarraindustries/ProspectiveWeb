@@ -293,10 +293,55 @@ def test_sin_imagen_una_pagina_sin_imagenes(tmp_path):
     assert len(pdf.pages) == 1 and len(pdf.pages[0].images) == 0
 
 
-def test_endpoint_con_captura_y_con_captura_corrupta():
+def _pdf_del_endpoint(sid: str, **extra) -> PdfReader:
+    r = admin.post("/api/report/short", json={"session_id": sid, **extra})
+    assert r.status_code == 200, r.text
+    # El PDF queda en la carpeta de reports de la sesión.
+    from services.sessions import session_subdir
+    return PdfReader(session_subdir(sid, "reports") / f"{sid}_short.pdf")
+
+
+def test_endpoint_con_captura_valida_lleva_imagen_y_con_corrupta_no():
     sid = _sesion_completa(); _confirmar(sid)
-    r = admin.post("/api/report/short", json={"session_id": sid, "screenshot_png_b64": _png_b64()})
-    assert r.status_code == 200, r.text
-    # Una captura que no es un PNG no tumba el informe: sale sin imagen.
-    r = admin.post("/api/report/short", json={"session_id": sid, "screenshot_png_b64": "no-es-base64!!"})
-    assert r.status_code == 200, r.text
+    con = _pdf_del_endpoint(sid, screenshot_png_b64=_png_b64())
+    assert len(con.pages) == 1 and len(con.pages[0].images) == 1
+    # Una captura que no es base64, o que no es un PNG, no tumba el informe: sale sin imagen.
+    for mala in ("no-es-base64!!", "QUJD"):
+        sin = _pdf_del_endpoint(sid, screenshot_png_b64=mala)
+        assert len(sin.pages) == 1 and len(sin.pages[0].images) == 0, mala
+
+
+def test_con_muchos_motivos_la_imagen_se_encoge_y_sigue_en_una_pagina(tmp_path):
+    sid = _sesion_completa(); _confirmar(sid)
+    for n in (5, 6, 8):
+        d = _datos(sid)
+        d.motivos = [f"Motivo número {i} de una línea" for i in range(n)]
+        pdf = PdfReader(_pdf(d, tmp_path, _png_b64()))
+        assert len(pdf.pages) == 1, n
+
+
+def test_si_no_queda_hueco_la_imagen_no_se_pinta_y_sigue_una_pagina(tmp_path):
+    sid = _sesion_completa(); _confirmar(sid)
+    d = _datos(sid)
+    d.motivos = [f"Motivo número {i} de una línea" for i in range(22)]
+    pdf = PdfReader(_pdf(d, tmp_path, _png_b64()))
+    assert len(pdf.pages) == 1 and len(pdf.pages[0].images) == 0
+
+
+def test_el_pdf_no_dice_pagina_fija(tmp_path):
+    sid = _sesion_completa(); _confirmar(sid)
+    assert "Página 1" not in _texto(_pdf(_datos(sid), tmp_path))
+
+
+def test_las_horas_del_navegador_son_las_que_se_imprimen():
+    sid = _sesion_completa(); _confirmar(sid)
+    pdf = _pdf_del_endpoint(sid, hora_abierta="30/11 23:48", hora_generada="01/12 09:05")
+    txt = pdf.pages[0].extract_text()
+    assert "Urgencia 30/11 23:48 · ref " + sid[:8] in txt
+    assert "Abierta: 30/11 23:48 · Generado: 01/12 09:05" in txt
+
+
+def test_hora_del_navegador_demasiado_larga_es_422():
+    sid = _sesion_completa(); _confirmar(sid)
+    r = admin.post("/api/report/short", json={"session_id": sid, "hora_abierta": "x" * 33})
+    assert r.status_code == 422

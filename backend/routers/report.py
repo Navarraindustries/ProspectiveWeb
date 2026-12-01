@@ -257,7 +257,7 @@ async def generate_short_report(
         except Exception:  # noqa: BLE001
             logger.warning("Informe corto: screenshot_png_b64 ilegible, se genera sin imagen")
     try:
-        datos = datos_informe_corto(req.session_id, db, imagen)
+        datos = datos_informe_corto(req.session_id, db, imagen, req.hora_abierta, req.hora_generada)
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     out_dir = session_subdir(req.session_id, "reports")

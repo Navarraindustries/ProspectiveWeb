@@ -56,6 +56,7 @@ from .plan import PlanRequest, PlanResult, StentLibraryItem, StentParams
 from .report import ExportRequest, ReportRequest, ReportResult, ShortReportRequest
 from .segmentation import AutoThresholdResult, SegmentRequest, SegmentResult
 from .session_state import (
+    SavedSessionDeleted,
     SavedSessionRenameIn,
     SessionListItem,
     SessionRestoreResult,
@@ -111,7 +112,7 @@ __all__ = [
     # segmentation
     "AutoThresholdResult", "SegmentRequest", "SegmentResult",
     # session
-    "SavedSessionRenameIn", "SessionListItem", "SessionRestoreResult", "SessionSaveRequest", "SessionSaveResult", "UrgenciaItem",
+    "SavedSessionDeleted", "SavedSessionRenameIn", "SessionListItem", "SessionRestoreResult", "SessionSaveRequest", "SessionSaveResult", "UrgenciaItem",
     "ReportUrls", "ViewerWindow",
     # treatment
     "AneurysmLocation", "ClinicalSiteRequest", "ClinicalSiteResult", "Confidence", "DecisionFactor",

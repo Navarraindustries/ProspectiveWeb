@@ -47,6 +47,10 @@ class InformeCorto:
     faltan: list[str] = field(default_factory=list)
     #: La captura del visor (PNG), si el navegador la mandó.
     imagen_png: bytes | None = None
+    #: Las horas ya formateadas por el navegador («30/11 23:48»), las mismas que
+    #: ve en la etiqueta y la lista; sin ellas se usa la hora local del servidor.
+    hora_abierta: str | None = None
+    hora_generada: str | None = None
 
 
 def _con_margen(valor: float | None, margen: float | None, decimales: int, unidad: str = "") -> str:
@@ -171,7 +175,8 @@ def _apertura(session_id: str, ps) -> datetime | None:
     return _hora_local(ps.created_at) if ps is not None and ps.created_at else None
 
 
-def datos_informe_corto(session_id: str, db: Session, imagen_png: bytes | None = None) -> InformeCorto:
+def datos_informe_corto(session_id: str, db: Session, imagen_png: bytes | None = None,
+                        hora_abierta: str | None = None, hora_generada: str | None = None) -> InformeCorto:
     """Lanza `ValueError` si no hay lesión confirmada vigente, si la medida es
     de otro candidato o si no hay decisión. `imagen_png` es la captura del visor."""
     from routers.ground_truth import _active
@@ -218,6 +223,8 @@ def datos_informe_corto(session_id: str, db: Session, imagen_png: bytes | None =
         abierta=_apertura(session_id, ps),
         faltan=list(dec.missing_inputs),
         imagen_png=imagen_png,
+        hora_abierta=(hora_abierta or "").strip() or None,
+        hora_generada=(hora_generada or "").strip() or None,
     )
 
 
@@ -226,23 +233,45 @@ _DEL_CUELLO = ("Cuello", "DNR", "AR")
 NO_MEDIDO_REMITE = "No medido: márcalo en el flujo completo"
 
 
-def _imagen(png: bytes, ancho_max, alto_max):
-    """La captura dentro de la caja, sin deformarla; None si no es un PNG legible."""
+def _imagen(png: bytes, ancho_max, alto_max, hueco_min=0, reserva=0):
+    """La captura como flowable que se encoge a lo que de verdad queda en la
+    página (menos `reserva`, para lo que va debajo), sin deformarla y sin pasar
+    de `ancho_max` x `alto_max`. Si queda menos de `hueco_min`, no se pinta.
+    None si no es un PNG legible."""
     import io
 
     from reportlab.lib.utils import ImageReader
-    from reportlab.platypus import Image
+    from reportlab.platypus import Flowable
 
     try:
-        w, h = ImageReader(io.BytesIO(png)).getSize()
+        lector = ImageReader(io.BytesIO(png))
+        w, h = lector.getSize()
         if not (w > 0 and h > 0):
             return None
-        k = min(ancho_max / w, alto_max / h)
-        img = Image(io.BytesIO(png), width=w * k, height=h * k)
     except Exception:  # noqa: BLE001 — una captura ilegible no tumba el informe
         return None
-    img.hAlign = "CENTER"
-    return img
+
+    class _Captura(Flowable):
+        def __init__(self) -> None:
+            super().__init__()
+            self._w = self._h = 0.0
+
+        def wrap(self, disp_w, disp_h):
+            alto = min(alto_max, disp_h - reserva)
+            if alto < hueco_min:
+                self._w = self._h = 0.0
+            else:
+                k = min(min(ancho_max, disp_w) / w, alto / h)
+                self._w, self._h = w * k, h * k
+            return self._w, self._h
+
+        def draw(self) -> None:
+            if self._h > 0:
+                self.canv.drawImage(lector, 0, 0, self._w, self._h)
+
+    cap = _Captura()
+    cap.hAlign = "CENTER"
+    return cap
 
 
 def pdf_informe_corto(d: InformeCorto, out: Path) -> None:
@@ -272,7 +301,7 @@ def pdf_informe_corto(d: InformeCorto, out: Path) -> None:
     normal = ParagraphStyle("ProspBody", parent=base, fontSize=9.5, leading=13, spaceAfter=2)
     chico = ParagraphStyle("ProspSmall", parent=base, fontSize=7.5, leading=11,
                            textColor=colors.HexColor("#6b7280"))
-    h1 = ParagraphStyle("ProspH1", parent=base, fontName="Helvetica-Bold", fontSize=18,
+    h1 = ParagraphStyle("ProspH1", parent=base, fontName="Helvetica-Bold", fontSize=18, leading=22,
                         textColor=azul_oscuro, spaceAfter=4)
     h2 = ParagraphStyle("ProspH2", parent=base, fontName="Helvetica-Bold", fontSize=12,
                         textColor=azul_oscuro, spaceBefore=8, spaceAfter=3)
@@ -283,16 +312,18 @@ def pdf_informe_corto(d: InformeCorto, out: Path) -> None:
     def P(txt, st=normal):
         return Paragraph(escape(texto_pdf(str(txt))), st)
 
-    generado = _hora_local(d.fecha.astimezone(timezone.utc).replace(tzinfo=None))
-    ident = (f"Urgencia {d.abierta:%d/%m %H:%M} · ref {d.referencia}" if d.abierta
-             else f"Urgencia · ref {d.referencia}")
-    abierta = f"{d.abierta:%d/%m/%Y %H:%M}" if d.abierta else "sin registrar"
+    # Las horas, como las ve la persona en pantalla (formateadas por el navegador);
+    # sin ellas, la hora local del servidor.
+    generado = d.hora_generada or _hora_local(
+        d.fecha.astimezone(timezone.utc).replace(tzinfo=None)).strftime("%d/%m %H:%M")
+    abierta = d.hora_abierta or (f"{d.abierta:%d/%m %H:%M}" if d.abierta else None)
+    ident = f"Urgencia {abierta} · ref {d.referencia}" if abierta else f"Urgencia · ref {d.referencia}"
 
     story = [
         Spacer(1, 0.2 * cm),
         P("Informe corto de urgencia", h1),
         P(ident, normal),
-        P(f"Abierta: {abierta} · Generado: {generado:%d/%m/%Y %H:%M}", chico),
+        P(f"Abierta: {abierta or 'sin registrar'} · Generado: {generado}", chico),
         HRFlowable(width="100%", thickness=1.5, color=azul, spaceBefore=3, spaceAfter=4),
         P(d.paciente, normal),
         P("Estudio", h2),
@@ -309,6 +340,7 @@ def pdf_informe_corto(d: InformeCorto, out: Path) -> None:
                                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
                                ("TOPPADDING", (0, 0), (-1, -1), 2),
                                ("BOTTOMPADDING", (0, 0), (-1, -1), 2)]))
+    tabla.hAlign = "LEFT"
     story.append(tabla)
     if d.clinica:
         story += [P("Datos clínicos", h2), P(" · ".join(d.clinica))]
@@ -329,10 +361,10 @@ def pdf_informe_corto(d: InformeCorto, out: Path) -> None:
     if d.decision_equipo:
         story += [P("Decisión del equipo", h2), P(d.decision_equipo)]
     if d.imagen_png:
-        # Media página como tope; en la práctica menos, para que quepa el texto.
-        img = _imagen(d.imagen_png, 17 * cm, 7.5 * cm)
+        # Tope: media página; en la práctica, lo que de verdad queda en la hoja.
+        img = _imagen(d.imagen_png, 17 * cm, 7.5 * cm, hueco_min=3.5 * cm, reserva=1.4 * cm)
         if img is not None:
-            story += [Spacer(1, 6), img, P("Captura del visor 3D al generar el informe.", chico)]
+            story += [Spacer(1, 6), img]
     story += [Spacer(1, 6), P(PIE, chico)]
 
     def plantilla(canvas, doc):
@@ -350,7 +382,6 @@ def pdf_informe_corto(d: InformeCorto, out: Path) -> None:
         canvas.rect(0, 0, w, 1.0 * cm, fill=1, stroke=0)
         canvas.setFillColor(colors.white)
         canvas.setFont("Helvetica", 7)
-        canvas.drawCentredString(w / 2, 0.35 * cm, "Página 1")
         canvas.drawRightString(w - 2 * cm, 0.35 * cm, "CONFIDENCIAL — USO CLÍNICO")
         canvas.restoreState()
 

@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 
 from models import (
     SessionSaveRequest, SessionSaveResult, SessionRestoreResult, SessionListItem,
-    CalidadEstudio, SeriesInfo, SpacingXYZ, ReportUrls, SavedSessionRenameIn, UrgenciaItem,
+    CalidadEstudio, SeriesInfo, SpacingXYZ, ReportUrls, SavedSessionDeleted, SavedSessionRenameIn, UrgenciaItem,
 )
 from services.database import get_db
 from services.isolated import CalculoCaido, run_isolated
@@ -535,6 +535,16 @@ def _detail_origen_vivo(vivas: list[str]) -> str:
             f"a las {cuando} ({plazo}): hasta entonces no se puede borrar.")
 
 
+#: Clave del estado de una sesión viva reanudada: el usuario que la abrió.
+ABRIDA_POR_KEY = "origin.restored_by"
+
+
+def _quien_la_tiene_abierta(session_id: str) -> int | None:
+    """El usuario que reanudó la copia viva; las anteriores a registrarlo caen al dueño."""
+    raw = (read_state(session_id, ABRIDA_POR_KEY, "") or "").strip()
+    return int(raw) if raw.isdigit() else session_owner(session_id)
+
+
 #: Descartar una urgencia cuya sesión abierta es de otra persona.
 DETALLE_USADA_POR_OTRA = ("La está usando otra persona: no se puede descartar hasta que la "
                           "cierre o caduque.")
@@ -542,15 +552,19 @@ DETALLE_USADA_POR_OTRA = ("La está usando otra persona: no se puede descartar h
 
 @router.delete(
     "/saved/{session_id}",
-    status_code=204,
+    response_model=SavedSessionDeleted,
     summary="Delete a saved session",
-    description="Removes the saved snapshot, its repoint marker and its database row.",
+    description=(
+        "Removes the saved snapshot, its repoint marker and its database row. "
+        "Una urgencia sin paciente cuyas sesiones abiertas son todas de quien la "
+        "descarta las cierra también: `vivas_cerradas` dice cuáles."
+    ),
 )
 async def delete_saved(
     session_id:   str,
     db:           Annotated[Session,    Depends(get_db)],
     current_user: Annotated[User | None, Depends(get_current_user)],
-) -> None:
+) -> SavedSessionDeleted:
     ps = _saved_row_or_404(db, current_user, session_id)
     # Una sesión abierta reanudada de esta guardada sigue apoyándose en ella
     # (su fila, su paciente, su linaje): borrarla la dejaría huérfana.
@@ -559,20 +573,23 @@ async def delete_saved(
         # Descartar una urgencia sin paciente con la pantalla abierta: las vivas
         # que salieron de ella, si son todas de quien descarta, se borran con
         # ella; si alguna es de otra persona, no se le quita.
-        propias = current_user is not None and all(session_owner(v) == current_user.id for v in vivas)
+        propias = current_user is not None and all(_quien_la_tiene_abierta(v) == current_user.id for v in vivas)
         if not propias:
             raise HTTPException(status_code=409, detail=DETALLE_USADA_POR_OTRA)
         for v in vivas:
             delete_session(v)
     elif vivas:
         raise HTTPException(status_code=409, detail=_detail_origen_vivo(vivas))
+    cerradas = list(vivas)
     etiqueta = ps.label or ""
     paciente = _audit_patient_of(ps)
     db.delete(ps)
     db.commit()
     purge_saved_session(session_id)
-    audit_append(ACT_SAVED_SESSION_DELETED, {"session_id": session_id, "label": etiqueta},
+    audit_append(ACT_SAVED_SESSION_DELETED,
+                 {"session_id": session_id, "label": etiqueta, "vivas_cerradas": cerradas},
                  username=current_user.username if current_user else "", **paciente)
+    return SavedSessionDeleted(vivas_cerradas=cerradas)
 
 
 # ── POST /sessions/{session_id}/restore ───────────────────────────────────── #
@@ -650,6 +667,10 @@ async def restore_session(
     conserva_dueno = ps.patient_id is None and session_owner(session_id) is not None
     if current_user is not None and not conserva_dueno:
         set_session_owner(new_sid, current_user.id)
+    # Quién tiene abierta esta copia viva, que no es lo mismo que su dueño: el
+    # dueño conserva al abridor original (arriba). «Descartar» compara con esto.
+    if current_user is not None:
+        write_state(new_sid, ABRIDA_POR_KEY, str(current_user.id))
 
     logger.info(
         "Session restored — original=%s  new=%s  step=%d  has_seg=%s",

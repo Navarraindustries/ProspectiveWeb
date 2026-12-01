@@ -18,7 +18,7 @@ import { cifra } from "../lib/numero";
 import { usePlanning } from "../store/planning";
 import { glass } from "../styles/glass";
 import { ViewerWorkspace } from "../vtk/Viewer";
-import { TEXTO } from "./estiloAviso";
+import { cajaVisor, TEXTO } from "./estiloUrgencia";
 import { SelectorLocalizacion } from "./SelectorLocalizacion";
 
 /** Detección en el flujo completo (pipeline/steps.ts): la malla ya está hecha. */
@@ -133,9 +133,7 @@ export function EtapaConfirmar({ guardar, onConfirmada, onAbrirCompleto }: {
       display: "grid", gap: 16, alignItems: "stretch",
       gridTemplateColumns: tableta ? "minmax(0, 1fr)" : "minmax(0, 1.65fr) minmax(320px, 1fr)",
     }}>
-      <section aria-label="Visor" style={{
-        position: "relative", minHeight: tableta ? 380 : 520, borderRadius: "var(--radius-lg)", overflow: "hidden",
-      }}>
+      <section aria-label="Visor" style={cajaVisor(tableta)}>
         {/* El visor mide su altura con height: 100 %: sin una caja de tamaño
             fijo (absoluta, a todo el hueco) se quedaba en 0 px y no se veía
             nada; el ancho 0 además llevaba Infinity a la cinta de rumbo.

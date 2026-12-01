@@ -39,6 +39,7 @@ vi.mock("../components/planning/LesionConfirm", () => ({
 }));
 
 import { EtapaConfirmar } from "./EtapaConfirmar";
+import { cajaVisor } from "./estiloUrgencia";
 
 const montar = (extra: Partial<Parameters<typeof EtapaConfirmar>[0]> = {}) =>
   render(<EtapaConfirmar guardar={trabajo.guardar} onConfirmada={vi.fn()} onAbrirCompleto={vi.fn()} {...extra} />);
@@ -65,6 +66,14 @@ describe("EtapaConfirmar", () => {
     expect(caja.style.inset).toBe("0");
     expect(caja.style.display).toBe("flex");
     expect(caja.style.flexDirection).toBe("column");
+  });
+  it("en escritorio, la caja del visor es la compartida: arriba y pegada, sin estirarse con la columna", () => {
+    montar();
+    const seccion = screen.getByRole("region", { name: "Visor" });
+    expect(seccion.style.position).toBe("sticky");
+    expect(seccion.style.alignSelf).toBe("start");
+    expect(seccion.style.minHeight).toBe("520px");
+    expect(seccion.style.maxHeight).toBe(`${cajaVisor(false).maxHeight as number}px`);
   });
   it("«Continuar» sigue deshabilitado sin confirmación", () => {
     planning.aneurysmSite = "AComA";

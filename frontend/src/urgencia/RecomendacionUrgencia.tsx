@@ -8,7 +8,7 @@
 import type { CSSProperties } from "react";
 import type { TreatmentDecisionResult } from "../api/types";
 import { glass } from "../styles/glass";
-import { AVISO_BASE } from "./estiloAviso";
+import { AVISO_BASE } from "./estiloUrgencia";
 
 /** «Con datos incompletos: faltan localización y cuello.», o null si no falta
  *  nada. Las piezas son las de `missing_inputs` del motor, sin traducir. */

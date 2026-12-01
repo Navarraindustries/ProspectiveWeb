@@ -24,7 +24,7 @@ import { cifra } from "../lib/numero";
 import { usePlanning } from "../store/planning";
 import { ViewerWorkspace } from "../vtk/Viewer";
 import { FormularioClinico, type DatosClinicos } from "./FormularioClinico";
-import { AVISO_BASE, TEXTO } from "./estiloAviso";
+import { AVISO_BASE, cajaVisor, TEXTO } from "./estiloUrgencia";
 import { RecomendacionUrgencia } from "./RecomendacionUrgencia";
 import { peticionTratamiento } from "./peticionTratamiento";
 import { SelectorLocalizacion, sitioCorto } from "./SelectorLocalizacion";
@@ -156,9 +156,7 @@ export function PantallaUnica({ datos, onDatos, onContinuar, guardar, onRecomend
         display: "grid", gap: 16, alignItems: "stretch",
         gridTemplateColumns: tableta ? "minmax(0, 1fr)" : "minmax(0, 1.65fr) minmax(320px, 1fr)",
       }}>
-        <section aria-label="Visor" style={{
-          position: "relative", minHeight: tableta ? 380 : 520, borderRadius: "var(--radius-lg)", overflow: "hidden",
-        }}>
+        <section aria-label="Visor" style={cajaVisor(tableta)}>
           {/* El visor mide su altura con height: 100 %: sin una caja de tamaño
               fijo (absoluta, a todo el hueco) se quedaba en 0 px y no se veía
               nada; el ancho 0 además llevaba Infinity a la cinta de rumbo. */}

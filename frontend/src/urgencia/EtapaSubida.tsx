@@ -19,6 +19,7 @@ import { entradasDelArrastre, ficherosDeEntradas } from "../components/upload/le
 import { useTableta } from "../hooks/useEstrecho";
 import { usePlanning } from "../store/planning";
 import { ViewerWorkspace } from "../vtk/Viewer";
+import { cajaVisor, TEXTO } from "./estiloUrgencia";
 import { FormularioClinico, type DatosClinicos } from "./FormularioClinico";
 import type { PasoTrabajo } from "./useUrgencia";
 
@@ -28,8 +29,6 @@ const PASO_DETECCION = 2;
 
 /** Una carpeta vacía, o una que el navegador no deja leer, no trae ficheros. */
 export const SIN_FICHEROS = "No se encontraron ficheros en lo que soltaste.";
-
-const TEXTO = { fontSize: "var(--text-desc)", color: "var(--muted-foreground)", lineHeight: 1.5, margin: 0 } as const;
 
 export function EtapaSubida({ paso, error, subida, datos, onDatos, onEmpezar, onContinuarEstudio, onAbrirCompleta }: {
   paso: PasoTrabajo | null;
@@ -99,9 +98,7 @@ export function EtapaSubida({ paso, error, subida, datos, onDatos, onEmpezar, on
       display: "grid", gap: 16, alignItems: "stretch",
       gridTemplateColumns: tableta ? "minmax(0, 1fr)" : "minmax(0, 1.65fr) minmax(320px, 1fr)",
     }}>
-      <section aria-label="Estudio" style={{
-        position: "relative", minHeight: tableta ? 380 : 520, borderRadius: "var(--radius-lg)", overflow: "hidden",
-      }}>
+      <section aria-label="Estudio" style={cajaVisor(tableta)}>
         {conEstudio && (
           // El visor mide su altura con height: 100 %: va en una caja de tamaño
           // fijo (absoluta, a todo el hueco), como en confirmar y el resumen.

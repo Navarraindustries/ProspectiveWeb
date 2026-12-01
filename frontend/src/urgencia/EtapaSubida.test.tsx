@@ -19,6 +19,7 @@ vi.mock("../components/upload/leerCarpeta", async (orig) => ({
 
 import { simularPantalla } from "../test/pantalla";
 import { EtapaSubida } from "./EtapaSubida";
+import { cajaVisor } from "./estiloUrgencia";
 import { FormularioClinico, type DatosClinicos } from "./FormularioClinico";
 
 const base = () => ({
@@ -113,6 +114,25 @@ describe("EtapaSubida", () => {
       render(<EtapaSubida {...base()} paso={null} />);
       const rejilla = screen.getByRole("region", { name: "Estudio" }).parentElement as HTMLElement;
       expect(rejilla.style.gridTemplateColumns).toBe("minmax(0, 1fr)");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+  it("en escritorio, la caja del visor es la compartida: arriba y pegada, sin estirarse con la columna", () => {
+    render(<EtapaSubida {...base()} paso={null} />);
+    const seccion = screen.getByRole("region", { name: "Estudio" });
+    expect(seccion.style.position).toBe("sticky");
+    expect(seccion.style.alignSelf).toBe("start");
+    expect(seccion.style.minHeight).toBe("520px");
+    expect(seccion.style.maxHeight).toBe(`${cajaVisor(false).maxHeight as number}px`);
+  });
+  it("en tableta la caja del visor no se pega ni toma el alto de la ventana", () => {
+    simularPantalla(768);
+    try {
+      render(<EtapaSubida {...base()} paso={null} />);
+      const seccion = screen.getByRole("region", { name: "Estudio" });
+      expect(seccion.style.position).toBe("relative");
+      expect(seccion.style.minHeight).toBe("380px");
     } finally {
       vi.unstubAllGlobals();
     }

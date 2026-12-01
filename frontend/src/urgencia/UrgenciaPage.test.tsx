@@ -45,6 +45,18 @@ describe("UrgenciaPage", () => {
     expect(screenFromPath("/app/urgencia")).toBe("urgencia");
   });
 
+  it("recargada a mitad de una urgencia (store vacío) vuelve a la subida sin ningún console.error", () => {
+    const espia = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      montar();
+      expect(screen.getByTestId("etapa-urgencia").textContent).toBe("subida");
+      expect(screen.getByText(/Arrastra aquí el estudio/)).toBeTruthy();
+      expect(espia).not.toHaveBeenCalled();
+    } finally {
+      espia.mockRestore();
+    }
+  });
+
   it("con el store vacío enseña la zona de subida", () => {
     montar();
     expect(screen.getByText(/Arrastra aquí el estudio/)).toBeTruthy();

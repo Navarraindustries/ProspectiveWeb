@@ -19,6 +19,7 @@ import { Workspace } from "./pages/Workspace";
 import { PendingRequests } from "./pages/PendingRequests";
 import { UsersAdmin } from "./pages/UsersAdmin";
 import { AuditTrail } from "./pages/AuditTrail";
+import { UrgenciaPage } from "./urgencia/UrgenciaPage";
 import { UnsavedExitDialog } from "./components/UnsavedExitDialog";
 import { LoadingScreen } from "./components/LoadingScreen";
 import { AuthProvider, alCerrarSesion, useAuth } from "./store/auth";
@@ -55,6 +56,7 @@ const TITULO_PANTALLA: Record<Screen, string> = {
   pending: "Cuentas pendientes",
   users: "Usuarios",
   audit: "Auditoría",
+  urgencia: "Urgencia",
 };
 
 function Router() {
@@ -218,6 +220,12 @@ function Router() {
     setScreen("workspace");
   }, [planning, setScreen]);
 
+  // Vía rápida de urgencia: sesión nueva, sin paciente, en su pantalla.
+  const startUrgencia = useCallback(() => {
+    planning.reset();
+    setScreen("urgencia");
+  }, [planning, setScreen]);
+
   // «Prueba rápida» y «Reanudar · X» cambian de sesión sin cambiar de ruta: el
   // bloqueador no las ve. Con el análisis sin guardar, la paleta las deshabilita.
   const bloqueoPipeline = dirtyWorkspace ? "Guarda o descarta los cambios del análisis antes" : undefined;
@@ -229,6 +237,10 @@ function Router() {
     {
       id: "prueba-rapida", group: "acciones", label: "Prueba rápida sin paciente",
       hint: bloqueoPipeline, disabled: !!bloqueoPipeline, run: startWithoutPatient,
+    },
+    {
+      id: "urgencia", group: "acciones", label: "Urgencia",
+      hint: bloqueoPipeline, disabled: !!bloqueoPipeline, run: startUrgencia,
     },
   ] : []);
 
@@ -483,6 +495,14 @@ function Router() {
   else if (effective === "workshops") view = <WorkshopsPage />;
   else if (effective === "pending") view = <PendingRequests onBack={() => setScreen("patients")} />;
   else if (effective === "users") view = <UsersAdmin onBack={() => setScreen("patients")} />;
+  else if (effective === "urgencia")
+    view = (
+      <UrgenciaPage
+        onContinuar={() => { setResumeStep(5); setScreen("workspace"); }}
+        onSalir={() => setScreen("patients")}
+        onReanudar={() => {}}
+      />
+    );
   else if (effective === "audit") view = <AuditTrail onBack={() => setScreen("patients")} />;
   // Fondo del quirófano, vacío, con el aviso «Restaurando sesión…» encima.
   else if (reanudando) view = <div className="h-screen w-screen bg-black" aria-busy="true" />;

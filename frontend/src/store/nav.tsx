@@ -8,7 +8,7 @@
 
 import { createContext, useContext } from "react";
 
-export type Screen = "login" | "signup" | "patients" | "patient" | "studies" | "workspace" | "orders" | "workshops" | "pending" | "audit" | "users";
+export type Screen = "login" | "signup" | "patients" | "patient" | "studies" | "workspace" | "orders" | "workshops" | "pending" | "audit" | "users" | "urgencia";
 
 /** Screen → path segment under /app. Spanish, because the UI is. */
 export const SCREEN_PATH: Record<Screen, string> = {
@@ -25,6 +25,7 @@ export const SCREEN_PATH: Record<Screen, string> = {
   pending: "/app/cuentas-pendientes",
   users: "/app/usuarios",
   audit: "/app/auditoria",
+  urgencia: "/app/urgencia",
 };
 
 /* Rutas antiguas que siguen en marcadores y enlaces enviados. Se reconocen

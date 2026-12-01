@@ -5,7 +5,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const planning = vi.hoisted(() => ({
   sessionId: "s1",
   aneurysmSite: null as string | null,
-  allCandidates: [{ id: "cand-001" }, { id: "cand-002" }] as { id: string }[],
+  candidates: [
+    { id: "cand-001", rank: 1, max_diameter_mm: 11.84 },
+    { id: "cand-002", rank: 2, max_diameter_mm: 4.1 },
+  ] as Record<string, unknown>[],
+  rejectedCandidates: [{ id: "cand-009", rank: 1, max_diameter_mm: 2.2 }] as Record<string, unknown>[],
+  allCandidates: [] as Record<string, unknown>[],
+  selectedCandidate: 0,
+  showRejectedIn3d: false,
   setAneurysmSite: vi.fn(),
   setTreatment: vi.fn(),
   setMorphometry: vi.fn(),
@@ -37,8 +44,13 @@ const montar = (extra: Partial<Parameters<typeof EtapaConfirmar>[0]> = {}) =>
   render(<EtapaConfirmar guardar={trabajo.guardar} onConfirmada={vi.fn()} onAbrirCompleto={vi.fn()} {...extra} />);
 const continuar = () => screen.getByRole("button", { name: "Continuar" }) as HTMLButtonElement;
 
+const TODOS = () => [...planning.candidates, ...planning.rejectedCandidates];
+
 beforeEach(() => {
   planning.aneurysmSite = null;
+  planning.allCandidates = TODOS();
+  planning.selectedCandidate = 0;
+  planning.showRejectedIn3d = false;
   Object.values(planning).forEach((f) => typeof f === "function" && (f as ReturnType<typeof vi.fn>).mockClear());
   trabajo.guardar.mockReset().mockResolvedValue(undefined);
   api.morphometry.mockReset().mockResolvedValue({ max_diameter_mm: 5 });
@@ -84,7 +96,7 @@ describe("EtapaConfirmar", () => {
   });
   it("un candidato confirmado que no está en la lista no se mide: motivo y salida al flujo completo", async () => {
     planning.aneurysmSite = "AComA";
-    planning.allCandidates = [{ id: "cand-001" }];
+    planning.allCandidates = [planning.candidates[0]!];
     const onConfirmada = vi.fn();
     const onAbrirCompleto = vi.fn();
     montar({ onConfirmada, onAbrirCompleto });
@@ -95,7 +107,6 @@ describe("EtapaConfirmar", () => {
     expect(onConfirmada).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Abrir en planificación completa" }));
     expect(onAbrirCompleto).toHaveBeenCalledWith(2);
-    planning.allCandidates = [{ id: "cand-001" }, { id: "cand-002" }];
   });
   it("con ambas, mide el candidato confirmado y guarda el paso 2", async () => {
     planning.aneurysmSite = "AComA";
@@ -145,5 +156,59 @@ describe("EtapaConfirmar", () => {
     expect(onConfirmada).not.toHaveBeenCalled();
     expect(planning.setMorphometry).not.toHaveBeenCalled();
     expect(trabajo.guardar).not.toHaveBeenCalled();
+  });
+  it("los candidatos van como botones sobre el visor, «n · Ø mm», con el elegido resaltado", () => {
+    montar();
+    const grupo = screen.getByRole("group", { name: "Candidatos del detector" });
+    const botones = Array.from(grupo.querySelectorAll("button"));
+    expect(botones.map((b) => b.textContent)).toEqual(["1 · 11,8 mm", "2 · 4,1 mm"]);
+    expect(botones.map((b) => b.getAttribute("aria-pressed"))).toEqual(["true", "false"]);
+    // Los descartados, como en el visor, solo si se enseñan en el 3D.
+    expect(grupo.textContent).not.toContain("D1");
+  });
+  it("con los descartados a la vista, también ellos", () => {
+    planning.showRejectedIn3d = true;
+    montar();
+    expect(screen.getByRole("button", { name: /D1 · 2,2 mm/ })).toBeTruthy();
+  });
+  it("pulsar un candidato lo elige en el store como el visor, sin confirmarlo", () => {
+    planning.aneurysmSite = "AComA";
+    const onConfirmada = vi.fn();
+    montar({ onConfirmada });
+    fireEvent.click(screen.getByRole("button", { name: /2 · 4,1 mm/ }));
+    expect(planning.setSelectedCandidate).toHaveBeenCalledWith(1);
+    // Elegir no es confirmar: sin la confirmación no se avanza.
+    expect(continuar().disabled).toBe(true);
+    expect(onConfirmada).not.toHaveBeenCalled();
+    expect(api.morphometry).not.toHaveBeenCalled();
+  });
+  it("pulsar el que ya está elegido no hace nada", () => {
+    montar();
+    fireEvent.click(screen.getByRole("button", { name: /1 · 11,8 mm/ }));
+    expect(planning.setSelectedCandidate).not.toHaveBeenCalled();
+  });
+  it("un punto marcado a mano se nombra así, sin Ø", () => {
+    planning.candidates = [...planning.candidates, { id: "cand-m", rank: 0, max_diameter_mm: 0, patch_kind: "manual", channels: ["manual"] }];
+    planning.allCandidates = TODOS();
+    try {
+      montar();
+      expect(screen.getByRole("button", { name: "Marcado a mano" })).toBeTruthy();
+    } finally {
+      planning.candidates = planning.candidates.slice(0, 2);
+    }
+  });
+  it("mientras mide no se cambia de candidato", async () => {
+    planning.aneurysmSite = "AComA";
+    api.morphometry.mockReturnValue(new Promise(() => {}));
+    montar();
+    fireEvent.click(screen.getByText("conf-2"));
+    fireEvent.click(continuar());
+    await waitFor(() => expect(api.morphometry).toHaveBeenCalled());
+    expect((screen.getByRole("button", { name: /1 · 11,8 mm/ }) as HTMLButtonElement).disabled).toBe(true);
+  });
+  it("la localización se elige con pastillas, «Desconocida» incluida", () => {
+    montar();
+    expect(screen.getByRole("group", { name: "Localización" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Desconocida / No especificada" })).toBeTruthy();
   });
 });

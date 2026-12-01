@@ -1,6 +1,9 @@
-/* Metric — one clinical metric row: label · mono value · optional risk badge. */
+/* Metric — one clinical metric row: label · mono value · optional risk badge.
+   `tarjeta`: la misma medida en una tarjeta de cristal, con el rótulo arriba y
+   la cifra grande (el resumen de la vía rápida de urgencia). */
 
 import type { ReactNode } from "react";
+import { glass } from "../styles/glass";
 import { Badge } from "./Badge";
 
 type BadgeVariant = "default" | "secondary" | "outline" | "subtle" | "success" | "warning" | "destructive";
@@ -12,6 +15,9 @@ export function Metric({
   badge,
   margin,
   wrapLabel = false,
+  tarjeta = false,
+  sinDato = false,
+  nota,
 }: {
   label: string;
   value: ReactNode;
@@ -24,7 +30,46 @@ export function Metric({
    *  Por defecto el rótulo no encoge, y uno largo apretaba la cifra hasta
    *  partirla carácter a carácter y sacar el distintivo del panel. */
   wrapLabel?: boolean;
+  /** Tarjeta en vez de fila: rótulo arriba, cifra grande debajo. */
+  tarjeta?: boolean;
+  /** En tarjeta: no hay cifra y `value` dice por qué («No medido»), en el
+   *  tono de aviso; sin margen ni unidad. */
+  sinDato?: boolean;
+  /** En tarjeta: una línea bajo la cifra (cómo conseguir la que falta). */
+  nota?: string;
 }) {
+  if (tarjeta) {
+    return (
+      <div data-tarjeta="" data-glass style={{
+        ...glass("flat"), borderRadius: "var(--radius-md)", padding: "10px 12px", minWidth: 0,
+        display: "flex", flexDirection: "column", gap: 2,
+      }}>
+        <span style={{ fontSize: "var(--text-label)", fontWeight: "var(--weight-label)", color: "var(--muted-foreground)" }}>{label}</span>
+        {sinDato ? (
+          <span style={{ fontSize: "var(--text-section)", fontWeight: 600, lineHeight: 1.3, color: "var(--warning)", paddingTop: 4 }}>
+            {value}
+          </span>
+        ) : (
+          <span style={{ whiteSpace: "nowrap", lineHeight: 1.15 }}>
+            <span style={{
+              fontFamily: "var(--font-mono)", fontSize: "var(--text-hero)", fontWeight: 600,
+              letterSpacing: "var(--tracking-title)", color: "var(--foreground)", fontVariantNumeric: "tabular-nums",
+            }}>
+              {value}
+            </span>
+            {margin && (
+              <span data-margen="" style={{ fontFamily: "var(--font-mono)", color: "var(--muted-foreground)", fontSize: "var(--text-desc)" }}>
+                {` ± ${margin}`}
+              </span>
+            )}
+            {unit && <span style={{ color: "var(--muted-foreground)", fontSize: "var(--text-micro)" }}>{unit}</span>}
+          </span>
+        )}
+        {nota && <span style={{ fontSize: "var(--text-micro)", color: "var(--muted-foreground)", lineHeight: 1.4 }}>{nota}</span>}
+        {badge && <span><Badge variant={badge[1]}>{badge[0]}</Badge></span>}
+      </div>
+    );
+  }
   // Una cifra no se parte: si no cabe, la que se dobla es la etiqueta. Antes
   // era al revés, y «27.3 %» o «0.84 mm» salían con un carácter por línea en
   // cuanto la etiqueta era larga y había una insignia al lado. Un valor largo

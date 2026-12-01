@@ -64,6 +64,8 @@ const montar = (d = datos(), onDatos = vi.fn()) =>
   render(<PantallaUnica datos={d} onDatos={onDatos} {...props} />);
 const remontar = (rerender: (ui: React.ReactElement) => void, d: DatosClinicos, onDatos = vi.fn()) =>
   rerender(<PantallaUnica datos={d} onDatos={onDatos} {...props} />);
+/** La tarjeta de la recomendación, si está a la vista. */
+const recomendacion = () => screen.queryByRole("region", { name: "Recomendación" });
 const informeBtn = () => screen.getByRole("button", { name: "Informe corto PDF" }) as HTMLButtonElement;
 
 const ventana = { location: { href: "" }, close: vi.fn() };
@@ -129,9 +131,11 @@ describe("PantallaUnica", () => {
     expect(screen.getByText("Indica si el aneurisma está roto para ver la recomendación.")).toBeTruthy();
     expect(screen.queryByText(/Tratamiento endovascular/)).toBeNull();
   });
-  it("sin paciente: aviso y «Asignar paciente»", () => {
+  it("sin paciente: aviso con «Asignar paciente» dentro", () => {
     montar();
-    expect(screen.getByText("Paciente sin identificar: asígnalo cuando puedas.")).toBeTruthy();
+    const franja = screen.getByText("Paciente sin identificar: asígnalo cuando puedas.").closest("[role=status]") as HTMLElement;
+    expect(franja).toBeTruthy();
+    expect(franja.querySelector("button")?.textContent).toBe("Asignar paciente");
     fireEvent.click(screen.getByRole("button", { name: "Asignar paciente" }));
     expect(screen.getByText("hoja-adjuntar")).toBeTruthy();
   });
@@ -212,13 +216,15 @@ describe("PantallaUnica", () => {
     planning.treatment = RESULTADO;
     const onDatos = vi.fn();
     const { rerender } = montar(datos(), onDatos);
-    await waitFor(() => expect(screen.getByText(/Recomendación: Tratamiento endovascular/)).toBeTruthy());
+    await waitFor(() => expect(recomendacion()?.textContent).toContain("Tratamiento endovascular"));
     api.treatmentDecision.mockReset().mockRejectedValue(new Error("Servidor caído"));
     remontar(rerender, datos({ roto: false, wfns: null, fisher: null }), onDatos);
     // Mientras recalcula tampoco se enseña la anterior.
-    expect(screen.queryByText(/Recomendación: Tratamiento endovascular/)).toBeNull();
+    expect(recomendacion()).toBeNull();
+    expect(screen.queryByText(/Tratamiento endovascular/)).toBeNull();
     await waitFor(() => expect(screen.getByText("Servidor caído")).toBeTruthy());
-    expect(screen.queryByText(/Recomendación: Tratamiento endovascular/)).toBeNull();
+    expect(recomendacion()).toBeNull();
+    expect(screen.queryByText(/Tratamiento endovascular/)).toBeNull();
     expect(planning.setTreatment).toHaveBeenCalledWith(null);
     api.treatmentDecision.mockReset().mockResolvedValue(RESULTADO);
     fireEvent.click(screen.getByRole("button", { name: "Reintentar" }));
@@ -292,5 +298,41 @@ describe("PantallaUnica", () => {
     planning.treatment = RESULTADO;
     remontar(rerender, datos({ roto: null, wfns: null, fisher: null }), onDatos);
     expect(informeBtn().disabled).toBe(true);                     // sin «roto» no hay recomendación a la vista
+  });
+  it("las medidas van en tarjetas Metric, con su margen", () => {
+    const { container } = montar();
+    const tarjetas = Array.from(container.querySelectorAll("[data-tarjeta]")).map((t) => t.textContent);
+    expect(tarjetas).toEqual([
+      "Ø máx7,2 ± 0,5 mm", "Cuello3,1 ± 0,5 mm", "DNR1,90 ± 0,40", "AR2,10 ± 0,40",
+    ]);
+  });
+  it("sin cuello válido: el cuello dice que no se midió y cómo medirlo; DNR y AR, que no hay cuello", () => {
+    const antes = planning.morphometry;
+    planning.morphometry = { ...antes, neck_valid: false };
+    try {
+      const { container } = montar();
+      const tarjetas = Array.from(container.querySelectorAll("[data-tarjeta]")).map((t) => t.textContent);
+      expect(tarjetas).toEqual([
+        "Ø máx7,2 ± 0,5 mm", "CuelloNo medidoMárcalo en el flujo completo", "DNRSin cuello", "ARSin cuello",
+      ]);
+    } finally {
+      planning.morphometry = antes;
+    }
+  });
+  it("la recomendación va con el sitio y el estado", async () => {
+    planning.treatment = RESULTADO;
+    montar();
+    await waitFor(() => expect(recomendacion()?.textContent).toContain("AComA · roto"));
+    expect(recomendacion()?.textContent).toContain("Tratamiento endovascular");
+  });
+  it("con datos que faltan, la recomendación lo avisa con lo que da el motor", async () => {
+    api.treatmentDecision.mockResolvedValue({ ...RESULTADO, missing_inputs: ["cuello o relación domo-cuello"] });
+    montar();
+    expect(await screen.findByText("Con datos incompletos: falta cuello o relación domo-cuello.")).toBeTruthy();
+  });
+  it("sin datos que falten, no hay aviso", async () => {
+    const { container } = montar();
+    await waitFor(() => expect(recomendacion()).toBeTruthy());
+    expect(container.textContent).not.toContain("datos incompletos");
   });
 });

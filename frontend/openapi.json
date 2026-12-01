@@ -8664,6 +8664,12 @@
       "format": "date-time",
       "title": "Updated At",
       "type": "string"
+     },
+     "urgencia": {
+      "default": false,
+      "description": "La sesión viene de la vía rápida de urgencia (sigue marcada tras adjuntarla a un paciente)",
+      "title": "Urgencia",
+      "type": "boolean"
      }
     },
     "required": [

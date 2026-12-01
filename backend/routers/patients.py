@@ -771,6 +771,7 @@ async def list_patient_sessions(
             size_bytes=size_of_row(db, s),
             case_id=s.study_id,
             imaging_study_id=s.imaging_study_id,
+            urgencia=bool(s.urgencia),
         )
         for s in sessions
     ]

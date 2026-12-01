@@ -8668,6 +8668,12 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+            /**
+             * Urgencia
+             * @description La sesión viene de la vía rápida de urgencia (sigue marcada tras adjuntarla a un paciente)
+             * @default false
+             */
+            urgencia: boolean;
         };
         /**
          * PatientShareOut

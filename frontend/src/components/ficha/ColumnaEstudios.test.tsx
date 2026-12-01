@@ -61,6 +61,14 @@ beforeEach(() => {
 });
 
 describe("estudios de imagen del caso", () => {
+  it("«Urgencia» en el estudio que tiene una sesión de la vía rápida y en ningún otro", async () => {
+    listStudies.mockResolvedValue([estudio({ id: 7 }), estudio({ id: 8, description: "TAC" })]);
+    abrir({ sesiones: [guardada({ session_id: "a", imaging_study_id: 7, urgencia: true }), guardada({ session_id: "b", imaging_study_id: 8 })] });
+    await screen.findByText("Angio 3D");
+    expect(screen.getAllByText("Urgencia")).toHaveLength(1);
+  });
+
+
   it("pide los estudios del caso y cada fila dice modalidad, fecha, cortes y sesiones", async () => {
     abrir({ sesiones: [guardada({ session_id: "a", imaging_study_id: 7 }), guardada({ session_id: "b", imaging_study_id: 7 }), guardada({ session_id: "c", imaging_study_id: 8 })] });
     expect(await screen.findByText("Angio 3D")).toBeTruthy();

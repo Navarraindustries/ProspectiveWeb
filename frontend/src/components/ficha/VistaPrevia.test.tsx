@@ -34,6 +34,13 @@ beforeEach(() => {
 });
 
 describe("VistaPrevia", () => {
+  it("la etiqueta «Urgencia» solo sale en una sesión de la vía rápida", () => {
+    const { rerender } = render(<VistaPrevia sesion={guardada({ urgencia: true })} estudio={null} nombrePaciente="Segura, Juan" onResume={onResume} />);
+    expect(screen.getByText("Urgencia")).toBeTruthy();
+    rerender(<VistaPrevia sesion={guardada()} estudio={null} nombrePaciente="Segura, Juan" onResume={onResume} />);
+    expect(screen.queryByText("Urgencia")).toBeNull();
+  });
+
   it("«Reanudar» es la acción principal, dice que tarda y reanuda esa sesión", () => {
     render(<VistaPrevia sesion={guardada()} estudio={estudio({ has_thumbnail: false })} nombrePaciente="Segura, Juan" onResume={onResume} />);
     const reanudar = screen.getByRole("button", { name: "Reanudar" });

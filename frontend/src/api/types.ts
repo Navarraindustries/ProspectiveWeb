@@ -523,6 +523,8 @@ export interface PatientSessionInfo {
   case_id: number | null;
   /** Estudio de imagen analizado (null si la sesión no tiene estudio archivado). */
   imaging_study_id: number | null;
+  /** Viene de la vía rápida de urgencia (sigue marcada tras adjuntarla a un paciente). */
+  urgencia?: boolean;
 }
 
 /** Una sesión guardada tal como la devuelve renombrarla (PATCH /api/sessions/saved/{id}). */

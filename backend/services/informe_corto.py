@@ -124,8 +124,32 @@ def _quien_confirmo(db: Session, fila) -> str:
     return (u.full_name or u.username) if u else "—"
 
 
+#: El candidato medido no es el confirmado (se cambió la confirmación después de medir).
+MEDIDA_DE_OTRA = "La medida no corresponde a la lesión confirmada: vuelve a medir."
+
+
+def _medida_de_la_confirmada(session_id: str, fila) -> bool:
+    """¿Las medidas guardadas son las del candidato confirmado?
+
+    GET /morphometry apunta en `detect.selected_candidate` el candidato que
+    midió (`cand-00N`); la confirmación dice cuál es la lesión. Solo se compara
+    cuando hay las dos cosas y una medida: sin medida el informe dice «No
+    medido», y una marca a mano que no coincide con ningún candidato no
+    nombra ninguno."""
+    from routers.ground_truth import _confirmed_id
+    from services.sessions import read_state
+
+    confirmado = _confirmed_id(fila)
+    medido = read_state(session_id, "detect.selected_candidate", "") or ""
+    hay_medida = bool(read_state(session_id, "morpho.max_diameter_mm", ""))
+    if not (confirmado and medido and hay_medida):
+        return True
+    return confirmado == medido
+
+
 def datos_informe_corto(session_id: str, db: Session) -> InformeCorto:
-    """Lanza `ValueError` si no hay lesión confirmada vigente o no hay decisión."""
+    """Lanza `ValueError` si no hay lesión confirmada vigente, si la medida es
+    de otro candidato o si no hay decisión."""
     from routers.ground_truth import _active
     from routers.treatment import stored_decision, stored_inputs
     from services.access import session_row
@@ -134,6 +158,8 @@ def datos_informe_corto(session_id: str, db: Session) -> InformeCorto:
     fila = _active(db, session_id, None).first()
     if fila is None or fila.source == "no_lesion":
         raise ValueError("Falta confirmar la lesión: sin ella no hay informe.")
+    if not _medida_de_la_confirmada(session_id, fila):
+        raise ValueError(MEDIDA_DE_OTRA)
     dec = stored_decision(session_id)
     if dec is None:
         raise ValueError("Falta la recomendación: sin ella no hay informe.")

@@ -169,3 +169,95 @@ def test_confirmacion_sobrevive_a_reanudar():
     nuevo = r.json()["session_id"]
     c = a.get("/api/ground-truth/current", params={"session_id": nuevo})
     assert c.status_code == 200 and c.json() is not None
+
+
+# ── Descartar y renombrar una guardada sin paciente ────────────────────────── #
+
+def test_descartar_sin_paciente_lo_puede_quien_la_abrio():
+    a, _ = _medico()
+    sid = _guardada_de(a)
+    shutil.rmtree(session_dir(sid))          # sin la viva (si no, 409 por origen abierto)
+    r = a.delete(f"/api/sessions/saved/{sid}")
+    assert r.status_code == 204, r.text
+
+
+def test_descartar_sin_paciente_de_otro_da_403():
+    a, _ = _medico(); b, _ = _medico()
+    sid = _guardada_de(a)
+    shutil.rmtree(session_dir(sid))
+    r = b.delete(f"/api/sessions/saved/{sid}")
+    assert r.status_code == 403
+    assert r.json()["detail"] == "No autorizado sobre esta sesión."
+    assert admin.delete(f"/api/sessions/saved/{sid}").status_code == 204
+
+
+def test_descartar_sin_paciente_ni_dueno_solo_admin():
+    a, _ = _medico()
+    sid = _guardada_de(a)
+    shutil.rmtree(session_dir(sid))
+    (_saved(sid) / OWNER_FILE).unlink(missing_ok=True)
+    assert a.delete(f"/api/sessions/saved/{sid}").status_code == 403
+    assert admin.delete(f"/api/sessions/saved/{sid}").status_code == 204
+
+
+def test_renombrar_sin_paciente_sigue_la_misma_regla():
+    a, _ = _medico(); b, _ = _medico()
+    sid = _guardada_de(a)
+    assert b.patch(f"/api/sessions/saved/{sid}", json={"label": "otra"}).status_code == 403
+    r = a.patch(f"/api/sessions/saved/{sid}", json={"label": "Mía"})
+    assert r.status_code == 200, r.text
+    assert r.json()["label"] == "Mía"
+
+
+# ── Un administrador abre la urgencia: no se la quita a quien la abrió ─────── #
+
+def test_admin_abre_y_guarda_sobre_el_origen_y_el_abridor_la_conserva():
+    a, uid = _medico()
+    sid, _ = _sesion()
+    assert a.post("/api/sessions/save", json={
+        "session_id": sid, "current_step": 1, "label": "u", "urgencia": True}).status_code == 200
+    nuevo = admin.post(f"/api/sessions/{sid}/restore").json()["session_id"]
+    assert session_owner(nuevo) == uid, "la viva del administrador sigue siendo de quien la abrió"
+    r = admin.post("/api/sessions/save", json={"session_id": nuevo, "current_step": 4, "urgencia": True})
+    assert r.status_code == 200, r.text
+    assert nuevo in [i["session_id"] for i in a.get("/api/sessions/urgencias").json()]
+    assert a.post(f"/api/sessions/{nuevo}/restore").status_code == 200
+
+
+def test_restaurar_con_paciente_sigue_siendo_de_quien_reanuda():
+    # Con paciente manda la ficha: la viva es de quien la reanuda, como siempre.
+    a, uid = _medico()
+    sid = _guardada_de(a)
+    r = a.post(f"/api/sessions/{sid}/attach", json={
+        "new_patient": {"surname": "ConFicha", "hospital_id": f"HC-{uuid.uuid4().hex[:8]}"},
+        "new_case": {"dx_principal": "Aneurisma"}})
+    assert r.status_code == 200, r.text
+    a.post("/api/sessions/save", json={"session_id": sid, "current_step": 1})
+    nuevo = admin.post(f"/api/sessions/{sid}/restore").json()["session_id"]
+    db = SessionLocal()
+    try:
+        admin_id = db.query(User).filter_by(username="admin").one().id
+    finally:
+        db.close()
+    assert session_owner(nuevo) == admin_id
+
+
+# ── Dueño con la cuenta borrada ────────────────────────────────────────────── #
+
+def test_asignar_con_el_abridor_borrado_no_falla():
+    a, uid = _medico()
+    sid = _guardada_de(a)
+    db = SessionLocal()
+    try:
+        db.delete(db.get(User, uid)); db.commit()
+    finally:
+        db.close()
+    r = admin.post(f"/api/sessions/{sid}/attach", json={
+        "new_patient": {"surname": "Huerfana", "hospital_id": f"HC-{uuid.uuid4().hex[:8]}"},
+        "new_case": {"dx_principal": "Aneurisma"}})
+    assert r.status_code == 200, r.text
+    db = SessionLocal()
+    try:
+        assert db.query(PatientShare).filter_by(patient_id=r.json()["patient"]["id"]).count() == 0
+    finally:
+        db.close()

@@ -191,11 +191,30 @@ def test_sin_acceso_403_anonimo_401_y_404():
     assert admin.patch(f"/api/sessions/saved/{sid}", json={"label": "admin"}).status_code == 200
 
 
-def test_sesion_suelta_solo_el_administrador():
+def test_sesion_suelta_sin_dueno_solo_el_administrador():
+    # Sin paciente manda quien la abrió (test_urgencia_acceso.py); sin dueño
+    # apuntado, solo el administrador. Sin la viva: una viva sin dueño la
+    # reclama el primero que la usa (services/access.can_access_session).
+    import shutil
+    from services.sessions import session_dir
     uid, m = _medico()
-    sid = _guardada(admin, None)  # sin paciente
+    sid = _guardada(admin, None)  # sin paciente ni dueño
+    shutil.rmtree(session_dir(sid))
     assert m.patch(f"/api/sessions/saved/{sid}", json={"label": "x"}).status_code == 403
+    assert m.delete(f"/api/sessions/saved/{sid}").status_code == 403
     assert admin.delete(f"/api/sessions/saved/{sid}").status_code == 204
+
+
+def test_sesion_suelta_de_otro_no_se_renombra():
+    from services.sessions import set_session_owner
+    db = SessionLocal()
+    from services.db_models import User
+    admin_id = db.query(User).filter_by(username="admin").one().id
+    db.close()
+    uid, m = _medico()
+    sid = _guardada(admin, None)  # sin paciente, abierta por el administrador
+    set_session_owner(sid, admin_id)
+    assert m.patch(f"/api/sessions/saved/{sid}", json={"label": "x"}).status_code == 403
 
 
 def test_la_pestana_hermana_con_origen_reapuntado_bloquea_el_borrado():

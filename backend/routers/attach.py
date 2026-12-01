@@ -339,7 +339,10 @@ async def attach_session(
     # Si la asigna otra persona, quienes abrieron la sesión (ella o las guardadas
     # de las que viene: al reanudar, el dueño de la viva es quien reanuda) siguen
     # viendo al paciente.
-    duenos = {d for i in session_lineage(session_id) if (d := session_owner(i)) is not None}
+    # Solo cuentas que siguen existiendo: el dueño apuntado en la carpeta puede
+    # ser una cuenta ya borrada, y compartir con ella rompía la clave foránea (500).
+    duenos = {d for i in session_lineage(session_id)
+              if (d := session_owner(i)) is not None and db.get(User, d) is not None}
     nuevos = sorted(d for d in duenos
                     if current_user is not None and d != current_user.id
                     and not db.query(PatientShare).filter_by(patient_id=patient.id, user_id=d).first())

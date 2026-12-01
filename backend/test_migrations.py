@@ -254,3 +254,27 @@ def test_la_0008_se_deshace_quitando_las_cuatro_columnas_sin_perder_usuarios(tmp
         assert [r[0] for r in c.execute(text("SELECT username FROM users ORDER BY username"))] == ["con_foto", "sin_foto"]
         diff = compare_metadata(MigrationContext.configure(c), Base.metadata)
     assert diff == [], diff
+
+
+def test_a_una_base_de_la_0008_con_sesiones_se_le_anade_urgencia_en_falso(tmp_path):
+    # Sin `planning_sessions.urgencia` (0009): la rama que añade la columna. Las
+    # sesiones siguen y ninguna queda marcada como urgencia.
+    e = create_engine(f"sqlite:///{tmp_path / 'en_0008.db'}")
+    Base.metadata.create_all(bind=e)
+    with e.begin() as c:
+        c.execute(text("PRAGMA foreign_keys=OFF"))
+        _fila(c, "planning_sessions", session_id="guardada-antes")
+        c.execute(text("ALTER TABLE planning_sessions DROP COLUMN urgencia"))
+    assert "urgencia" not in {col["name"] for col in inspect(e).get_columns("planning_sessions")}
+    from alembic import command
+    with e.connect() as c:
+        command.stamp(_alembic_config(c), "0008_avatar_y_onboarding")
+        c.commit()
+
+    run_migrations(bind=e, fresh=False)
+
+    assert _version(e) == _head()
+    with e.connect() as c:
+        assert c.execute(text("SELECT session_id, urgencia FROM planning_sessions")).fetchall() == [("guardada-antes", 0)]
+        diff = compare_metadata(MigrationContext.configure(c), Base.metadata)
+    assert diff == [], diff

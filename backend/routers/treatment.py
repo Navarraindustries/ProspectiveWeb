@@ -80,6 +80,8 @@ def stored_decision(session_id: str, *, estado: Mapping[str, str] | None = None
         f.source = modern_factor_source(f.source)
     result.clip_factors = [modern_factor_name(n) for n in result.clip_factors]
     result.endo_factors = [modern_factor_name(n) for n in result.endo_factors]
+    # Los motivos se calcularon al validar, con los nombres viejos.
+    result.completar_etiqueta_y_motivos()
     if not raw and not solo_lectura:
         # El blob rehecho se guarda ya con los textos vigentes (sin `team`,
         # que va aparte, igual que en `decide`).

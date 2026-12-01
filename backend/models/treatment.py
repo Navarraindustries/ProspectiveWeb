@@ -355,8 +355,15 @@ class TreatmentDecisionResult(BaseModel):
 
     @model_validator(mode="after")
     def _completar_etiqueta_y_motivos(self) -> "TreatmentDecisionResult":
-        # Siempre desde los datos del motor, también al leer un guardado
-        # antiguo: así hay una sola regla (services.treatment.motivos_de).
+        return self.completar_etiqueta_y_motivos()
+
+    def completar_etiqueta_y_motivos(self) -> "TreatmentDecisionResult":
+        """Rehace `etiqueta` y `motivos` desde los datos del motor.
+
+        Siempre desde ellos, también al leer un guardado antiguo: así hay una
+        sola regla (services.treatment.motivos_de). Quien cambia los factores
+        después de validar (los nombres vigentes de `stored_decision`) la vuelve
+        a llamar."""
         from services.treatment import ETIQUETA_RECOMENDACION, motivos_de
         self.etiqueta = ETIQUETA_RECOMENDACION.get(self.recommendation_key, "Discusión multidisciplinaria")
         self.motivos = motivos_de(self)

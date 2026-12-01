@@ -593,6 +593,27 @@ class TestGetDevuelveLosTextosVigentes:
         assert factores[nombre_nuevo] == _SOURCE["ar"]
 
 
+    def test_los_motivos_de_una_decision_antigua_salen_con_los_nombres_nuevos(self):
+        # Los motivos (pantalla de urgencia, lista de urgencias, informe corto)
+        # se calculaban antes de reescribir los nombres de los factores.
+        import json
+        from routers.treatment import RESULT_KEY, stored_decision
+        from services.sessions import create_session, write_state
+
+        sid = create_session()
+        viejo = "Aspect Ratio bajo (AR = 1,1 < 1,6)"
+        write_state(sid, RESULT_KEY, json.dumps({
+            "recommendation": "CLIPAJE", "recommendation_key": "clip", "confidence": "Alta",
+            "factors": [{"name": viejo, "detail": "", "direction": "clip",
+                         "source": "x", "votes": True}],
+            "clip_factors": [viejo], "endo_factors": [],
+        }))
+        dec = stored_decision(sid)
+        assert dec is not None
+        assert dec.etiqueta == "Clipaje quirúrgico"
+        assert dec.motivos == ["Relación de aspecto (AR) baja (AR = 1,1 < 1,6)"]
+        assert "Aspect Ratio" not in json.dumps(dec.motivos, ensure_ascii=False)
+
 # ── 7. Un guardado anterior a F1a reanuda con su decisión ─────────────────── #
 
 class TestAnOldSaveStillBringsItsDecisionBack:

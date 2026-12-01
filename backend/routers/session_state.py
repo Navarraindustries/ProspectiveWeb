@@ -21,7 +21,7 @@ from models import (
 )
 from services.database import get_db
 from services.isolated import CalculoCaido, run_isolated
-from services.access import ORIGIN_KEY, can_open_unassigned, can_share_patient, is_admin, own_patient_ids, require_patient, session_row
+from services.access import ORIGIN_KEY, can_open_unassigned, can_share_patient, own_patient_ids, require_patient, session_row
 from services.audit import (ACT_SAVED_SESSION_DELETED, ACT_SAVED_SESSION_RENAMED,
                             ACT_SESSION_SAVED,
                             audit_append, audit_patient)
@@ -30,7 +30,7 @@ from services.db_models import ImagingStudy, LesionConfirmation, PlanningSession
 from services.sessions import (
     session_exists, session_subdir, read_state, write_state, create_session,
     snapshot_session, rehydrate_session, has_saved_session, mesh_url as mesh_url_for,
-    set_session_owner,
+    set_session_owner, session_owner,
     delete_saved_session, session_lineage, LINEAGE_KEY, record_repoint, session_ttl_hours,
     saved_session_size, size_of_row, live_sessions_from, purge_saved_session,
     live_session_expires_at, session_dir, saved_session_dir, _read_state_map,
@@ -410,7 +410,8 @@ async def list_urgencias(
         base, estado = _estado_de(ps.session_id)
         # El mismo lector que reanudar, sobre el mapa de estado y sin escribir.
         decision = stored_decision(ps.session_id, estado=estado)
-        recomendacion = (decision.recommendation or None) if decision else None
+        # La etiqueta sin cifras, la misma que la pantalla única y el informe corto.
+        recomendacion = (decision.etiqueta or None) if decision else None
         # Las etapas de la pantalla de urgencia: con la lesión confirmada abre
         # en el resumen (que calcula la recomendación al entrar).
         if _lesion_confirmed(db, ps.session_id, ps.imaging_study_id):
@@ -443,11 +444,12 @@ def _saved_row_or_404(db: Session, current_user: User | None, session_id: str) -
     ps = db.query(PlanningSession).filter_by(session_id=session_id).first()
     if ps is None or not has_saved_session(session_id):
         raise HTTPException(status_code=404, detail="Sesión guardada no encontrada.")
-    # `require_patient` deja pasar a cualquiera con patient_id nulo; una sesión
-    # suelta no tiene dueño conocido y, como en la lista, es solo del administrador.
+    # `require_patient` deja pasar a cualquiera con patient_id nulo. Sin paciente
+    # manda quien la abrió (una urgencia la descarta quien la abrió) o un
+    # administrador; sin dueño conocido, solo el administrador (como `restore`).
     if ps.patient_id is None:
-        if not is_admin(current_user):
-            raise HTTPException(status_code=403, detail="No autorizado sobre este paciente.")
+        if not can_open_unassigned(current_user, session_id):
+            raise HTTPException(status_code=403, detail="No autorizado sobre esta sesión.")
     else:
         # Primero el acceso, con su 403 de siempre para quien no es nadie del
         # paciente; después el derecho a cambiar, con su propio motivo.
@@ -604,8 +606,13 @@ async def restore_session(
     # La sesión viva recuerda de cuál salió: así sigue siendo del mismo
     # paciente antes de volver a guardarse (services/access.session_row).
     write_state(new_sid, ORIGIN_KEY, session_id)
-    # Y es de quien la reanuda (la copia trae el dueño del guardado).
-    if current_user is not None:
+    # Y es de quien la reanuda (la copia trae el dueño del guardado). Sin
+    # paciente, el dueño es lo único que dice de quién es: si la abre un
+    # administrador, se conserva el de quien la abrió (el administrador entra
+    # igual por serlo); si no, al guardar sobre el origen la urgencia pasaría a
+    # ser del administrador y desaparecería de la lista de quien la abrió.
+    conserva_dueno = ps.patient_id is None and session_owner(session_id) is not None
+    if current_user is not None and not conserva_dueno:
         set_session_owner(new_sid, current_user.id)
 
     logger.info(

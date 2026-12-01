@@ -91,11 +91,11 @@ def test_estados():
     assert r.status_code == 200, r.text
     it = _item(a, sid)
     assert it["estado"] == "sin_confirmar", "sin confirmación no hay «lista», aunque haya decisión"
-    assert it["recomendacion"] == "CLIPPING QUIRÚRGICO"
+    assert it["recomendacion"] == "Clipaje quirúrgico"
     assert it["calidad"] == "aceptable"
     _confirmar(sid)
     it = _item(a, sid)
-    assert it["estado"] == "lista" and it["recomendacion"] == "CLIPPING QUIRÚRGICO"
+    assert it["estado"] == "lista" and it["recomendacion"] == "Clipaje quirúrgico"
 
 
 def test_malla_y_confirmacion_sin_decision_es_lista():
@@ -130,6 +130,17 @@ def test_al_adjuntar_desaparece():
     assert sid not in _ids(admin)
 
 
+def test_recomendacion_es_la_etiqueta_de_pantalla_y_pdf():
+    # La misma etiqueta sin cifras que la pantalla única y el informe corto,
+    # no el texto del motor.
+    a, _ = _medico()
+    sid = _guardar(a)
+    write_states(sid, {"treatment.recommendation": "DISCUSIÓN MULTIDISCIPLINARIA (MDT)",
+                       "treatment.recommendation_key": "mdt", "treatment.confidence": "Baja"})
+    a.post("/api/sessions/save", json={"session_id": sid, "current_step": 4, "urgencia": True})
+    assert _item(a, sid)["recomendacion"] == "Discusión multidisciplinaria"
+
+
 def test_ruta_no_choca_con_session_id():
     assert admin.get("/api/sessions/urgencias").status_code == 200
 
@@ -142,7 +153,7 @@ def test_recomendacion_solo_en_la_guardada():
     a.post("/api/sessions/save", json={"session_id": sid, "current_step": 4, "urgencia": True})
     shutil.rmtree(session_dir(sid))
     it = _item(a, sid)
-    assert it["recomendacion"] == "TRATAMIENTO ENDOVASCULAR"
+    assert it["recomendacion"] == "Tratamiento endovascular"
 
 
 def _estado_txt(sid: str) -> str:
@@ -157,10 +168,10 @@ def test_blob_de_la_decision_solo_en_la_guardada():
                        "treatment.recommendation_key": "clip", "treatment.confidence": "Alta"})
     blob = _decision_from_split_keys(sid)          # un blob válido, como lo escribe `decide`
     write_states(sid, {"treatment.result_json": blob.model_dump_json(),
-                       "treatment.recommendation": "OTRA COSA"})
+                       "treatment.recommendation": "OTRA COSA", "treatment.recommendation_key": "endo"})
     a.post("/api/sessions/save", json={"session_id": sid, "current_step": 4, "urgencia": True})
     shutil.rmtree(session_dir(sid))
-    assert _item(a, sid)["recomendacion"] == "CLIPPING QUIRÚRGICO"
+    assert _item(a, sid)["recomendacion"] == "Clipaje quirúrgico"
 
 
 def test_blob_corrupto_no_inventa_recomendacion():
@@ -180,7 +191,7 @@ def test_listar_no_escribe_el_estado():
     write_states(sid, {"treatment.recommendation": "TRATAMIENTO ENDOVASCULAR",
                        "treatment.recommendation_key": "endo", "treatment.confidence": "Alta"})
     antes = _estado_txt(sid)
-    assert _item(a, sid)["recomendacion"] == "TRATAMIENTO ENDOVASCULAR"
+    assert _item(a, sid)["recomendacion"] == "Tratamiento endovascular"
     _item(a, sid)
     assert _estado_txt(sid) == antes
     assert "treatment.result_json" not in antes and "treatment.result_json" not in _estado_txt(sid)

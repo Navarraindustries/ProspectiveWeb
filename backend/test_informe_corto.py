@@ -163,3 +163,27 @@ def test_salida_temprana_da_motivos_sin_cifras_de_riesgo():
     for m in out.motivos:
         assert "%" not in m and "PHASES" not in m and "puntos" not in m
     assert any(m.startswith("Aneurisma muy pequeño") for m in out.motivos)
+
+
+def _confirmar_candidato(sid: str, rank: int) -> None:
+    db = SessionLocal()
+    db.add(LesionConfirmation(session_id=sid, source="candidate", candidate_rank=rank, retracted=False))
+    db.commit(); db.close()
+
+
+def test_medida_de_otro_candidato_409():
+    # Confirmado cand-002 pero la medida guardada es la de cand-001: el informe
+    # no puede poner las cifras de un sitio junto a la lesión confirmada en otro.
+    sid = _sesion_completa()
+    _confirmar_candidato(sid, 2)
+    write_states(sid, {"detect.selected_candidate": "cand-001"})
+    r = admin.post("/api/report/short", json={"session_id": sid})
+    assert r.status_code == 409, r.text
+    assert r.json()["detail"] == "La medida no corresponde a la lesión confirmada: vuelve a medir."
+
+
+def test_medida_del_candidato_confirmado_da_informe():
+    sid = _sesion_completa()
+    _confirmar_candidato(sid, 2)
+    write_states(sid, {"detect.selected_candidate": "cand-002"})
+    assert _datos(sid).medidas[0][0] == "Ø máximo"

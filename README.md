@@ -42,6 +42,7 @@
 - [Environment Variables](#environment-variables)
 - [Data Model](#data-model)
 - [Session Lifecycle](#session-lifecycle)
+- [Vía rápida de urgencia](#vía-rápida-de-urgencia)
 - [Undoing Work](#undoing-work)
 - [Choosing a Clip](#choosing-a-clip)
 - [Navegación y orientación del visor](#navegación-y-orientación-del-visor)
@@ -116,6 +117,7 @@ Al 20 de noviembre de 2026.
 | Línea central | Curvatura y torsión medias del vaso portador sobre la línea suavizada; un fantoma sintético de tubos vigila la extracción como prueba de regresión |
 | Informe | Dice el tamaño de vóxel con el que se tomó cada medida; ningún índice sin validar se presenta como predicción |
 | Detector | Máscara de cerebro opcional que quita los candidatos lejos del cerebro; curva FROC y especificidad por paciente sobre el banco de estudios |
+| Vía rápida de urgencia | Pantalla única en `/app/urgencia` (subir, confirmar la lesión y su localización, resumen con recomendación y motivos, informe corto) sin identificar al paciente; ver [Vía rápida de urgencia](#vía-rápida-de-urgencia) |
 | Angio-RM | Corrección N4 del campo de la antena en el Preprocesado (marcada por defecto en una RM); al segmentar, los vasos se localizan a 1 mm y la malla sale a resolución nativa. Probado con volúmenes sintéticos; falta la prueba con angio-RM reales |
 
 ### En desarrollo
@@ -736,6 +738,40 @@ POST /api/report                       → PDF assembled from session state
 POST /api/studies/cases/{case}/archive → DICOM into durable storage
 POST /api/sessions/save                → resumable snapshot + DB link
 ```
+
+---
+
+## Vía rápida de urgencia
+
+Entrada para cuando no hay tiempo de montar el flujo completo: **«⚡ Urgencia»**
+en Pacientes (la primera y destacada) o el comando «Urgencia» de la paleta. Abre
+`/app/urgencia`, una sola página con tres etapas:
+
+1. **Subir.** Al soltar el estudio, la segmentación y la detección arrancan solas.
+   Si otra segmentación tubular está en marcha se muestra «En cola». Mientras se
+   espera se rellena el formulario clínico.
+2. **Confirmar.** Hay que confirmar la lesión y marcar su localización; sin ambas
+   no se muestra ningún resultado.
+3. **Resumen.** Una pantalla con las medidas y su margen de error, la
+   recomendación (etiqueta) con sus motivos, **sin cifras de riesgo ni
+   puntuaciones del motor**, y la decisión del equipo opcional. Desde aquí:
+   «Asignar paciente», «Informe corto PDF» (una página) y «Seguir en
+   planificación completa».
+
+Los cálculos son los del flujo completo: no hay fórmulas ni umbrales propios.
+
+- **Sin paciente identificado.** La sesión se guarda sola tras subir, tras
+  confirmar y al llegar al resumen, marcada con `planning_sessions.urgencia`
+  (migración 0009).
+- **«Urgencias sin asignar»** (Pacientes): las lista `GET /api/sessions/urgencias`
+  con Abrir y Descartar. Solo las ven quien las abrió y los administradores. Una
+  sesión guardada sin paciente solo la reanuda su autor o un administrador y nadie
+  la reclama por tocarla primero.
+- **Asignar paciente** la comparte con quien la abrió (queda en la auditoría).
+- En la ficha del paciente la sesión lleva la etiqueta «Urgencia»; «Reanudar»
+  abre la vista de urgencia mientras `current_step` < 5.
+- `TreatmentDecisionResult` añade `etiqueta` y `motivos`; `PatientSessionInfo`
+  añade `urgencia`.
 
 Session files are served statically under `/data/sessions/` so vtk.js can fetch
 mesh URLs directly — behind a middleware that requires the same token as the API,
@@ -2890,6 +2926,7 @@ answer 429 until the oldest expires (`services/login_throttle.py`).
 | `GET` | `/api/slice-oblique/{sid}` | Oblique reslice PNG |
 | `POST` | `/api/sessions/save` · `/{sid}/restore` | Durable snapshot · rehydrate |
 | `GET` | `/api/sessions` | List saved sessions |
+| `GET` | `/api/sessions/urgencias` | Urgencias sin asignar (solo quien las abrió y administradores) |
 | `PATCH` `DELETE` | `/api/sessions/saved/{id}` | Rename · delete a saved session (creator or admin); delete is 409 while an open session came from it |
 
 ### Processing pipeline
@@ -3011,6 +3048,7 @@ of leaving it in the state.
 | Method | Endpoint | Description |
 |---|---|---|
 | `POST` | `/api/report` | PDF surgical planning report |
+| `POST` | `/api/report/short` | Informe corto de una página para la vía de urgencia (etiqueta y motivos, sin cifras de riesgo) |
 | `POST` | `/api/report/dicom-sr` | DICOM Structured Report (TID 1500) |
 | `POST` | `/api/export/stl` | Binary STL export |
 | `POST` | `/api/export/glb/{sid}` | Scene as glTF 2.0 binary: one coloured object per mesh, metres, centred |

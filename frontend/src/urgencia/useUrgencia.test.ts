@@ -95,4 +95,16 @@ describe("useUrgencia", () => {
     expect(planning.setSegmentation).not.toHaveBeenCalledWith({ mesh: 1 });
     expect(api.detect).not.toHaveBeenCalled();
   });
+
+  it("al desmontar durante «en_cola» no vuelve a segmentar", async () => {
+    api.segment.mockRejectedValue(new ApiError(409, "Ya hay una segmentación tubular en curso; espera a que termine"));
+    const { result, unmount } = renderHook(() => useUrgencia());
+    await act(async () => { void result.current.empezar(f); await vi.advanceTimersByTimeAsync(0); });
+    expect(result.current.paso).toBe("en_cola");
+    expect(api.segment).toHaveBeenCalledTimes(1);
+    unmount();
+    await act(async () => { await vi.advanceTimersByTimeAsync(20000); });
+    expect(api.segment).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
 });

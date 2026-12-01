@@ -4,12 +4,14 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("../store/planning", () => ({
   usePlanning: () => ({ sessionId: null, series: null, treatmentInputs: null, setTreatmentInputs: vi.fn() }),
 }));
-vi.mock("../api/client", () => ({ api: { sessionIdentity: vi.fn().mockRejectedValue(new Error("x")) } }));
 
 import { EtapaSubida } from "./EtapaSubida";
 import { FormularioClinico, type DatosClinicos } from "./FormularioClinico";
 
-const base = { error: null, subida: null, onEmpezar: vi.fn(), onAbrirCompleta: vi.fn() };
+const base = {
+  error: null, subida: null, onEmpezar: vi.fn(), onAbrirCompleta: vi.fn(),
+  datos: { roto: null, wfns: null, fisher: null, edad: null }, onDatos: vi.fn(),
+};
 
 describe("EtapaSubida", () => {
   it("sin candidatos ofrece abrir en planificación completa", () => {

@@ -15,8 +15,6 @@ export type PasoTrabajo =
 /** Cada cuánto se reintenta la segmentación mientras el hueco tubular está ocupado. */
 export const REINTENTO_COLA_MS = 5000;
 
-const esperar = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
-
 export function useUrgencia(): {
   paso: PasoTrabajo;
   error: string | null;
@@ -30,9 +28,23 @@ export function useUrgencia(): {
   const [subida, setSubida] = useState<{ enviados: number; total: number } | null>(null);
   const sidRef = useRef<string | null>(null);
   const montado = useRef(true);
+  // La espera de la cola se cancela al desmontar: despierta al bucle, que ve
+  // que ya no está vivo y sale sin pedir otra segmentación.
+  const espera = useRef<{ timer: ReturnType<typeof setTimeout>; fin: () => void } | null>(null);
+  const esperar = (ms: number) => new Promise<void>((fin) => {
+    const timer = setTimeout(() => { espera.current = null; fin(); }, ms);
+    espera.current = { timer, fin };
+  });
   useEffect(() => {
     montado.current = true;
-    return () => { montado.current = false; };
+    return () => {
+      montado.current = false;
+      if (espera.current) {
+        clearTimeout(espera.current.timer);
+        espera.current.fin();
+        espera.current = null;
+      }
+    };
   }, []);
 
   const guardar = useCallback(async (n: number) => {
@@ -67,7 +79,7 @@ export function useUrgencia(): {
       sidRef.current = res.session_id;
 
       setPaso("guardando");
-      await api.saveSession({ session_id: res.session_id, urgencia: true, current_step: 0 });
+      await guardar(0);
       if (!viva()) return;
 
       const banda = await api.suggestedBand(res.session_id);
@@ -113,7 +125,7 @@ export function useUrgencia(): {
     } finally {
       if (segmentando && planning.epocaActual() === epoca) planning.setSegmentando(false);
     }
-  }, [planning]);
+  }, [planning, guardar]);
 
   return { paso, error, subida, empezar, guardar };
 }

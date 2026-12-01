@@ -28,7 +28,7 @@ describe("UrgenciaPage", () => {
 
   it("con el store vacío enseña la zona de subida", () => {
     montar();
-    expect(screen.getByText(/Sube el estudio/)).toBeTruthy();
+    expect(screen.getByText(/Arrastra aquí el estudio/)).toBeTruthy();
   });
 
   it("con tratamiento en el store empieza en el resumen", () => {

@@ -14,7 +14,7 @@ import { PanelFooter } from "../PanelFooter";
 import { useAuth } from "../../store/auth";
 import { usePlanning } from "../../store/planning";
 import { approachSummary } from "./approachSummary";
-import { captureFramed } from "../../vtk/captureRenderWindow";
+import { capturaVisorB64 } from "./capturaVisor";
 import { surgeonPrefill } from "../../lib/cirujano";
 import { abrirPdfEnPestana } from "../../lib/abrirPdf";
 import { cifra } from "../../lib/numero";
@@ -152,7 +152,9 @@ export function ReportPanel({ onFinish }: { onFinish: () => void }) {
     setCortoError(null);
     setCortoEnlace(null);
     try {
-      setCortoEnlace(await abrirPdfEnPestana(async () => (await api.shortReport(sessionId)).pdf_url));
+      // El mismo visor que el informe completo; sin captura, el informe sale sin imagen.
+      const captura = await capturaVisorB64(captureViewport, planning.sceneFramer);
+      setCortoEnlace(await abrirPdfEnPestana(async () => (await (captura ? api.shortReport(sessionId, captura) : api.shortReport(sessionId))).pdf_url));
     } catch (e) {
       setCortoError(e instanceof Error ? e.message : "No se pudo generar el informe corto. Vuelve a intentarlo.");
     } finally {
@@ -196,13 +198,7 @@ export function ReportPanel({ onFinish }: { onFinish: () => void }) {
       // Capture the live 3D scene (data URL → base64 payload) when available.
       // F1-222: con la lesión encuadrada, no con la vista que hubiera; después
       // la cámara vuelve a donde la tenía el profesional.
-      let shotB64: string | null = null;
-      if (includeShot && captureViewport) {
-        try {
-          const dataUrl = await captureFramed(captureViewport, planning.sceneFramer);
-          if (dataUrl && dataUrl.startsWith("data:image")) shotB64 = dataUrl.split(",")[1] ?? null;
-        } catch { /* screenshot is best-effort */ }
-      }
+      const shotB64 = includeShot ? await capturaVisorB64(captureViewport, planning.sceneFramer) : null;
       const r = (
         await api.report({
           session_id: sessionId,

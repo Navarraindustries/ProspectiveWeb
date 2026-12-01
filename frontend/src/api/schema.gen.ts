@@ -10377,6 +10377,11 @@ export interface components {
          */
         SessionRestoreResult: {
             /**
+             * Abierta En
+             * @description Cuándo se abrió la urgencia (`urgencia.abierta_en`); en una anterior a guardarla, `created_at`. Sin zona, en UTC. null si no es una urgencia con fila.
+             */
+            abierta_en?: string | null;
+            /**
              * Centerline Arc Mm
              * @description Total arc length of the restored centreline (mm)
              * @default 0
@@ -10483,6 +10488,11 @@ export interface components {
              */
             session_id: string;
             /**
+             * Site
+             * @description La localización elegida (`clinical.site`), también «Desconocida / No especificada»; null si no se eligió ninguna. Se devuelve tal cual porque la morfometría la da como null cuando es desconocida.
+             */
+            site?: string | null;
+            /**
              * Study Id
              * @description Clinical case this session belongs to
              */
@@ -10559,6 +10569,11 @@ export interface components {
              * @default false
              */
             urgencia: boolean;
+            /**
+             * Urgencia Abierta En
+             * @description Cuándo se abrió la urgencia (la hora del navegador al empezar). El primer guardado la escribe en el estado de la sesión y nunca se pisa: la etiqueta, la cabecera, la lista y el informe corto dicen todos la misma hora.
+             */
+            urgencia_abierta_en?: string | null;
         };
         /**
          * SessionSaveResult
@@ -10604,6 +10619,11 @@ export interface components {
          * @description POST /api/report/short: el informe de una página de la vía rápida.
          */
         ShortReportRequest: {
+            /**
+             * Screenshot Png B64
+             * @description Captura PNG del visor en base64, la misma que admite el informe completo. Si llega y se lee, se pinta como mucho a media página; si no se lee, el informe sale sin imagen.
+             */
+            screenshot_png_b64?: string | null;
             /** Session Id */
             session_id: string;
         };
@@ -11460,6 +11480,12 @@ export interface components {
          * @description Una urgencia sin paciente de quien la abrió (o de todos, para un administrador).
          */
         UrgenciaItem: {
+            /**
+             * Abierta En
+             * Format: date-time
+             * @description Cuándo se abrió la urgencia; sin ella, created_at
+             */
+            abierta_en: string;
             /**
              * Calidad
              * @description Nivel del semáforo de calidad del estudio; null si no consta

@@ -11087,6 +11087,19 @@
    "SessionRestoreResult": {
     "description": "Result of loading a saved session.",
     "properties": {
+     "abierta_en": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Cuándo se abrió la urgencia (`urgencia.abierta_en`); en una anterior a guardarla, `created_at`. Sin zona, en UTC. null si no es una urgencia con fila.",
+      "title": "Abierta En"
+     },
      "centerline_arc_mm": {
       "default": 0.0,
       "description": "Total arc length of the restored centreline (mm)",
@@ -11252,6 +11265,18 @@
       "title": "Session Id",
       "type": "string"
      },
+     "site": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "La localización elegida (`clinical.site`), también «Desconocida / No especificada»; null si no se eligió ninguna. Se devuelve tal cual porque la morfometría la da como null cuando es desconocida.",
+      "title": "Site"
+     },
      "study_id": {
       "anyOf": [
        {
@@ -11414,6 +11439,19 @@
       "description": "La sesión viene de la vía rápida de urgencia. Marca la fila y nunca la quita: omitirla en un guardado posterior no la desmarca.",
       "title": "Urgencia",
       "type": "boolean"
+     },
+     "urgencia_abierta_en": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Cuándo se abrió la urgencia (la hora del navegador al empezar). El primer guardado la escribe en el estado de la sesión y nunca se pisa: la etiqueta, la cabecera, la lista y el informe corto dicen todos la misma hora.",
+      "title": "Urgencia Abierta En"
      }
     },
     "required": [
@@ -11491,6 +11529,18 @@
    "ShortReportRequest": {
     "description": "POST /api/report/short: el informe de una página de la vía rápida.",
     "properties": {
+     "screenshot_png_b64": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Captura PNG del visor en base64, la misma que admite el informe completo. Si llega y se lee, se pinta como mucho a media página; si no se lee, el informe sale sin imagen.",
+      "title": "Screenshot Png B64"
+     },
      "session_id": {
       "title": "Session Id",
       "type": "string"
@@ -12926,6 +12976,12 @@
    "UrgenciaItem": {
     "description": "Una urgencia sin paciente de quien la abrió (o de todos, para un administrador).",
     "properties": {
+     "abierta_en": {
+      "description": "Cuándo se abrió la urgencia; sin ella, created_at",
+      "format": "date-time",
+      "title": "Abierta En",
+      "type": "string"
+     },
      "calidad": {
       "anyOf": [
        {
@@ -12984,6 +13040,7 @@
     "required": [
      "session_id",
      "created_at",
+     "abierta_en",
      "estado"
     ],
     "title": "UrgenciaItem",

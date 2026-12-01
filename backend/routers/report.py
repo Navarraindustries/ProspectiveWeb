@@ -5,6 +5,7 @@ POST /api/export/stl  — export merged VTP meshes as STL (VTK)
 """
 from __future__ import annotations
 
+import base64
 import asyncio
 import logging
 import time
@@ -248,8 +249,15 @@ async def generate_short_report(
             status_code=404,
             detail=f"Sesión '{req.session_id}' no encontrada: puede haber caducado; vuelve a cargar el estudio",
         )
+    # Como en el informe completo: una captura ilegible se descarta sin tumbar nada.
+    imagen: bytes | None = None
+    if req.screenshot_png_b64:
+        try:
+            imagen = base64.b64decode(req.screenshot_png_b64)
+        except Exception:  # noqa: BLE001
+            logger.warning("Informe corto: screenshot_png_b64 ilegible, se genera sin imagen")
     try:
-        datos = datos_informe_corto(req.session_id, db)
+        datos = datos_informe_corto(req.session_id, db, imagen)
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     out_dir = session_subdir(req.session_id, "reports")

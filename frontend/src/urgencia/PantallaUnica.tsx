@@ -12,6 +12,7 @@ import { Metric } from "../components/Metric";
 import { ErrorNote } from "../components/PanelHead";
 import { TeamDecisionCard } from "../components/planning/TeamDecisionCard";
 import { margenTexto } from "../components/morphometry/MorphometryPanel";
+import { capturaVisorB64 } from "../components/planning/capturaVisor";
 import { abrirPdfEnPestana } from "../lib/abrirPdf";
 import { diaYHora } from "../lib/fecha";
 import { cifra } from "../lib/numero";
@@ -105,7 +106,8 @@ export function PantallaUnica({ datos, onDatos, onContinuar, guardar, onRecomend
     setError(null);
     setEnlaceInforme(null);
     try {
-      setEnlaceInforme(await abrirPdfEnPestana(async () => (await api.shortReport(sessionId)).pdf_url));
+      const captura = await capturaVisorB64(planning.captureViewport, planning.sceneFramer);
+      setEnlaceInforme(await abrirPdfEnPestana(async () => (await (captura ? api.shortReport(sessionId, captura) : api.shortReport(sessionId))).pdf_url));
     } catch (e) {
       setError(e instanceof Error ? e.message : "No se pudo generar el informe corto. Vuelve a intentarlo.");
     } finally {

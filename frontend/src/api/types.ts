@@ -546,6 +546,8 @@ export interface SessionListItem {
 export interface UrgenciaItem {
   session_id: string;
   created_at: string;
+  /** Cuándo se abrió la urgencia; sin ella, `created_at`. Sin zona, en UTC. */
+  abierta_en: string;
   /** Qué falta: segmentar, confirmar la lesión, o nada (hay recomendación). */
   estado: "sin_segmentar" | "sin_confirmar" | "lista";
   /** Nivel del semáforo de calidad del estudio; null si no consta. */
@@ -1941,6 +1943,8 @@ export interface ReportRequest {
 /** POST /api/report/short: el informe de una página de la vía rápida. */
 export interface ShortReportRequest {
   session_id: string;
+  /** Captura PNG del visor en base64 (sin el prefijo data:), como la del informe completo. */
+  screenshot_png_b64?: string | null;
 }
 
 export interface ReportResult {
@@ -1972,6 +1976,8 @@ export interface SessionSaveRequest {
   overwrite_origin?: boolean;
   /** Marca la sesión como urgencia; solo se pone, nunca se quita. */
   urgencia?: boolean;
+  /** Cuándo se abrió la urgencia (ISO). El primer guardado la apunta y no se pisa. */
+  urgencia_abierta_en?: string | null;
 }
 
 export interface SessionSaveResult {
@@ -2010,6 +2016,10 @@ export interface SessionRestoreResult {
   urgencia?: boolean;
   /** Cuándo se guardó por primera vez (una urgencia: cuándo se abrió). Sin zona, en UTC. */
   created_at?: string | null;
+  /** Cuándo se abrió la urgencia; en una anterior a guardarla, `created_at`. Sin zona, en UTC. */
+  abierta_en?: string | null;
+  /** La localización elegida, también «Desconocida / No especificada»; null si no hay. */
+  site?: string | null;
   /* Lo hecho después de detectar (familia S); null = no se hizo. */
   treatment?: TreatmentDecisionResult | null;
   treatment_inputs?: TreatmentDecisionRequest | null;

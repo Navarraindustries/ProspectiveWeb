@@ -1011,8 +1011,11 @@ export const api = {
 
   /* report & export */
   report: (req: ReportRequest) => post<ReportResult>("/api/report", req),
-  shortReport: (sessionId: string) =>
-    post<ReportResult>("/api/report/short", { session_id: sessionId } satisfies ShortReportRequest),
+  /** `screenshotB64`: la captura del visor, como la del informe completo. */
+  shortReport: (sessionId: string, screenshotB64?: string | null) =>
+    post<ReportResult>("/api/report/short", {
+      session_id: sessionId, ...(screenshotB64 ? { screenshot_png_b64: screenshotB64 } : {}),
+    } satisfies ShortReportRequest),
   dicomSr: (req: ReportRequest) => post<ReportResult>("/api/report/dicom-sr", req),
   exportStl: (req: ExportRequest) => post<ReportResult>("/api/export/stl", req),
   /** La escena con un objeto por malla y su color, en metros: para verla o

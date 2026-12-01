@@ -419,6 +419,31 @@ describe("informe corto", () => {
     expect(b).toHaveAttribute("title", expect.stringMatching(/decisión terapéutica/));
   });
 
+  it("manda la captura del visor, encuadrada como la del informe completo", async () => {
+    const orden: string[] = [];
+    function Seed({ children }: { children: ReactNode }) {
+      const p = usePlanning();
+      useEffect(() => {
+        if (!p.sessionId) {
+          p.setSession("s1"); p.setTreatment(decision);
+          p.setCaptureViewport(async () => { orden.push("capturar"); return "data:image/png;base64,QUJD"; });
+          p.registerSceneFramer(() => { orden.push("encuadrar"); return () => { orden.push("restaurar"); }; });
+        }
+      }, [p]);
+      return p.sessionId ? <>{children}</> : null;
+    }
+    vi.mocked(api.currentLesion).mockResolvedValue(confirmada);
+    vi.mocked(api.shortReport).mockResolvedValue({ pdf_url: "/data/s1/corto.pdf" } as never);
+    const abrir = vi.spyOn(window, "open").mockReturnValue({ location: { href: "" }, close: vi.fn() } as never);
+    render(<PlanningProvider><Seed><ReportPanel onFinish={() => {}} /></Seed></PlanningProvider>);
+    const b = await screen.findByRole("button", { name: "Informe corto" });
+    await waitFor(() => expect(b).toBeEnabled());
+    fireEvent.click(b);
+    await waitFor(() => expect(api.shortReport).toHaveBeenCalledWith("s1", "QUJD"));
+    expect(orden).toEqual(["encuadrar", "capturar", "restaurar"]);
+    abrir.mockRestore();
+  });
+
   it("con lesión y decisión pide el informe corto y abre el PDF", async () => {
     vi.mocked(api.currentLesion).mockResolvedValue(confirmada);
     vi.mocked(api.shortReport).mockResolvedValue({ pdf_url: "/data/s1/corto.pdf" } as never);

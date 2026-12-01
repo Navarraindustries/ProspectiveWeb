@@ -187,3 +187,116 @@ def test_medida_del_candidato_confirmado_da_informe():
     _confirmar_candidato(sid, 2)
     write_states(sid, {"detect.selected_candidate": "cand-002"})
     assert _datos(sid).medidas[0][0] == "Ø máximo"
+
+
+# ── Pasada visual: identificador, horas, avisos e imagen ─────────────────── #
+
+def _png_b64(w: int = 800, h: int = 600) -> str:
+    import base64
+    import io
+
+    from PIL import Image
+    buf = io.BytesIO()
+    Image.new("RGB", (w, h), (30, 60, 120)).save(buf, "PNG")
+    return base64.b64encode(buf.getvalue()).decode()
+
+
+def _pdf(d, tmp_path, imagen: str | None = None) -> Path:
+    import base64
+    d.imagen_png = base64.b64decode(imagen) if imagen else None
+    out = tmp_path / "corto.pdf"
+    pdf_informe_corto(d, out)
+    return out
+
+
+def _abierta_local(iso_utc: str) -> str:
+    from datetime import datetime
+    from services.report_generator import _hora_local
+    return _hora_local(datetime.fromisoformat(iso_utc)).strftime("%d/%m %H:%M")
+
+
+def test_identificador_y_las_dos_horas(tmp_path):
+    sid = _sesion_completa(); _confirmar(sid)
+    write_states(sid, {"urgencia.abierta_en": "2026-11-30T22:48:00"})
+    d = _datos(sid)
+    assert d.referencia == sid[:8] and len(d.referencia) == 8
+    txt = _texto(_pdf(d, tmp_path))
+    assert f"Urgencia {_abierta_local('2026-11-30T22:48:00')} · ref {sid[:8]}" in txt
+    assert "Abierta: " in txt and "Generado: " in txt
+    assert _abierta_local("2026-11-30T22:48:00").split()[1] in txt
+
+
+def test_apertura_sin_hora_guardada_no_inventa_una(tmp_path):
+    sid = _sesion_completa(); _confirmar(sid)
+    txt = _texto(_pdf(_datos(sid), tmp_path))
+    assert f"ref {sid[:8]}" in txt and "Generado: " in txt
+
+
+def test_datos_incompletos_nombra_lo_que_falta_sin_cifras(tmp_path):
+    from routers.treatment import RESULT_KEY, stored_decision
+    sid = _sesion_completa(); _confirmar(sid)
+    dec = stored_decision(sid)
+    dec.missing_inputs = ["Escala de Fisher", "Edad del paciente"]
+    write_states(sid, {RESULT_KEY: dec.model_dump_json()})
+    d = _datos(sid)
+    assert d.faltan == ["Escala de Fisher", "Edad del paciente"]
+    txt = _texto(_pdf(d, tmp_path))
+    assert "Datos incompletos" in txt and "Escala de Fisher" in txt and "Edad del paciente" in txt
+
+
+def test_sin_faltantes_no_hay_aviso(tmp_path):
+    sid = _sesion_completa(); _confirmar(sid)
+    d = _datos(sid)
+    d.faltan = []
+    assert "Datos incompletos" not in _texto(_pdf(d, tmp_path))
+
+
+def test_cuello_dnr_ar_no_medidos_remiten_al_completo(tmp_path):
+    sid = _sesion_completa(); _confirmar(sid)
+    write_states(sid, {"morpho.neck_mm": "0", "morpho.dnr": "0", "morpho.ar": "0"})
+    txt = _texto(_pdf(_datos(sid), tmp_path))
+    assert txt.count("No medido: márcalo en el flujo completo") == 3
+
+
+def test_con_imagen_el_pdf_lleva_una_imagen_y_una_pagina(tmp_path):
+    sid = _sesion_completa(); _confirmar(sid)
+    out = _pdf(_datos(sid), tmp_path, _png_b64())
+    pdf = PdfReader(out)
+    assert len(pdf.pages) == 1 and len(pdf.pages[0].images) == 1
+
+
+def test_con_imagen_apaisada_y_con_motivos_largos_sigue_en_una_pagina(tmp_path):
+    sid = _sesion_completa(); _confirmar(sid)
+    d = _datos(sid)
+    d.motivos = d.motivos + ["Un motivo largo " * 8] * 4
+    d.faltan = ["Escala de Fisher", "Edad", "WFNS"]
+    d.decision_equipo = "Clipaje (equipo)"
+    out = _pdf(d, tmp_path, _png_b64(1600, 400))
+    pdf = PdfReader(out)
+    assert len(pdf.pages) == 1 and len(pdf.pages[0].images) == 1
+
+
+def test_la_imagen_no_pasa_de_media_pagina(tmp_path):
+    sid = _sesion_completa(); _confirmar(sid)
+    out = _pdf(_datos(sid), tmp_path, _png_b64(600, 1200))   # vertical
+    pagina = PdfReader(out).pages[0]
+    import re
+    contenido = pagina.get_contents().get_data().decode("latin-1")
+    cajas = re.findall(r"([\d.]+) 0 0 ([\d.]+) [\d.]+ [\d.]+ cm\s*/\S+ Do", contenido)
+    assert len(cajas) == 1, contenido[:400]
+    assert float(cajas[0][1]) <= 841.89 / 2 + 0.5
+
+
+def test_sin_imagen_una_pagina_sin_imagenes(tmp_path):
+    sid = _sesion_completa(); _confirmar(sid)
+    pdf = PdfReader(_pdf(_datos(sid), tmp_path))
+    assert len(pdf.pages) == 1 and len(pdf.pages[0].images) == 0
+
+
+def test_endpoint_con_captura_y_con_captura_corrupta():
+    sid = _sesion_completa(); _confirmar(sid)
+    r = admin.post("/api/report/short", json={"session_id": sid, "screenshot_png_b64": _png_b64()})
+    assert r.status_code == 200, r.text
+    # Una captura que no es un PNG no tumba el informe: sale sin imagen.
+    r = admin.post("/api/report/short", json={"session_id": sid, "screenshot_png_b64": "no-es-base64!!"})
+    assert r.status_code == 200, r.text

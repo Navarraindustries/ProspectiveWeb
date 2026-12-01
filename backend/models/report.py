@@ -57,6 +57,14 @@ class ShortReportRequest(BaseModel):
     """POST /api/report/short: el informe de una página de la vía rápida."""
 
     session_id: str
+    screenshot_png_b64: str | None = Field(
+        None,
+        description=(
+            "Captura PNG del visor en base64, la misma que admite el informe completo. "
+            "Si llega y se lee, se pinta como mucho a media página; si no se lee, el "
+            "informe sale sin imagen."
+        ),
+    )
 
 
 class ReportResult(BaseModel):

@@ -149,6 +149,29 @@ describe("PantallaUnica", () => {
     await waitFor(() => expect(api.shortReport).toHaveBeenCalledWith("s1"));
     await waitFor(() => expect(ventana.location.href).toBe("/api/files/informe.pdf"));
   });
+  it("«Informe corto PDF» manda la captura del visor si la hay", async () => {
+    const captura = vi.fn().mockResolvedValue("data:image/png;base64,QUJD");
+    Object.assign(planning, { captureViewport: captura, sceneFramer: null });
+    try {
+      montar();
+      await waitFor(() => expect(informeBtn().disabled).toBe(false));
+      fireEvent.click(informeBtn());
+      await waitFor(() => expect(api.shortReport).toHaveBeenCalledWith("s1", "QUJD"));
+    } finally {
+      Object.assign(planning, { captureViewport: undefined, sceneFramer: undefined });
+    }
+  });
+  it("si la captura falla, el informe corto se pide sin imagen", async () => {
+    Object.assign(planning, { captureViewport: vi.fn().mockRejectedValue(new Error("lienzo negro")), sceneFramer: null });
+    try {
+      montar();
+      await waitFor(() => expect(informeBtn().disabled).toBe(false));
+      fireEvent.click(informeBtn());
+      await waitFor(() => expect(api.shortReport).toHaveBeenCalledWith("s1"));
+    } finally {
+      Object.assign(planning, { captureViewport: undefined, sceneFramer: undefined });
+    }
+  });
   it("si el informe corto falla, se cierra la pestaña y se dice", async () => {
     api.shortReport.mockRejectedValue(new Error("Falta la lesión"));
     montar();

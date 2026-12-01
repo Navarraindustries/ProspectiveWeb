@@ -39,6 +39,14 @@ class InformeCorto:
     recomendacion: str
     motivos: list[str] = field(default_factory=list)
     decision_equipo: str | None = None
+    #: Los 8 primeros caracteres del id de sesión: lo que une el papel con la pantalla.
+    referencia: str = ""
+    #: Cuándo se abrió la urgencia (hora local del servidor); None si no consta.
+    abierta: datetime | None = None
+    #: Lo que la decisión echó en falta (nombres, sin cifras).
+    faltan: list[str] = field(default_factory=list)
+    #: La captura del visor (PNG), si el navegador la mandó.
+    imagen_png: bytes | None = None
 
 
 def _con_margen(valor: float | None, margen: float | None, decimales: int, unidad: str = "") -> str:
@@ -147,9 +155,25 @@ def _medida_de_la_confirmada(session_id: str, fila) -> bool:
     return confirmado == medido
 
 
-def datos_informe_corto(session_id: str, db: Session) -> InformeCorto:
+def _apertura(session_id: str, ps) -> datetime | None:
+    """Cuándo se abrió la urgencia, en hora local del servidor (la de la cabecera
+    del informe completo): la que apuntó el primer guardado; sin ella, la de ese
+    primer guardado; sin fila guardada, no consta."""
+    from services.report_generator import _hora_local
+    from services.sessions import read_state
+
+    raw = read_state(session_id, "urgencia.abierta_en", "") or ""
+    try:
+        if raw:
+            return _hora_local(datetime.fromisoformat(raw))
+    except ValueError:
+        pass
+    return _hora_local(ps.created_at) if ps is not None and ps.created_at else None
+
+
+def datos_informe_corto(session_id: str, db: Session, imagen_png: bytes | None = None) -> InformeCorto:
     """Lanza `ValueError` si no hay lesión confirmada vigente, si la medida es
-    de otro candidato o si no hay decisión."""
+    de otro candidato o si no hay decisión. `imagen_png` es la captura del visor."""
     from routers.ground_truth import _active
     from routers.treatment import stored_decision, stored_inputs
     from services.access import session_row
@@ -190,57 +214,148 @@ def datos_informe_corto(session_id: str, db: Session) -> InformeCorto:
         recomendacion=recomendacion,
         motivos=motivos_de(dec),
         decision_equipo=decision_equipo,
+        referencia=session_id[:8],
+        abierta=_apertura(session_id, ps),
+        faltan=list(dec.missing_inputs),
+        imagen_png=imagen_png,
     )
 
 
+#: Las medidas que dependen de marcar el cuello: sin él el informe remite al flujo completo.
+_DEL_CUELLO = ("Cuello", "DNR", "AR")
+NO_MEDIDO_REMITE = "No medido: márcalo en el flujo completo"
+
+
+def _imagen(png: bytes, ancho_max, alto_max):
+    """La captura dentro de la caja, sin deformarla; None si no es un PNG legible."""
+    import io
+
+    from reportlab.lib.utils import ImageReader
+    from reportlab.platypus import Image
+
+    try:
+        w, h = ImageReader(io.BytesIO(png)).getSize()
+        if not (w > 0 and h > 0):
+            return None
+        k = min(ancho_max / w, alto_max / h)
+        img = Image(io.BytesIO(png), width=w * k, height=h * k)
+    except Exception:  # noqa: BLE001 — una captura ilegible no tumba el informe
+        return None
+    img.hAlign = "CENTER"
+    return img
+
+
 def pdf_informe_corto(d: InformeCorto, out: Path) -> None:
-    """Una página A4 con ReportLab."""
+    """Una página A4 con ReportLab, con la cabecera, los colores y los tipos del
+    informe completo (`ReportGenerator`). La captura del visor, si hay, ocupa
+    como mucho media página."""
     from xml.sax.saxutils import escape
 
     from reportlab.lib import colors
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
     from reportlab.lib.units import cm
-    from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+    from reportlab.platypus import (
+        HRFlowable, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle,
+    )
 
-    from services.report_generator import _fecha_larga, texto_pdf
+    from services.report_generator import _hora_local, texto_pdf
+
+    # Los colores del informe completo (ReportGenerator.__init__).
+    azul_oscuro = colors.HexColor("#1f3a5f")
+    azul = colors.HexColor("#388bfd")
+    gris_claro = colors.HexColor("#f3f4f6")
+    gris = colors.HexColor("#d1d5db")
+    ambar = colors.HexColor("#b45309")
 
     base = getSampleStyleSheet()["Normal"]
-    normal = ParagraphStyle("c", parent=base, fontSize=10.5, leading=14)
-    titulo = ParagraphStyle("t", parent=normal, fontName="Helvetica-Bold", fontSize=18, leading=22)
-    sec = ParagraphStyle("s", parent=normal, fontName="Helvetica-Bold", fontSize=11,
-                         textColor=colors.HexColor("#555555"), spaceBefore=10, spaceAfter=3)
-    rec = ParagraphStyle("r", parent=normal, fontName="Helvetica-Bold", fontSize=15, leading=19)
-    pie = ParagraphStyle("p", parent=normal, fontSize=9, textColor=colors.HexColor("#666666"))
+    normal = ParagraphStyle("ProspBody", parent=base, fontSize=9.5, leading=13, spaceAfter=2)
+    chico = ParagraphStyle("ProspSmall", parent=base, fontSize=7.5, leading=11,
+                           textColor=colors.HexColor("#6b7280"))
+    h1 = ParagraphStyle("ProspH1", parent=base, fontName="Helvetica-Bold", fontSize=18,
+                        textColor=azul_oscuro, spaceAfter=4)
+    h2 = ParagraphStyle("ProspH2", parent=base, fontName="Helvetica-Bold", fontSize=12,
+                        textColor=azul_oscuro, spaceBefore=8, spaceAfter=3)
+    rec = ParagraphStyle("ProspRec", parent=base, fontName="Helvetica-Bold", fontSize=15,
+                         leading=19, textColor=azul_oscuro)
+    aviso = ParagraphStyle("ProspAviso", parent=normal, fontSize=8.5, leading=11, textColor=ambar)
 
     def P(txt, st=normal):
         return Paragraph(escape(texto_pdf(str(txt))), st)
 
+    generado = _hora_local(d.fecha.astimezone(timezone.utc).replace(tzinfo=None))
+    ident = (f"Urgencia {d.abierta:%d/%m %H:%M} · ref {d.referencia}" if d.abierta
+             else f"Urgencia · ref {d.referencia}")
+    abierta = f"{d.abierta:%d/%m/%Y %H:%M}" if d.abierta else "sin registrar"
+
     story = [
-        P("Informe corto de urgencia", titulo),
-        P(f"{d.paciente} · {_fecha_larga(d.fecha.astimezone().replace(tzinfo=None))}"),
-        P("Estudio", sec),
+        Spacer(1, 0.2 * cm),
+        P("Informe corto de urgencia", h1),
+        P(ident, normal),
+        P(f"Abierta: {abierta} · Generado: {generado:%d/%m/%Y %H:%M}", chico),
+        HRFlowable(width="100%", thickness=1.5, color=azul, spaceBefore=3, spaceAfter=4),
+        P(d.paciente, normal),
+        P("Estudio", h2),
         P(d.estudio + (f" · calidad {d.calidad.lower()}" if d.calidad else "")),
-        P("Lesión", sec),
+        P("Lesión", h2),
         P(f"Localización: {d.localizacion}"),
         P(f"Confirmada por: {d.confirmada_por}"),
-        P("Medidas", sec),
+        P("Medidas", h2),
     ]
-    tabla = Table([[P(k), P(v)] for k, v in d.medidas], colWidths=[4 * cm, 8 * cm])
-    tabla.setStyle(TableStyle([("LINEBELOW", (0, 0), (-1, -1), 0.3, colors.HexColor("#cccccc")),
-                               ("VALIGN", (0, 0), (-1, -1), "MIDDLE")]))
+    filas = [[P(k), P(NO_MEDIDO_REMITE if v == "No medido" and k in _DEL_CUELLO else v)]
+             for k, v in d.medidas]
+    tabla = Table(filas, colWidths=[4 * cm, 10 * cm])
+    tabla.setStyle(TableStyle([("LINEBELOW", (0, 0), (-1, -1), 0.3, gris),
+                               ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                               ("TOPPADDING", (0, 0), (-1, -1), 2),
+                               ("BOTTOMPADDING", (0, 0), (-1, -1), 2)]))
     story.append(tabla)
     if d.clinica:
-        story += [P("Datos clínicos", sec), P(" · ".join(d.clinica))]
-    story += [P("Recomendación", sec), P(d.recomendacion, rec)]
+        story += [P("Datos clínicos", h2), P(" · ".join(d.clinica))]
+    if d.faltan:
+        story += [Spacer(1, 3), P("Datos incompletos: " + ", ".join(d.faltan)
+                                  + ". La recomendación se calcula con lo que consta.", aviso)]
+    # La recomendación, en caja: lo primero que se lee de un vistazo.
+    caja = Table([[P(d.recomendacion, rec)]], colWidths=[17 * cm])
+    caja.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), gris_claro),
+                              ("LINEBEFORE", (0, 0), (0, -1), 3, azul),
+                              ("LEFTPADDING", (0, 0), (-1, -1), 8),
+                              ("TOPPADDING", (0, 0), (-1, -1), 5),
+                              ("BOTTOMPADDING", (0, 0), (-1, -1), 5)]))
+    story += [P("Recomendación", h2), caja]
     if d.motivos:
-        story += [Spacer(1, 4), P("Motivos", sec)]
+        story += [P("Motivos", h2)]
         story += [P(f"• {m}") for m in d.motivos]
     if d.decision_equipo:
-        story += [P("Decisión del equipo", sec), P(d.decision_equipo)]
-    story += [Spacer(1, 16), P(PIE, pie)]
+        story += [P("Decisión del equipo", h2), P(d.decision_equipo)]
+    if d.imagen_png:
+        # Media página como tope; en la práctica menos, para que quepa el texto.
+        img = _imagen(d.imagen_png, 17 * cm, 7.5 * cm)
+        if img is not None:
+            story += [Spacer(1, 6), img, P("Captura del visor 3D al generar el informe.", chico)]
+    story += [Spacer(1, 6), P(PIE, chico)]
+
+    def plantilla(canvas, doc):
+        """Las bandas del informe completo: cabecera y pie en azul oscuro."""
+        canvas.saveState()
+        w, h = A4
+        canvas.setFillColor(azul_oscuro)
+        canvas.rect(0, h - 1.4 * cm, w, 1.4 * cm, fill=1, stroke=0)
+        canvas.setFillColor(colors.white)
+        canvas.setFont("Helvetica-Bold", 9)
+        canvas.drawString(2 * cm, h - 0.9 * cm, "PROSPECTIVE  |  Informe corto de urgencia")
+        canvas.setFont("Helvetica", 8)
+        canvas.drawRightString(w - 2 * cm, h - 0.9 * cm, f"ref {d.referencia}")
+        canvas.setFillColor(azul_oscuro)
+        canvas.rect(0, 0, w, 1.0 * cm, fill=1, stroke=0)
+        canvas.setFillColor(colors.white)
+        canvas.setFont("Helvetica", 7)
+        canvas.drawCentredString(w / 2, 0.35 * cm, "Página 1")
+        canvas.drawRightString(w - 2 * cm, 0.35 * cm, "CONFIDENCIAL — USO CLÍNICO")
+        canvas.restoreState()
 
     out.parent.mkdir(parents=True, exist_ok=True)
     SimpleDocTemplate(str(out), pagesize=A4, leftMargin=2 * cm, rightMargin=2 * cm,
-                      topMargin=2 * cm, bottomMargin=2 * cm,
-                      title="Informe corto de urgencia").build(story)
+                      topMargin=2.2 * cm, bottomMargin=1.6 * cm,
+                      title="Informe corto de urgencia").build(
+        story, onFirstPage=plantilla, onLaterPages=plantilla)

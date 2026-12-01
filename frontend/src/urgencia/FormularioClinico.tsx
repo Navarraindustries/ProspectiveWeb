@@ -3,7 +3,8 @@
 
    Táctil: cada respuesta es una pastilla de la app (`Pastillas`), no un
    desplegable; «Roto» pulsado va en el tono destructivo de los tokens. La
-   edad es el campo de la app (`Input`). */
+   edad es el campo de la app (`Input`). Pulsar la pastilla ya elegida no
+   avisa: cada aviso recalcula la recomendación y la guarda. */
 import type { CSSProperties } from "react";
 import { Input } from "../components/Input";
 import { Pastillas, type OpcionPastilla } from "../components/Pastillas";
@@ -46,9 +47,12 @@ export function FormularioClinico({ valor, onCambio }: {
           rotulo="¿Aneurisma roto?"
           opciones={ROTO}
           valor={roto}
-          onCambiar={(id) => onCambio(id === "si"
-            ? { ...valor, roto: true }
-            : { ...valor, roto: false, wfns: null, fisher: null })}
+          onCambiar={(id) => {
+            if (id === roto) return;
+            onCambio(id === "si"
+              ? { ...valor, roto: true }
+              : { ...valor, roto: false, wfns: null, fisher: null });
+          }}
         />
       </div>
       {valor.roto === true && (
@@ -56,12 +60,12 @@ export function FormularioClinico({ valor, onCambio }: {
           <div>
             <div style={ROTULO}>WFNS</div>
             <Pastillas rotulo="WFNS" opciones={WFNS} valor={String(valor.wfns ?? "")}
-              onCambiar={(id) => onCambio({ ...valor, wfns: num(id) })} />
+              onCambiar={(id) => { if (num(id) !== valor.wfns) onCambio({ ...valor, wfns: num(id) }); }} />
           </div>
           <div>
             <div style={ROTULO}>Fisher</div>
             <Pastillas rotulo="Fisher" opciones={FISHER} valor={String(valor.fisher ?? "")}
-              onCambiar={(id) => onCambio({ ...valor, fisher: num(id) })} />
+              onCambiar={(id) => { if (num(id) !== valor.fisher) onCambio({ ...valor, fisher: num(id) }); }} />
           </div>
         </>
       )}

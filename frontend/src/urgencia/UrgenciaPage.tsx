@@ -8,7 +8,11 @@
    store): volver aquí con «Atrás» desde una sesión normal empieza otra urgencia
    con el store limpio, y nunca guarda sobre aquella. Guarda el paso 4 al pasar
    de confirmar al resumen y tras cada cambio del resumen (recomendación nueva o
-   decisión del equipo), nunca al montar. */
+   decisión del equipo), nunca al montar.
+
+   Al cambiar de etapa el botón pulsado desaparece con la etapa anterior y el
+   foco caía al body: se lleva a la etapa nueva (una región con su nombre, que
+   el lector de pantalla anuncia). Al entrar en la página no se mueve. */
 import { useEffect, useRef, useState } from "react";
 import { AppShell } from "../components/shell/AppShell";
 import { PageBody } from "../components/shell/PageBody";
@@ -27,6 +31,10 @@ import { useUrgencia } from "./useUrgencia";
 export type EtapaUrgencia = "subida" | "confirmar" | "resumen";
 
 const SIN_LOCALIZAR: AneurysmLocation = "Desconocida / No especificada";
+/** El nombre de cada etapa para el lector (el rótulo de la barra de etapas). */
+const NOMBRE_ETAPA: Record<EtapaUrgencia, string> = {
+  subida: "Etapa: Subida", confirmar: "Etapa: Confirmar", resumen: "Etapa: Resumen",
+};
 /** El paso que se guarda desde el resumen: Decisión (pipeline/steps.ts). */
 const PASO_RESUMEN = 4;
 
@@ -137,6 +145,15 @@ export function UrgenciaPage({ onContinuar, onAbrirCompleto, onSalir }: {
     void trabajo.guardar(PASO_RESUMEN).catch(() => undefined);
   };
 
+  // El foco a la etapa nueva al cambiar (no al montar).
+  const regionEtapa = useRef<HTMLElement>(null);
+  const etapaAnterior = useRef(etapa);
+  useEffect(() => {
+    if (etapaAnterior.current === etapa) return;
+    etapaAnterior.current = etapa;
+    regionEtapa.current?.focus({ preventScroll: true });
+  }, [etapa]);
+
   // El paso de la cadena solo cuenta si se lanzó en esta visita (el hook
   // arranca en «subiendo»).
   const pasoVisible = iniciada ? trabajo.paso : null;
@@ -161,36 +178,40 @@ export function UrgenciaPage({ onContinuar, onAbrirCompleto, onSalir }: {
             conMalla={!!sessionId && !!planning.segmentation}
           />
         </div>
-        {etapa === "subida" && (
-          <EtapaSubida
-            paso={pasoVisible}
-            error={trabajo.error}
-            subida={trabajo.subida}
-            datos={datos}
-            onDatos={setDatos}
-            onEmpezar={(files) => { setIniciada(true); void trabajo.empezar(files); }}
-            onContinuarEstudio={() => { setIniciada(true); void trabajo.continuar(); }}
-            onAbrirCompleta={onAbrirCompleto}
-          />
-        )}
-        {etapa === "confirmar" && (
-          <EtapaConfirmar
-            guardar={trabajo.guardar}
-            onConfirmada={alConfirmar}
-            onAbrirCompleto={onAbrirCompleto}
-          />
-        )}
-        {etapa === "resumen" && (
-          <PantallaUnica
-            datos={datos}
-            onDatos={setDatos}
-            onContinuar={onContinuar}
-            guardar={trabajo.guardar}
-            onRecomendacion={alRecomendar}
-            onDecisionEquipo={guardarCambio}
-            guardadoFallido={trabajo.guardadoFallido}
-          />
-        )}
+        {/* La etapa en curso, en una región que recibe el foco al cambiar (tabIndex -1:
+            no entra en el orden del tabulador). Sin contorno: no es un control. */}
+        <section ref={regionEtapa} tabIndex={-1} aria-label={NOMBRE_ETAPA[etapa]} style={{ outline: "none" }}>
+          {etapa === "subida" && (
+            <EtapaSubida
+              paso={pasoVisible}
+              error={trabajo.error}
+              subida={trabajo.subida}
+              datos={datos}
+              onDatos={setDatos}
+              onEmpezar={(files) => { setIniciada(true); void trabajo.empezar(files); }}
+              onContinuarEstudio={() => { setIniciada(true); void trabajo.continuar(); }}
+              onAbrirCompleta={onAbrirCompleto}
+            />
+          )}
+          {etapa === "confirmar" && (
+            <EtapaConfirmar
+              guardar={trabajo.guardar}
+              onConfirmada={alConfirmar}
+              onAbrirCompleto={onAbrirCompleto}
+            />
+          )}
+          {etapa === "resumen" && (
+            <PantallaUnica
+              datos={datos}
+              onDatos={setDatos}
+              onContinuar={onContinuar}
+              guardar={trabajo.guardar}
+              onRecomendacion={alRecomendar}
+              onDecisionEquipo={guardarCambio}
+              guardadoFallido={trabajo.guardadoFallido}
+            />
+          )}
+        </section>
       </PageBody>
     </AppShell>
   );

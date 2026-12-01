@@ -72,7 +72,7 @@ describe("etapasUrgencia", () => {
 describe("BarraEtapas", () => {
   it("marca la etapa en curso con aria-current y pinta su barra de progreso", () => {
     render(<BarraEtapas {...entrada({ paso: "segmentando", conEstudio: true })} />);
-    const nav = screen.getByRole("navigation", { name: "Etapas de la urgencia" });
+    const nav = screen.getByRole("region", { name: "Etapas de la urgencia" });
     const actual = within(nav).getAllByRole("listitem").find((li) => li.getAttribute("aria-current") === "step")!;
     expect(actual.textContent).toContain("Segmentación");
     expect(actual.textContent).toContain("Segmentando…");
@@ -91,9 +91,16 @@ describe("BarraEtapas", () => {
     expect(items[0].getAttribute("data-estado")).toBe("hecha");
     expect(items[4].getAttribute("data-estado")).toBe("pendiente");
   });
+  it("no es navegación (no lleva enlaces): una región con nombre y la lista de etapas", () => {
+    render(<BarraEtapas {...entrada()} />);
+    expect(screen.queryByRole("navigation")).toBeNull();
+    const region = screen.getByRole("region", { name: "Etapas de la urgencia" });
+    expect(region.tagName).toBe("SECTION");
+    expect(within(region).getByRole("list")).toBeTruthy();
+  });
   it("es cristal de la app (data-glass), sin colores propios", () => {
     const { container } = render(<BarraEtapas {...entrada()} />);
-    const nav = container.querySelector("nav")!;
+    const nav = container.querySelector("section")!;
     expect(nav.hasAttribute("data-glass")).toBe(true);
     expect(container.innerHTML).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(/i);
   });
@@ -108,7 +115,7 @@ describe("BarraEtapas en móvil", () => {
     // Ningún rótulo visible dentro de la fila (solo para el lector).
     for (const li of items) expect(li.querySelector(".truncate")).toBeNull();
     expect(within(items[1]).queryByRole("progressbar")).toBeNull();
-    const detalle = container.querySelector("nav > div[aria-hidden]") as HTMLElement;
+    const detalle = container.querySelector("section > div[aria-hidden]") as HTMLElement;
     expect(detalle.textContent).toContain("Segmentación");
     expect(detalle.textContent).toContain("Segmentando…");
     expect(within(detalle).getByRole("progressbar", { hidden: true })).toBeTruthy();

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const planning = vi.hoisted(() => ({
@@ -229,6 +229,18 @@ describe("FormularioClinico", () => {
     expect(onCambio).toHaveBeenLastCalledWith({ ...valor, wfns: 4 });
     fireEvent.click(within(grupo("Fisher")).getByRole("button", { name: "Sin dato" }));
     expect(onCambio).toHaveBeenLastCalledWith({ ...valor, fisher: null });
+  });
+  it("pulsar la pastilla ya elegida no cambia nada (no recalcula)", () => {
+    const onCambio = vi.fn();
+    render(<FormularioClinico valor={{ roto: true, wfns: 2, fisher: null, edad: null }} onCambio={onCambio} />);
+    fireEvent.click(within(grupo("¿Aneurisma roto?")).getByRole("button", { name: "Roto" }));
+    fireEvent.click(within(grupo("WFNS")).getByRole("button", { name: "II" }));
+    fireEvent.click(within(grupo("Fisher")).getByRole("button", { name: "Sin dato" }));
+    expect(onCambio).not.toHaveBeenCalled();
+    cleanup();
+    render(<FormularioClinico valor={{ roto: false, wfns: null, fisher: null, edad: null }} onCambio={onCambio} />);
+    fireEvent.click(screen.getByRole("button", { name: "No roto" }));
+    expect(onCambio).not.toHaveBeenCalled();
   });
   it("sin responder, ni Roto ni No roto están pulsados", () => {
     render(<FormularioClinico valor={{ roto: null, wfns: null, fisher: null, edad: null }} onCambio={vi.fn()} />);

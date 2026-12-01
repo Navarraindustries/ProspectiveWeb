@@ -151,7 +151,8 @@ export function BarraEtapas(props: EntradaEtapas) {
   const movil = useMovil();
   const actual = etapas.find((x) => x.estado === "en_curso" || x.estado === "fallo");
   return (
-    <nav
+    // Una región con nombre y no <nav>: las etapas no son enlaces, solo dicen dónde va la urgencia.
+    <section
       aria-label="Etapas de la urgencia"
       data-glass
       style={{ ...glass("normal"), borderRadius: "var(--radius-xl)", padding: 8 }}
@@ -201,6 +202,6 @@ export function BarraEtapas(props: EntradaEtapas) {
           <Detalle etapa={actual} />
         </div>
       )}
-    </nav>
+    </section>
   );
 }

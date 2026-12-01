@@ -248,10 +248,22 @@ describe("UrgenciaPage", () => {
     expect(screen.getByTestId("cabecera-urgencia").textContent).toContain("ref 01234567");
   });
 
+  it("al cambiar de etapa el foco va a la etapa nueva (no cae al body); al entrar no lo roba", () => {
+    urgenciaEnStore({ candidates: [{}] });
+    montar();
+    expect(etapa()).toBe("confirmar");
+    expect(document.activeElement).toBe(document.body);
+    act(() => { confirmar.props!.onConfirmada(); });
+    expect(etapa()).toBe("resumen");
+    const nueva = screen.getByRole("region", { name: "Etapa: Resumen" });
+    expect(document.activeElement).toBe(nueva);
+    expect(nueva.getAttribute("tabindex")).toBe("-1");
+  });
+
   it("la barra de etapas sigue la etapa de la página y el paso de la cadena", () => {
     planning.urgencia = true;
     const { rerender } = montar();
-    const enCurso = () => within(screen.getByRole("navigation", { name: "Etapas de la urgencia" }))
+    const enCurso = () => within(screen.getByRole("region", { name: "Etapas de la urgencia" }))
       .getAllByRole("listitem").find((li) => li.getAttribute("aria-current") === "step")?.textContent ?? "";
     expect(enCurso()).toContain("Subida");
     // Lanzada la cadena, la barra lee el paso del trabajo.

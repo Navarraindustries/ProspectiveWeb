@@ -8,22 +8,20 @@
 import type { CSSProperties } from "react";
 import type { TreatmentDecisionResult } from "../api/types";
 import { glass } from "../styles/glass";
+import { AVISO_BASE } from "./estiloAviso";
 
-/** «Con datos incompletos: falta localización y cuello.», o null si no falta
+/** «Con datos incompletos: faltan localización y cuello.», o null si no falta
  *  nada. Las piezas son las de `missing_inputs` del motor, sin traducir. */
 export function textoDatosIncompletos(faltan: readonly string[]): string | null {
   if (faltan.length === 0) return null;
   const lista = faltan.length === 1
     ? faltan[0]
     : `${faltan.slice(0, -1).join(", ")} y ${faltan[faltan.length - 1]}`;
-  return `Con datos incompletos: falta ${lista}.`;
+  return `Con datos incompletos: ${faltan.length === 1 ? "falta" : "faltan"} ${lista}.`;
 }
 
-/** El aviso de la app (el de Morfometría y el acceso): fondo y texto de aviso. */
 const AVISO: CSSProperties = {
-  marginTop: 12, padding: "8px 12px", borderRadius: "var(--radius-md)", lineHeight: 1.5,
-  fontSize: "var(--text-desc)", color: "var(--warning)", background: "var(--warning-bg)",
-  border: "1px solid color-mix(in srgb, var(--warning) 40%, transparent)",
+  ...AVISO_BASE, marginTop: 12, padding: "8px 12px", lineHeight: 1.5, fontSize: "var(--text-desc)",
 };
 
 export function RecomendacionUrgencia({ t, sitio, roto }: {

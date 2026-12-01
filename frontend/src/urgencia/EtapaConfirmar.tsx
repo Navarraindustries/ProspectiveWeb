@@ -18,12 +18,11 @@ import { cifra } from "../lib/numero";
 import { usePlanning } from "../store/planning";
 import { glass } from "../styles/glass";
 import { ViewerWorkspace } from "../vtk/Viewer";
+import { TEXTO } from "./estiloAviso";
 import { SelectorLocalizacion } from "./SelectorLocalizacion";
 
 /** Detección en el flujo completo (pipeline/steps.ts): la malla ya está hecha. */
 const PASO_DETECCION = 2;
-
-const TEXTO = { fontSize: "var(--text-desc)", color: "var(--muted-foreground)", lineHeight: 1.5, margin: 0 } as const;
 
 /** El botón de un candidato: el número con que lo rotulan el visor y el panel
  *  («1», o «D1» si está descartado) y su Ø; uno marcado a mano no tiene Ø. */

@@ -24,6 +24,7 @@ import { cifra } from "../lib/numero";
 import { usePlanning } from "../store/planning";
 import { ViewerWorkspace } from "../vtk/Viewer";
 import { FormularioClinico, type DatosClinicos } from "./FormularioClinico";
+import { AVISO_BASE, TEXTO } from "./estiloAviso";
 import { RecomendacionUrgencia } from "./RecomendacionUrgencia";
 import { peticionTratamiento } from "./peticionTratamiento";
 import { SelectorLocalizacion, sitioCorto } from "./SelectorLocalizacion";
@@ -32,7 +33,6 @@ import type { ExtraGuardado } from "./useUrgencia";
 /** La edad se teclea: el recálculo espera a que se deje de escribir. */
 const ESPERA_EDAD_MS = 400;
 
-const TEXTO = { fontSize: "var(--text-desc)", color: "var(--muted-foreground)", lineHeight: 1.5, margin: 0 } as const;
 /** El cuello no se mide solo en la vía rápida: se marca a mano en Morfometría. */
 const NO_MEDIDO = { value: "No medido", nota: "Márcalo en el flujo completo" } as const;
 
@@ -141,9 +141,7 @@ export function PantallaUnica({ datos, onDatos, onContinuar, guardar, onRecomend
         // El aviso de la app (Morfometría, el acceso), con la acción dentro.
         <div role="status" style={{
           display: "flex", alignItems: "center", gap: "8px 12px", flexWrap: "wrap",
-          padding: "8px 8px 8px 14px", borderRadius: "var(--radius-md)",
-          fontSize: "var(--text-body)", color: "var(--warning)", background: "var(--warning-bg)",
-          border: "1px solid color-mix(in srgb, var(--warning) 40%, transparent)",
+          ...AVISO_BASE, padding: "8px 8px 8px 14px", fontSize: "var(--text-body)",
         }}>
           <span style={{ flex: "1 1 220px", minWidth: 0 }}>Paciente sin identificar: asígnalo cuando puedas.</span>
           <Button size="sm" variant="outline" onClick={() => setAdjuntando(true)}>Asignar paciente</Button>

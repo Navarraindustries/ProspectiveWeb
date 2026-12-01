@@ -782,6 +782,18 @@ Los cálculos son los del flujo completo: no hay fórmulas ni umbrales propios.
   hora de apertura que enseña la cabecera del resumen).
 - El informe corto responde 409 si la medida guardada es de otro candidato que
   el confirmado.
+- **Retoques de la pasada visual** (lo que cambia para quien la usa):
+  - La subida tiene «Elegir carpeta» junto a «Elegir archivos», y admite soltar
+    carpetas enteras.
+  - Una barra de etapas (Subida, Segmentación, Detección, Confirmar, Resumen) con
+    su línea de estado y su barra de progreso, y en la cabecera el reloj con la
+    hora de apertura.
+  - Si el motor calculó sin algún dato, la recomendación lo avisa («Con datos
+    incompletos: faltan localización y cuello…») con lo que le faltó.
+  - El informe corto lleva la referencia de la urgencia, la imagen del visor y
+    la hora de apertura.
+  - Descartar una urgencia que se tiene abierta cierra esa copia viva con el
+    descarte (`DELETE /api/sessions/saved/{id}`, `vivas_cerradas`).
 
 Session files are served statically under `/data/sessions/` so vtk.js can fetch
 mesh URLs directly — behind a middleware that requires the same token as the API,
@@ -2796,7 +2808,11 @@ and patient. From the patient sheet and the sessions list:
 - **Delete** (`DELETE /api/sessions/saved/{id}`) removes the snapshot, its
   database row and its repoint marker. Both actions belong to whoever created
   the patient or an administrator; an account the patient is shared with can see
-  and resume the session but not rename or delete it.
+  and resume the session but not rename or delete it. It answers 200 with
+  `vivas_cerradas`: for an urgency without a patient whose open copies all
+  belong to the requester, those live copies are closed together with the
+  discard, and the field lists which ones (empty otherwise; the 409 rule below
+  still applies to any other case).
 - **Size.** Each row reports the space it takes on disk (`size_bytes`), so it is
   clear what deleting frees.
 - **The 409 rule.** A saved session that an open session was resumed from cannot

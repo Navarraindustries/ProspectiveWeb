@@ -109,6 +109,8 @@ describe("PantallaUnica", () => {
     expect(screen.getByText("Motivo uno del servidor")).toBeTruthy();
     expect(screen.getByText("Motivo dos del servidor")).toBeTruthy();
     expect(screen.queryByText(/Factor interno/)).toBeNull();
+    // Con las medidas a la vista (la cifra y su margen), la pantalla no lleva «%» ni «PHASES».
+    expect(container.textContent).toContain("± 0,5");
     expect(container.textContent).not.toContain("%");
     expect(container.textContent).not.toContain("PHASES");
     expect(container.textContent).toContain(

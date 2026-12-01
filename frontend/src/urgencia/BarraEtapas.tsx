@@ -140,7 +140,7 @@ function Detalle({ etapa }: { etapa: Etapa }) {
   );
 }
 
-const ROTULO: CSSProperties = { fontSize: "var(--text-label)", fontWeight: 600, color: "var(--foreground)", minWidth: 0 };
+const ROTULO: CSSProperties = { fontSize: "var(--text-label)", fontWeight: "var(--weight-label)", color: "var(--foreground)", minWidth: 0 };
 
 export function BarraEtapas(props: EntradaEtapas) {
   const etapas = etapasUrgencia(props);

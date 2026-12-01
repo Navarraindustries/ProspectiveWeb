@@ -7,7 +7,8 @@
 
 import { api, ApiError } from "./api/client";
 import { restoredSegmentation } from "./api/restoredSegmentation";
-import type { AneurysmDetectionResult, MorphometryResult, SessionRestoreResult } from "./api/types";
+import { ANEURYSM_LOCATIONS, LEGACY_BASILAR } from "./api/types";
+import type { AneurysmDetectionResult, AneurysmLocation, MorphometryResult, SessionRestoreResult } from "./api/types";
 import { fromStoredClip, toPlacement } from "./components/planning/placedClips";
 import { STEPS, clampStep } from "./pipeline/steps";
 import { clampTilt } from "./vtk/clipPose";
@@ -56,7 +57,14 @@ export async function rehydrateSession(
   planning.setSession(r.session_id);
   // Una urgencia lo dice en el store: la pantalla de urgencia solo adopta la
   // sesión del store si la lleva, y pone en la cabecera cuándo se abrió.
-  if (r.urgencia) planning.marcarUrgencia(r.created_at ?? null);
+  // La hora es la de apertura (la misma de la etiqueta y de la lista); en una
+  // urgencia antigua el servidor ya devuelve la del primer guardado.
+  if (r.urgencia) planning.marcarUrgencia(r.abierta_en ?? r.created_at ?? null);
+  // La localización también vuelve cuando es «Desconocida» (la medida la da como
+  // null) o cuando aún no se midió: sin esto el selector arrancaba vacío.
+  if (r.site && (ANEURYSM_LOCATIONS as readonly string[]).concat(LEGACY_BASILAR).includes(r.site)) {
+    planning.setAneurysmSite(r.site as AneurysmLocation);
+  }
   // The volume came back with the snapshot; mirror its series so step 1
   // shows the study instead of an empty drop zone.
   planning.setSeries(r.series);

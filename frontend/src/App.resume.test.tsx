@@ -232,6 +232,23 @@ describe("a qué pantalla vuelve una sesión restaurada", () => {
     expect(result.current.urgencia).toBe(true);
     expect(result.current.urgenciaAbiertaEn).toBe("2026-11-30T13:05:00");
   });
+  it("la hora es la de apertura, no la del primer guardado", async () => {
+    const { result } = montar();
+    await act(async () => {
+      await rehydrateSession(result.current, restored({
+        urgencia: true, current_step: 4,
+        created_at: "2026-11-30T22:52:00", abierta_en: "2026-11-30T22:48:00",
+      }));
+    });
+    expect(result.current.urgenciaAbiertaEn).toBe("2026-11-30T22:48:00");
+  });
+  it("sin hora de apertura (respuesta antigua) usa created_at", async () => {
+    const { result } = montar();
+    await act(async () => {
+      await rehydrateSession(result.current, restored({ urgencia: true, current_step: 4, created_at: "2026-11-30T22:52:00" }));
+    });
+    expect(result.current.urgenciaAbiertaEn).toBe("2026-11-30T22:52:00");
+  });
   it("restaurar una sesión normal no la marca como urgencia", async () => {
     const { result } = montar();
     await act(async () => { await rehydrateSession(result.current, restored({ urgencia: false })); });
@@ -245,5 +262,40 @@ describe("a qué pantalla vuelve una sesión restaurada", () => {
   });
   it("una sesión normal va al quirófano", () => {
     expect(pantallaTrasRestaurar(restored({ current_step: 2 }))).toBe("workspace");
+  });
+});
+
+describe("la localización elegida vuelve con la sesión", () => {
+  it("«Desconocida / No especificada» vuelve aunque aún no se pidiera la medida", async () => {
+    const { result } = montar();
+    await act(async () => {
+      await rehydrateSession(result.current, restored({
+        urgencia: true, current_step: 1, site: "Desconocida / No especificada", treatment: null, treatment_inputs: null,
+      }));
+    });
+    expect(result.current.aneurysmSite).toBe("Desconocida / No especificada");
+    expect(result.current.dirty).toBe(false);
+  });
+  it("«Desconocida» sobrevive a la medida, que la da como null", async () => {
+    api.morphometry.mockResolvedValue({ ...morpho, site: null });
+    const { result } = montar();
+    await act(async () => {
+      await rehydrateSession(result.current, restored({ current_step: 4, site: "Desconocida / No especificada" }));
+    });
+    expect(result.current.aneurysmSite).toBe("Desconocida / No especificada");
+  });
+  it("una localización real vuelve", async () => {
+    const { result } = montar();
+    await act(async () => {
+      await rehydrateSession(result.current, restored({
+        current_step: 1, site: "ACM — Arteria Cerebral Media", treatment: null, treatment_inputs: null,
+      }));
+    });
+    expect(result.current.aneurysmSite).toBe("ACM — Arteria Cerebral Media");
+  });
+  it("sin localización elegida, el store queda sin ella", async () => {
+    const { result } = montar();
+    await act(async () => { await rehydrateSession(result.current, restored({ current_step: 1, site: null })); });
+    expect(result.current.aneurysmSite).toBeNull();
   });
 });

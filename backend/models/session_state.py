@@ -53,6 +53,14 @@ class SessionSaveRequest(BaseModel):
             "la quita: omitirla en un guardado posterior no la desmarca."
         ),
     )
+    urgencia_abierta_en: datetime | None = Field(
+        None,
+        description=(
+            "Cuándo se abrió la urgencia (la hora del navegador al empezar). El primer "
+            "guardado la escribe en el estado de la sesión y nunca se pisa: la etiqueta, "
+            "la cabecera, la lista y el informe corto dicen todos la misma hora."
+        ),
+    )
     # Ocho pasos desde que «Fabricación» entró antes del informe (índices 0–7).
     # El tope seguía en 6: guardar el progreso estando en el Informe se
     # rechazaba, y el botón del propio informe guardaba un 6, que ya es
@@ -179,6 +187,21 @@ class SessionRestoreResult(BaseModel):
             "si la sesión no tiene fila guardada."
         ),
     )
+    abierta_en: datetime | None = Field(
+        None,
+        description=(
+            "Cuándo se abrió la urgencia (`urgencia.abierta_en`); en una anterior a "
+            "guardarla, `created_at`. Sin zona, en UTC. null si no es una urgencia con fila."
+        ),
+    )
+    site: str | None = Field(
+        None,
+        description=(
+            "La localización elegida (`clinical.site`), también «Desconocida / No "
+            "especificada»; null si no se eligió ninguna. Se devuelve tal cual porque la "
+            "morfometría la da como null cuando es desconocida."
+        ),
+    )
     lesion_confirmed: bool = Field(
         False,
         description=(
@@ -208,6 +231,7 @@ class UrgenciaItem(BaseModel):
 
     session_id: str
     created_at: datetime
+    abierta_en: datetime = Field(..., description="Cuándo se abrió la urgencia; sin ella, created_at")
     estado: Literal["sin_segmentar", "sin_confirmar", "lista"] = Field(
         ..., description="Qué falta: segmentar, confirmar la lesión, o nada (hay recomendación)")
     calidad: str | None = Field(None, description="Nivel del semáforo de calidad del estudio; null si no consta")

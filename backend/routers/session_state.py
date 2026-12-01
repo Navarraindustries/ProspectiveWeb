@@ -30,7 +30,7 @@ from services.db_models import ImagingStudy, LesionConfirmation, PlanningSession
 from services.sessions import (
     session_exists, session_subdir, read_state, write_state, create_session,
     snapshot_session, rehydrate_session, has_saved_session, mesh_url as mesh_url_for,
-    set_session_owner, session_owner,
+    set_session_owner, session_owner, delete_session,
     delete_saved_session, session_lineage, LINEAGE_KEY, record_repoint, session_ttl_hours,
     saved_session_size, size_of_row, live_sessions_from, purge_saved_session,
     live_session_expires_at, session_dir, saved_session_dir, _read_state_map,
@@ -202,6 +202,19 @@ def _exigir_mismo_paciente(db: Session, user: User | None, req: SessionSaveReque
             raise HTTPException(status_code=409, detail=f"{que} {valor} es de otro paciente.")
 
 
+#: Clave del estado donde el primer guardado apunta cuándo se abrió la urgencia.
+ABIERTA_EN_KEY = "urgencia.abierta_en"
+
+
+def _abierta_en(raw: str | None, respaldo: datetime) -> datetime:
+    """La hora de apertura guardada; las urgencias de antes de guardarla (o con
+    un valor ilegible) usan la del primer guardado."""
+    try:
+        return datetime.fromisoformat(raw) if raw else respaldo
+    except ValueError:
+        return respaldo
+
+
 @router.post(
     "/save",
     response_model=SessionSaveResult,
@@ -252,6 +265,14 @@ def save_session(
     _exigir_mismo_paciente(db, current_user, req, ps or origen_ps)
 
     morpho      = _read_morpho(req.session_id)
+    # La hora de apertura de una urgencia se escribe una vez, en el primer
+    # guardado, y viaja en el snapshot: nunca se pisa.
+    if req.urgencia and req.urgencia_abierta_en is not None and not read_state(
+            req.session_id, ABIERTA_EN_KEY, ""):
+        abierta = req.urgencia_abierta_en
+        if abierta.tzinfo is not None:
+            abierta = abierta.astimezone(timezone.utc).replace(tzinfo=None)
+        write_state(req.session_id, ABIERTA_EN_KEY, abierta.isoformat())
     # Snapshot the whole session dir (volume + meshes + state) into the durable
     # store so it survives the TTL purge and can be rehydrated on resume.
     try:
@@ -426,7 +447,8 @@ async def list_urgencias(
         except ValueError:
             pass
         items.append(UrgenciaItem(
-            session_id=ps.session_id, created_at=ps.created_at, estado=situacion,
+            session_id=ps.session_id, created_at=ps.created_at,
+            abierta_en=_abierta_en(estado.get(ABIERTA_EN_KEY), ps.created_at), estado=situacion,
             calidad=calidad, max_diameter_mm=ps.max_diameter_mm, recomendacion=recomendacion,
         ))
     return items
@@ -513,6 +535,11 @@ def _detail_origen_vivo(vivas: list[str]) -> str:
             f"a las {cuando} ({plazo}): hasta entonces no se puede borrar.")
 
 
+#: Descartar una urgencia cuya sesión abierta es de otra persona.
+DETALLE_USADA_POR_OTRA = ("La está usando otra persona: no se puede descartar hasta que la "
+                          "cierre o caduque.")
+
+
 @router.delete(
     "/saved/{session_id}",
     status_code=204,
@@ -528,7 +555,16 @@ async def delete_saved(
     # Una sesión abierta reanudada de esta guardada sigue apoyándose en ella
     # (su fila, su paciente, su linaje): borrarla la dejaría huérfana.
     vivas = live_sessions_from(session_id)
-    if vivas:
+    if vivas and ps.patient_id is None:
+        # Descartar una urgencia sin paciente con la pantalla abierta: las vivas
+        # que salieron de ella, si son todas de quien descarta, se borran con
+        # ella; si alguna es de otra persona, no se le quita.
+        propias = current_user is not None and all(session_owner(v) == current_user.id for v in vivas)
+        if not propias:
+            raise HTTPException(status_code=409, detail=DETALLE_USADA_POR_OTRA)
+        for v in vivas:
+            delete_session(v)
+    elif vivas:
         raise HTTPException(status_code=409, detail=_detail_origen_vivo(vivas))
     etiqueta = ps.label or ""
     paciente = _audit_patient_of(ps)
@@ -691,6 +727,9 @@ def _armar_resultado(sid: str, ps: "PlanningSession | None", db: Session, *,
         centerline_arc_mm=cl_arc,
         urgencia=bool(ps.urgencia) if ps else False,
         created_at=ps.created_at if ps else None,
+        abierta_en=(_abierta_en(read_state(sid, ABIERTA_EN_KEY, ""), ps.created_at)
+                    if ps and ps.urgencia else None),
+        site=read_state(sid, "clinical.site", "") or None,
         **_restored_work(sid, ps, db),
     )
 

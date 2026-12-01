@@ -84,9 +84,15 @@ export function useUrgencia(): {
     };
   }, []);
 
+  // La hora de apertura viaja en cada guardado; el servidor se queda con la del
+  // primero. Con una ref, para que los guardados programados lleven la vigente.
+  const abiertaEn = useRef(planning.urgenciaAbiertaEn);
+  abiertaEn.current = planning.urgenciaAbiertaEn;
+
   const guardarSesion = useCallback((sid: string, n: number, label: string | undefined, extra?: ExtraGuardado) => {
     const hecho = cola.current.then(() => api.saveSession({
       session_id: sid, urgencia: true, current_step: n, ...(label ? { label } : {}), ...extra,
+      ...(abiertaEn.current ? { urgencia_abierta_en: abiertaEn.current } : {}),
     }));
     cola.current = hecho.catch(() => undefined);
     return hecho.then(

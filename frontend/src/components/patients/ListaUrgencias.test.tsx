@@ -14,7 +14,7 @@ vi.mock("../../api/client", () => ({
 import { ListaUrgencias } from "./ListaUrgencias";
 
 const item = (extra: Partial<UrgenciaItem> = {}): UrgenciaItem => ({
-  session_id: "u-1", created_at: "2026-11-30T09:05:00", estado: "sin_segmentar",
+  session_id: "u-1", created_at: "2026-11-30T09:05:00", abierta_en: "2026-11-30T09:05:00", estado: "sin_segmentar",
   calidad: null, max_diameter_mm: null, recomendacion: null, ...extra,
 });
 
@@ -50,6 +50,35 @@ describe("ListaUrgencias", () => {
     expect(screen.getAllByText(/^\d{2}\/\d{2} \d{2}:\d{2}$/)).toBeTruthy();
     fireEvent.click(screen.getAllByRole("button", { name: "Abrir" })[1]);
     expect(onAbrir).toHaveBeenCalledWith("u-2");
+  });
+
+  it("enseña la hora de apertura, no la del primer guardado", async () => {
+    const { diaYHora } = await import("../../lib/fecha");
+    urgencias.mockResolvedValue([item({ created_at: "2026-11-30T22:52:00", abierta_en: "2026-11-30T22:48:00" })]);
+    render(<ListaUrgencias onAbrir={vi.fn()} />);
+    expect(await screen.findByText(diaYHora("2026-11-30T22:48:00")!)).toBeTruthy();
+    expect(screen.queryByText(diaYHora("2026-11-30T22:52:00")!)).toBeNull();
+  });
+
+  it("al descartar avisa con el id", async () => {
+    urgencias.mockResolvedValue([item()]);
+    deleteSavedSession.mockResolvedValue(undefined);
+    const onDescartada = vi.fn();
+    render(<ListaUrgencias onAbrir={vi.fn()} onDescartada={onDescartada} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Descartar" }));
+    fireEvent.click(screen.getAllByRole("button", { name: "Descartar" }).at(-1)!);
+    await waitFor(() => expect(onDescartada).toHaveBeenCalledWith("u-1"));
+  });
+
+  it("si descartar falla no avisa y el error se enseña", async () => {
+    urgencias.mockResolvedValue([item()]);
+    deleteSavedSession.mockRejectedValue(new Error("La está usando otra persona"));
+    const onDescartada = vi.fn();
+    render(<ListaUrgencias onAbrir={vi.fn()} onDescartada={onDescartada} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Descartar" }));
+    fireEvent.click(screen.getAllByRole("button", { name: "Descartar" }).at(-1)!);
+    expect(await screen.findByText("La está usando otra persona")).toBeTruthy();
+    expect(onDescartada).not.toHaveBeenCalled();
   });
 
   it("«Descartar» pide confirmación antes de borrar", async () => {

@@ -13,6 +13,7 @@ import type { PatientSummary, StudyCard, StudySummary } from "./api/types";
 import { Login } from "./pages/Login";
 import { Signup } from "./pages/Signup";
 import { Patients } from "./pages/Patients";
+import { alDescartarUrgencia } from "./urgencia/descartada";
 import { PatientPage } from "./pages/PatientPage";
 import { Studies } from "./pages/Studies";
 import { Workspace } from "./pages/Workspace";
@@ -458,6 +459,7 @@ function Router() {
         onPlanCase={planCase}
         onStartWithoutPatient={startWithoutPatient}
         onUrgencia={startUrgencia}
+        onUrgenciaDescartada={(sid) => void alDescartarUrgencia(planning, sid)}
       />
     );
   else if (effective === "patient" && patientId !== null)

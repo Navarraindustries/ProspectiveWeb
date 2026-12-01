@@ -47,6 +47,7 @@ export function Patients({
   onPlanCase,
   onStartWithoutPatient,
   onUrgencia,
+  onUrgenciaDescartada,
 }: {
   /** Sin paciente (urgencia sin asignar) llega `null`. */
   onResume: (sessionId: string, patient: PatientSummary | null) => void | Promise<unknown>;
@@ -56,6 +57,8 @@ export function Patients({
   onStartWithoutPatient?: () => void;
   /** A la vía rápida de urgencia. */
   onUrgencia?: () => void;
+  /** Se descartó una urgencia sin asignar desde su lista. */
+  onUrgenciaDescartada?: (sessionId: string) => void;
 }) {
   const [patients, setPatients] = useState<PatientSummary[]>([]);
   const [loading, setLoading] = useState(true);
@@ -186,7 +189,8 @@ export function Patients({
     >
 
       <PageBody className="fade-rise">
-          <ListaUrgencias onAbrir={(sid) => void onResume(sid, null)} />
+          <ListaUrgencias onAbrir={(sid) => void onResume(sid, null)}
+                         onDescartada={onUrgenciaDescartada} />
           <TarjetasPacientes />
 
           {avisos.length > 0 && (

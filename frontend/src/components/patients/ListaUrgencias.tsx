@@ -22,7 +22,11 @@ const ESTADOS: Record<UrgenciaItem["estado"], string> = {
 /** «30/11 09:05», en la hora de quien mira. */
 const hora = (iso: string): string => diaYHora(iso) ?? "—";
 
-export function ListaUrgencias({ onAbrir }: { onAbrir: (sessionId: string) => void }) {
+export function ListaUrgencias({ onAbrir, onDescartada }: {
+  onAbrir: (sessionId: string) => void;
+  /** Se descartó la urgencia (ya borrada en el servidor, con su sesión abierta si era propia). */
+  onDescartada?: (sessionId: string) => void;
+}) {
   const [items, setItems] = useState<UrgenciaItem[]>([]);
   const [descartar, setDescartar] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState(false);
@@ -44,6 +48,7 @@ export function ListaUrgencias({ onAbrir }: { onAbrir: (sessionId: string) => vo
       await api.deleteSavedSession(descartar);
       setItems((v) => v.filter((i) => i.session_id !== descartar));
       setError(null);
+      onDescartada?.(descartar);
     } catch (e) {
       // El 409 dice qué hacer: va literal, no en un aviso genérico.
       setError(e instanceof Error ? e.message : "No se pudo descartar la urgencia. Vuelve a intentarlo.");
@@ -70,7 +75,7 @@ export function ListaUrgencias({ onAbrir }: { onAbrir: (sessionId: string) => vo
           return (
             <li key={u.session_id} style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
               <Icon name="STATUS_WARN" size={13} />
-              <span className="fc-fila-mono">{hora(u.created_at)}</span>
+              <span className="fc-fila-mono">{hora(u.abierta_en ?? u.created_at)}</span>
               <b>{ESTADOS[u.estado]}</b>
               <span style={{ flex: 1, minWidth: 0, color: "var(--muted-foreground)" }}>{datos}</span>
               <Button size="sm" onClick={() => onAbrir(u.session_id)}>Abrir</Button>

@@ -101,6 +101,16 @@ describe("useUrgencia", () => {
     expect(etiqueta).toMatch(/^Urgencia 30\/11 \d{2}:\d{2}$/);
   });
 
+  it("todos los guardados llevan la hora de apertura del store (el servidor se queda con la primera)", async () => {
+    planning.urgenciaAbiertaEn = "2026-11-30T22:48:00.000Z";
+    const { result } = renderHook(() => useUrgencia());
+    await act(async () => { await result.current.empezar(f); });
+    expect(api.saveSession.mock.calls.map((c) => c[0].urgencia_abierta_en))
+      .toEqual(Array(3).fill("2026-11-30T22:48:00.000Z"));
+    const etiqueta = api.saveSession.mock.calls[0]![0].label as string;
+    expect(etiqueta).toBe(etiquetaUrgencia("2026-11-30T22:48:00.000Z"));
+  });
+
   it("«continuar» sobre una sesión ya subida segmenta y detecta sin volver a subir ni guardar el paso 0", async () => {
     planning.sessionId = "s9"; planning.series = serie;
     const { result } = renderHook(() => useUrgencia());

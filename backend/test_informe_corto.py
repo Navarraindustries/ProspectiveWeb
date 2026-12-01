@@ -1,0 +1,116 @@
+"""Informe corto de la vía rápida: una página, sin cifras de riesgo.
+
+Sin lesión confirmada o sin recomendación no hay informe (409). Las medidas
+llevan el ± del vóxel; el texto no trae «%», «PHASES» ni «puntos».
+"""
+from __future__ import annotations
+
+import os
+import tempfile
+from pathlib import Path
+
+_tmp = tempfile.mkdtemp(prefix="prospective_informe_corto_")
+os.environ.setdefault("JWT_SECRET", "test-secret-key-do-not-use-in-production")
+os.environ["STORAGE_BACKEND"] = "local"
+os.environ["STUDY_FILES_ROOT"] = f"{_tmp}/study_files"
+
+import pytest
+from pypdf import PdfReader
+
+from main import app
+from services.database import Base, SessionLocal, engine
+from services.db_models import LesionConfirmation
+from services.informe_corto import PIE, SIN_PACIENTE, datos_informe_corto, pdf_informe_corto
+from services.sessions import write_states
+from fastapi.testclient import TestClient
+from test_session_restore_state import _sesion_completa
+from test_urgencia_acceso import _medico
+
+Base.metadata.create_all(bind=engine)
+admin = TestClient(app, raise_server_exceptions=True)
+
+
+def _confirmar(sid: str) -> None:
+    db = SessionLocal()
+    db.add(LesionConfirmation(session_id=sid, source="candidate", retracted=False))
+    db.commit(); db.close()
+
+
+def _con_vóxel(sid: str) -> None:
+    write_states(sid, {"dicom.spacing_x": "0.5", "dicom.spacing_y": "0.5", "dicom.spacing_z": "0.5",
+                       "seg.mesh_url": "/data/x.vtp", "morpho.surface_area_mm2": "200", "morpho.volume_valid": "1",
+                       "morpho.neck_valid": "1"})
+
+
+def _datos(sid: str):
+    db = SessionLocal()
+    try:
+        return datos_informe_corto(sid, db)
+    finally:
+        db.close()
+
+
+def _texto(pdf: Path) -> str:
+    return "\n".join(p.extract_text() for p in PdfReader(pdf).pages)
+
+
+def test_sin_confirmacion_409():
+    sid = _sesion_completa()
+    r = admin.post("/api/report/short", json={"session_id": sid})
+    assert r.status_code == 409, r.text
+    assert "lesión" in r.json()["detail"]
+    with pytest.raises(ValueError):
+        _datos(sid)
+
+
+def test_sin_decision_409():
+    sid = _sesion_completa()
+    _confirmar(sid)
+    admin.delete(f"/api/treatment-decision/{sid}")
+    assert admin.post("/api/report/short", json={"session_id": sid}).status_code == 409
+
+
+def test_datos_sin_paciente():
+    sid = _sesion_completa(); _confirmar(sid)
+    d = _datos(sid)
+    assert d.paciente == SIN_PACIENTE == "Paciente sin identificar"
+    assert [k for k, _ in d.medidas] == ["Ø máximo", "Cuello", "DNR", "AR"]
+    assert d.estudio.startswith("TC")
+    assert "No roto" in d.clinica and "61 años" in d.clinica
+    assert d.localizacion.startswith("ACA")
+
+
+def test_margen_en_las_medidas():
+    sid = _sesion_completa(); _confirmar(sid); _con_vóxel(sid)
+    medidas = dict(_datos(sid).medidas)
+    assert "±" in medidas["Ø máximo"], medidas
+    assert medidas["Ø máximo"].startswith("8,2 ±")
+
+
+def test_pdf_una_pagina_sin_cifras_de_riesgo(tmp_path):
+    sid = _sesion_completa(); _confirmar(sid); _con_vóxel(sid)
+    out = tmp_path / "corto.pdf"
+    pdf_informe_corto(_datos(sid), out)
+    assert len(PdfReader(out).pages) == 1
+    txt = _texto(out)
+    for prohibido in ("%", "PHASES", "puntos"):
+        assert prohibido not in txt, prohibido
+    assert PIE in txt and SIN_PACIENTE in txt
+
+
+def test_endpoint_devuelve_el_pdf_de_una_pagina():
+    sid = _sesion_completa(); _confirmar(sid)
+    r = admin.post("/api/report/short", json={"session_id": sid})
+    assert r.status_code == 200, r.text
+    j = r.json()
+    assert j["pdf_url"].startswith(f"/data/sessions/{sid}/reports/") and j["page_count"] == 1
+
+
+def test_otro_usuario_403():
+    a, _ = _medico(); b, _ = _medico()
+    sid = _sesion_completa(); _confirmar(sid)
+    r = a.post("/api/sessions/save", json={"session_id": sid, "current_step": 1, "label": "u",
+                                           "urgencia": True})
+    assert r.status_code == 200, r.text
+    assert a.post("/api/report/short", json={"session_id": sid}).status_code == 200
+    assert b.post("/api/report/short", json={"session_id": sid}).status_code == 403

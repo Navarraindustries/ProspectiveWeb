@@ -53,6 +53,12 @@ class ReportRequest(BaseModel):
     )
 
 
+class ShortReportRequest(BaseModel):
+    """POST /api/report/short: el informe de una página de la vía rápida."""
+
+    session_id: str
+
+
 class ReportResult(BaseModel):
     """URLs and metadata of the generated export files."""
 

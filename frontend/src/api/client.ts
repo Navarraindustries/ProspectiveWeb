@@ -101,6 +101,7 @@ import type {
   ProgressState,
   ReportRequest,
   ReportResult,
+  ShortReportRequest,
   SegmentRequest,
   SegmentResult,
   SeriesInfo,
@@ -1010,6 +1011,8 @@ export const api = {
 
   /* report & export */
   report: (req: ReportRequest) => post<ReportResult>("/api/report", req),
+  shortReport: (sessionId: string) =>
+    post<ReportResult>("/api/report/short", { session_id: sessionId } satisfies ShortReportRequest),
   dicomSr: (req: ReportRequest) => post<ReportResult>("/api/report/dicom-sr", req),
   exportStl: (req: ExportRequest) => post<ReportResult>("/api/export/stl", req),
   /** La escena con un objeto por malla y su color, en metros: para verla o

@@ -1932,6 +1932,11 @@ export interface ReportRequest {
   capture_ids?: number[];
 }
 
+/** POST /api/report/short: el informe de una página de la vía rápida. */
+export interface ShortReportRequest {
+  session_id: string;
+}
+
 export interface ReportResult {
   pdf_url: string | null;
   dicom_sr_url: string | null;

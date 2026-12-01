@@ -53,7 +53,7 @@ from .longitudinal import LongitudinalDelta, LongitudinalEntry, LongitudinalResu
 from .patient import CaseCreate, PatientActivity, PatientCreate, PatientDetail, PatientSessionInfo, PatientShareOut, PatientSharesIn, PatientSummary, PlanningSessionSummary, StudyCreate, StudySummary
 from .perforators import PerforatorCandidate, PerforatorsResult, RiskLevel
 from .plan import PlanRequest, PlanResult, StentLibraryItem, StentParams
-from .report import ExportRequest, ReportRequest, ReportResult
+from .report import ExportRequest, ReportRequest, ReportResult, ShortReportRequest
 from .segmentation import AutoThresholdResult, SegmentRequest, SegmentResult
 from .session_state import (
     SavedSessionRenameIn,
@@ -107,7 +107,7 @@ __all__ = [
     # plan (stent)
     "PlanRequest", "PlanResult", "StentLibraryItem", "StentParams",
     # report
-    "ExportRequest", "ReportRequest", "ReportResult",
+    "ExportRequest", "ReportRequest", "ReportResult", "ShortReportRequest",
     # segmentation
     "AutoThresholdResult", "SegmentRequest", "SegmentResult",
     # session

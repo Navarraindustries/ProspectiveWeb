@@ -11469,6 +11469,20 @@
     "title": "ShapeSuggestion",
     "type": "object"
    },
+   "ShortReportRequest": {
+    "description": "POST /api/report/short: el informe de una página de la vía rápida.",
+    "properties": {
+     "session_id": {
+      "title": "Session Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "session_id"
+    ],
+    "title": "ShortReportRequest",
+    "type": "object"
+   },
    "SignupResponse": {
     "properties": {
      "message": {
@@ -21177,6 +21191,53 @@
      }
     ],
     "summary": "Generate a DICOM Structured Report (SR)",
+    "tags": [
+     "report"
+    ]
+   }
+  },
+  "/api/report/short": {
+   "post": {
+    "description": "Una página A4: paciente, estudio, lesión confirmada, cuatro medidas con su margen, datos clínicos y la recomendación con sus motivos. Sin cifras de riesgo. 409 si falta la lesión confirmada o la recomendación.",
+    "operationId": "generate_short_report_api_report_short_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ShortReportRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ReportResult"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Informe corto de una página (vía rápida de urgencia)",
     "tags": [
      "report"
     ]

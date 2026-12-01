@@ -2473,6 +2473,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/report/short": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Informe corto de una página (vía rápida de urgencia)
+         * @description Una página A4: paciente, estudio, lesión confirmada, cuatro medidas con su margen, datos clínicos y la recomendación con sus motivos. Sin cifras de riesgo. 409 si falta la lesión confirmada o la recomendación.
+         */
+        post: operations["generate_short_report_api_report_short_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/segment": {
         parameters: {
             query?: never;
@@ -10568,6 +10588,14 @@ export interface components {
             /** Why */
             why: string;
         };
+        /**
+         * ShortReportRequest
+         * @description POST /api/report/short: el informe de una página de la vía rápida.
+         */
+        ShortReportRequest: {
+            /** Session Id */
+            session_id: string;
+        };
         /** SignupResponse */
         SignupResponse: {
             /**
@@ -16467,6 +16495,39 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["ReportRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    generate_short_report_api_report_short_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ShortReportRequest"];
             };
         };
         responses: {

@@ -9,15 +9,17 @@ completo (`stored_decision`, `margen_morfometria`); aquí solo se componen.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 from sqlalchemy.orm import Session
 
 from services.numero import cifra
+from services.treatment import ETIQUETA_RECOMENDACION
 
 PIE = "Ayuda a la decisión. No sustituye el juicio clínico."
 SIN_PACIENTE = "Paciente sin identificar"
+DETALLE_EN_COMPLETO = "Detalle de los motivos en el informe completo."
 
 _MODALIDAD = {"CT": "TC", "MR": "RM", "XA": "Angiografía"}
 _ROMANO = {1: "I", 2: "II", 3: "III", 4: "IV", 5: "V"}
@@ -125,18 +127,28 @@ def _clinica(entradas) -> list[str]:
 
 def _motivos(dec) -> list[str]:
     """Los factores que empujan hacia lo recomendado (todos los que votan si es
-    una discusión o una vigilancia), con su razón de una línea."""
+    una discusión o una vigilancia). Cada uno lleva su nombre; la razón de una
+    línea solo si no trae cifras de riesgo. Si alguna se omite, una última
+    línea remite al informe completo."""
     empuja = {"clip": "clip", "endo": "endo"}.get(dec.recommendation_key)
-    out = []
+    out, omitido = [], False
     for f in dec.factors:
         if not f.votes or f.direction == "neutral":
             continue
         if empuja and f.direction != empuja:
             continue
-        txt = f"{f.name}: {f.detail}".strip(": ")
-        if _permitido(txt):
-            out.append(txt)
-    return out[:6]
+        if not _permitido(f.name):
+            omitido = True
+            continue
+        if f.detail and not _permitido(f.detail):
+            omitido = True
+            out.append(f.name)
+        else:
+            out.append(f"{f.name}: {f.detail}".strip(": "))
+    out = out[:6]
+    if omitido:
+        out.append(DETALLE_EN_COMPLETO)
+    return out
 
 
 def _quien_confirmo(db: Session, fila) -> str:
@@ -171,10 +183,12 @@ def datos_informe_corto(session_id: str, db: Session) -> InformeCorto:
             decision_equipo += f": {equipo.other_text}"
         if equipo.decided_by:
             decision_equipo += f" ({equipo.decided_by})"
-    recomendacion = dec.recommendation if _permitido(dec.recommendation) else dec.recommendation_key
+    # El titular es siempre la etiqueta sin cifras de la vía, nunca la clave ni
+    # el texto del motor (que puede llevar cifras).
+    recomendacion = ETIQUETA_RECOMENDACION.get(dec.recommendation_key, "Discusión multidisciplinaria")
     return InformeCorto(
         paciente=paciente.full_name if paciente is not None else SIN_PACIENTE,
-        fecha=datetime.now(),
+        fecha=datetime.now(timezone.utc),
         estudio=estudio, calidad=calidad,
         localizacion=entradas.location if entradas is not None else "Desconocida / No especificada",
         confirmada_por=_quien_confirmo(db, fila),
@@ -211,7 +225,7 @@ def pdf_informe_corto(d: InformeCorto, out: Path) -> None:
 
     story = [
         P("Informe corto de urgencia", titulo),
-        P(f"{d.paciente} · {_fecha_larga(d.fecha)}"),
+        P(f"{d.paciente} · {_fecha_larga(d.fecha.astimezone().replace(tzinfo=None))}"),
         P("Estudio", sec),
         P(d.estudio + (f" · calidad {d.calidad.lower()}" if d.calidad else "")),
         P("Lesión", sec),

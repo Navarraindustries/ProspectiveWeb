@@ -20,7 +20,7 @@ from pypdf import PdfReader
 from main import app
 from services.database import Base, SessionLocal, engine
 from services.db_models import LesionConfirmation
-from services.informe_corto import PIE, SIN_PACIENTE, datos_informe_corto, pdf_informe_corto
+from services.informe_corto import DETALLE_EN_COMPLETO, PIE, SIN_PACIENTE, datos_informe_corto, pdf_informe_corto
 from services.sessions import write_states
 from fastapi.testclient import TestClient
 from test_session_restore_state import _sesion_completa
@@ -92,6 +92,7 @@ def test_pdf_una_pagina_sin_cifras_de_riesgo(tmp_path):
     out = tmp_path / "corto.pdf"
     pdf_informe_corto(_datos(sid), out)
     assert len(PdfReader(out).pages) == 1
+    assert _datos(sid).motivos
     txt = _texto(out)
     for prohibido in ("%", "PHASES", "puntos"):
         assert prohibido not in txt, prohibido
@@ -114,3 +115,34 @@ def test_otro_usuario_403():
     assert r.status_code == 200, r.text
     assert a.post("/api/report/short", json={"session_id": sid}).status_code == 200
     assert b.post("/api/report/short", json={"session_id": sid}).status_code == 403
+
+
+def _decision_con_cifras(sid: str, recommendation: str) -> None:
+    """La decisión guardada, con cifras de riesgo en el titular y en los detalles."""
+    from routers.treatment import RESULT_KEY, stored_decision
+    d = stored_decision(sid)
+    d.recommendation = recommendation
+    for f in d.factors:
+        f.detail = f"{f.detail} (riesgo 12 %, PHASES 7 puntos)"
+        f.votes, f.direction = True, d.recommendation_key if d.recommendation_key in ("clip", "endo") else "clip"
+    write_states(sid, {RESULT_KEY: d.model_dump_json()})
+
+
+def test_titular_es_la_etiqueta_sin_cifras():
+    sid = _sesion_completa(); _confirmar(sid)
+    _decision_con_cifras(sid, "CLIPPING 72 % QUIRÚRGICO")
+    d = _datos(sid)
+    clave = "clip"
+    assert "%" not in d.recomendacion and clave not in d.recomendacion.lower().split()
+    assert d.recomendacion in ("Clipaje quirúrgico", "Tratamiento endovascular",
+                               "Discusión multidisciplinaria", "Vigilancia activa")
+
+
+def test_motivos_sin_cifras_no_quedan_vacios_y_remiten_al_completo():
+    sid = _sesion_completa(); _confirmar(sid)
+    _decision_con_cifras(sid, "CLIPPING QUIRÚRGICO")
+    d = _datos(sid)
+    assert d.motivos and d.motivos[-1] == DETALLE_EN_COMPLETO
+    assert len(d.motivos) > 1
+    for m in d.motivos:
+        assert "%" not in m and "PHASES" not in m and "puntos" not in m

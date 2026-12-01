@@ -100,6 +100,16 @@ _INPUT_LABEL: dict[str, str] = {
 }
 
 
+#: La vía recomendada con palabras, sin cifras: la que sale en informes cortos y
+#: en cualquier sitio donde la clave interna no debe verse.
+ETIQUETA_RECOMENDACION = {
+    "clip": "Clipaje quirúrgico",
+    "endo": "Tratamiento endovascular",
+    "mdt": "Discusión multidisciplinaria",
+    "surveillance": "Vigilancia activa",
+}
+
+
 def _coverage(known: set[str], applicable: set[str]) -> float:
     """Qué fracción del peso evaluable se ha podido mirar, entre 0 y 1.
 

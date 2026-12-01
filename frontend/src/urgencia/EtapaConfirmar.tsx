@@ -67,7 +67,12 @@ export function EtapaConfirmar({ guardar, onConfirmada, onAbrirCompleto }: {
   return (
     <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) 380px", gap: 16, minHeight: "70vh" }}>
       <div style={{ position: "relative", minHeight: 480, borderRadius: "var(--radius-lg)", overflow: "hidden" }}>
-        <ViewerWorkspace step="detect" />
+        {/* El visor mide su altura con height: 100 %: sin una caja de tamaño
+            fijo (absoluta, a todo el hueco) se quedaba en 0 px y no se veía
+            nada; el ancho 0 además llevaba Infinity a la cinta de rumbo. */}
+        <div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column" }}>
+          <ViewerWorkspace step="detect" />
+        </div>
       </div>
       <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
         <div style={{ fontSize: 15, fontWeight: 600 }}>Confirma la lesión</div>

@@ -142,7 +142,12 @@ export function PantallaUnica({ datos, onDatos, onContinuar, guardar, onRecomend
       <div style={{ fontSize: 15, fontWeight: 600 }}>{cabecera}</div>
       <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) 420px", gap: 16, minHeight: "65vh" }}>
         <div style={{ position: "relative", minHeight: 480, borderRadius: "var(--radius-lg)", overflow: "hidden" }}>
-          <ViewerWorkspace step="morpho" />
+          {/* El visor mide su altura con height: 100 %: sin una caja de tamaño
+              fijo (absoluta, a todo el hueco) se quedaba en 0 px y no se veía
+              nada; el ancho 0 además llevaba Infinity a la cinta de rumbo. */}
+          <div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column" }}>
+            <ViewerWorkspace step="morpho" />
+          </div>
         </div>
         <div style={{ display: "flex", flexDirection: "column", gap: 14, minWidth: 0 }}>
           {m && (

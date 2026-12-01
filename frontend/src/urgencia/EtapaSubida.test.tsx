@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const planning = vi.hoisted(() => ({
@@ -10,6 +10,11 @@ const planning = vi.hoisted(() => ({
   setTreatmentInputs: vi.fn(),
 }));
 vi.mock("../store/planning", () => ({ usePlanning: () => planning }));
+const lectura = vi.hoisted(() => ({ ficheros: vi.fn() }));
+vi.mock("../components/upload/leerCarpeta", async (orig) => ({
+  ...(await orig<typeof import("../components/upload/leerCarpeta")>()),
+  ficherosDeEntradas: lectura.ficheros,
+}));
 
 import { EtapaSubida } from "./EtapaSubida";
 import { FormularioClinico, type DatosClinicos } from "./FormularioClinico";
@@ -80,6 +85,44 @@ describe("EtapaSubida", () => {
     render(<EtapaSubida {...base()} paso={null} />);
     // El Button de la app fija la altura con los tokens de control; un <button> suelto no.
     expect(screen.getByRole("button", { name: "Elegir archivos" }).getAttribute("style") ?? "").toContain("var(--control-");
+  });
+});
+
+describe("EtapaSubida: carpetas", () => {
+  const carpeta = { isFile: false, isDirectory: true } as FileSystemEntry;
+  const soltarCarpeta = () => {
+    const zona = screen.getByText(/Arrastra aquí el estudio/).parentElement as HTMLElement;
+    fireEvent.drop(zona, { dataTransfer: { items: [{ webkitGetAsEntry: () => carpeta }], files: [] } });
+  };
+  it("soltar una carpeta empieza con los ficheros de dentro", async () => {
+    const files = [new File(["x"], "IM1.dcm"), new File(["x"], "IM2.dcm")];
+    lectura.ficheros.mockResolvedValue(files);
+    const p = base();
+    render(<EtapaSubida {...p} paso={null} />);
+    soltarCarpeta();
+    await waitFor(() => expect(p.onEmpezar).toHaveBeenCalledWith(files));
+    expect(lectura.ficheros).toHaveBeenCalledWith([carpeta]);
+  });
+  it("soltar ficheros sueltos (sin entradas) sigue funcionando", () => {
+    const f = new File(["x"], "IM1.dcm");
+    const p = base();
+    render(<EtapaSubida {...p} paso={null} />);
+    const zona = screen.getByText(/Arrastra aquí el estudio/).parentElement as HTMLElement;
+    fireEvent.drop(zona, { dataTransfer: { items: [], files: [f] } });
+    expect(p.onEmpezar).toHaveBeenCalledWith([f]);
+  });
+  it("un fallo leyendo la carpeta dice que no se pudo leer, no que el servidor no responde", async () => {
+    lectura.ficheros.mockRejectedValue(new Error("NotReadableError"));
+    const p = base();
+    render(<EtapaSubida {...p} paso={null} />);
+    soltarCarpeta();
+    expect((await screen.findByRole("alert")).textContent).toBe("No se pudieron leer los ficheros: NotReadableError");
+    expect(p.onEmpezar).not.toHaveBeenCalled();
+  });
+  it("«Elegir carpeta» es un selector de carpeta junto a «Elegir archivos»", () => {
+    const { container } = render(<EtapaSubida {...base()} paso={null} />);
+    expect(screen.getByRole("button", { name: "Elegir carpeta" })).toBeTruthy();
+    expect(container.querySelector("input[webkitdirectory]")).not.toBeNull();
   });
 });
 

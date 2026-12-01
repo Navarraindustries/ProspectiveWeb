@@ -88,6 +88,14 @@ beforeEach(() => {
 });
 
 describe("PantallaUnica", () => {
+  it("el visor va en una caja absoluta a tamaño completo (si no, mide 0 px de alto)", () => {
+    montar();
+    const caja = screen.getByTestId("visor").parentElement as HTMLElement;
+    expect(caja.style.position).toBe("absolute");
+    expect(caja.style.inset).toBe("0");
+    expect(caja.style.display).toBe("flex");
+    expect(caja.style.flexDirection).toBe("column");
+  });
   it("el Ø máximo lleva su margen", () => {
     const { container } = montar();
     expect(container.textContent).toContain("± 0,5");

@@ -137,10 +137,10 @@ describe("PantallaUnica", () => {
   });
   it("con paciente no hay aviso ni botón", () => {
     planning.patient = { id: 1, full_name: "Ana Prueba" };
-    const { container } = montar();
+    montar();
     expect(screen.queryByText("Paciente sin identificar: asígnalo cuando puedas.")).toBeNull();
     expect(screen.queryByRole("button", { name: "Asignar paciente" })).toBeNull();
-    expect(container.textContent).toContain("Ana Prueba");
+    // El nombre lo enseña la cabecera de la página (CabeceraUrgencia.test).
   });
   it("«Informe corto PDF» pide el informe de la sesión", async () => {
     montar();
@@ -161,7 +161,9 @@ describe("PantallaUnica", () => {
   it("la cabecera de la urgencia y la lista dicen la misma hora para la misma apertura", async () => {
     const { diaYHora } = await import("../lib/fecha");
     const { etiquetaUrgencia } = await import("./useUrgencia");
-    const { container } = montar();
+    // La cabecera es la de la página (CabeceraUrgencia), con la apertura del store.
+    const { CabeceraUrgencia } = await import("./CabeceraUrgencia");
+    const { container } = render(<CabeceraUrgencia nombre={null} abiertaEn={planning.urgenciaAbiertaEn} />);
     const hora = diaYHora(planning.urgenciaAbiertaEn)!;
     expect(container.textContent).toContain(hora);
     // La lista pinta `diaYHora(abierta_en)` y la etiqueta `Urgencia ${diaYHora(...)}`: todas la misma cadena.
@@ -267,11 +269,13 @@ describe("PantallaUnica", () => {
     await waitFor(() => expect(screen.getByText("Servidor caído")).toBeTruthy());
     expect(props.onRecomendacion).toHaveBeenCalledTimes(2);
   });
-  it("la cabecera lleva la hora en que se abrió la urgencia, no la de adquisición", () => {
+  it("no repite la cabecera de la página (paciente y apertura van arriba) ni enseña la hora de adquisición", () => {
     const { container } = montar();
-    const cabecera = container.textContent ?? "";
-    expect(cabecera).toMatch(/Urgencia · Paciente sin identificar · 30\/11 \d{2}:\d{2}/);
-    expect(cabecera).not.toContain("02/10");
+    const texto = container.textContent ?? "";
+    expect(texto).not.toMatch(/Urgencia · Paciente sin identificar/);
+    expect(texto).not.toContain("02/10");
+    // Lo del estudio sí queda.
+    expect(texto).toContain("CT · calidad: bueno");
   });
   it("«Informe corto PDF» solo con la recomendación a la vista (recalculando, con fallo o sin ella, no)", async () => {
     let responder!: (r: unknown) => void;

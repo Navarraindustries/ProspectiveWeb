@@ -27,3 +27,17 @@ describe("Pastillas", () => {
     for (const b of screen.getAllByRole("button")) expect(b).toHaveStyle({ minHeight: "44px" });
   });
 });
+
+describe("Pastillas: tono", () => {
+  it("una opción con tono destructivo, pulsada, va en los tokens de ese tono", () => {
+    const ops = [{ id: "si", label: "Roto", tono: "destructive" as const }, { id: "no", label: "No roto" }];
+    const { rerender } = render(<Pastillas rotulo="R" valor="si" onCambiar={() => {}} opciones={ops} />);
+    expect(screen.getByRole("button", { name: "Roto" })).toHaveStyle({
+      background: "var(--destructive)", color: "var(--destructive-foreground)",
+    });
+    rerender(<Pastillas rotulo="R" valor="no" onCambiar={() => {}} opciones={ops} />);
+    // Sin pulsar, la de tono destructivo es una pastilla de cristal como las demás.
+    expect(screen.getByRole("button", { name: "Roto" })).toHaveAttribute("data-glass", "");
+    expect(screen.getByRole("button", { name: "No roto" })).toHaveStyle({ background: "var(--primary)" });
+  });
+});

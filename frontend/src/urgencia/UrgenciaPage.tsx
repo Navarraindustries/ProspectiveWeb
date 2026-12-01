@@ -1,7 +1,8 @@
 /* Vía rápida de urgencia: la pantalla y sus tres etapas (subida, confirmar,
    resumen), que viven aquí como estado. Comparte el store de planificación con
    el quirófano completo, por eso «Seguir en planificación completa» no reinicia
-   nada.
+   nada. Arriba, en todas las etapas, la cabecera (paciente, hora de apertura
+   y tiempo transcurrido) y la barra de etapas.
 
    Solo adopta la sesión del store si es una urgencia (la marca `urgencia` del
    store): volver aquí con «Atrás» desde una sesión normal empieza otra urgencia
@@ -10,9 +11,12 @@
    decisión del equipo), nunca al montar. */
 import { useEffect, useRef, useState } from "react";
 import { AppShell } from "../components/shell/AppShell";
+import { PageBody } from "../components/shell/PageBody";
 import { usePlanning } from "../store/planning";
 import { api } from "../api/client";
 import type { AneurysmLocation, TreatmentDecisionRequest } from "../api/types";
+import { BarraEtapas } from "./BarraEtapas";
+import { CabeceraUrgencia } from "./CabeceraUrgencia";
 import { EtapaConfirmar } from "./EtapaConfirmar";
 import { EtapaSubida } from "./EtapaSubida";
 import { PantallaUnica } from "./PantallaUnica";
@@ -133,39 +137,56 @@ export function UrgenciaPage({ onContinuar, onAbrirCompleto, onSalir }: {
     void trabajo.guardar(PASO_RESUMEN).catch(() => undefined);
   };
 
+  // El paso de la cadena solo cuenta si se lanzó en esta visita (el hook
+  // arranca en «subiendo»).
+  const pasoVisible = iniciada ? trabajo.paso : null;
+
   return (
     <AppShell crumbs={[{ label: "Pacientes", onClick: onSalir }, { label: "Urgencia" }]}>
-      <div data-testid="etapa-urgencia" hidden>{etapa}</div>
-      {etapa === "subida" && (
-        <EtapaSubida
-          paso={iniciada ? trabajo.paso : null}
-          error={trabajo.error}
-          subida={trabajo.subida}
-          datos={datos}
-          onDatos={setDatos}
-          onEmpezar={(files) => { setIniciada(true); void trabajo.empezar(files); }}
-          onContinuarEstudio={() => { setIniciada(true); void trabajo.continuar(); }}
-          onAbrirCompleta={onAbrirCompleto}
-        />
-      )}
-      {etapa === "confirmar" && (
-        <EtapaConfirmar
-          guardar={trabajo.guardar}
-          onConfirmada={alConfirmar}
-          onAbrirCompleto={onAbrirCompleto}
-        />
-      )}
-      {etapa === "resumen" && (
-        <PantallaUnica
-          datos={datos}
-          onDatos={setDatos}
-          onContinuar={onContinuar}
-          guardar={trabajo.guardar}
-          onRecomendacion={alRecomendar}
-          onDecisionEquipo={guardarCambio}
-          guardadoFallido={trabajo.guardadoFallido}
-        />
-      )}
+      <PageBody className="fade-rise">
+        <div data-testid="etapa-urgencia" hidden>{etapa}</div>
+        <div style={{ display: "grid", gap: 14, marginBottom: 16 }}>
+          {/* Cabecera y etapas, en todas las etapas de la página. */}
+          <CabeceraUrgencia nombre={planning.urgencia ? planning.patient?.full_name : null} abiertaEn={planning.urgenciaAbiertaEn} />
+          <BarraEtapas
+            etapa={etapa}
+            paso={pasoVisible}
+            subida={trabajo.subida}
+            conEstudio={!!sessionId && !!planning.series}
+            conMalla={!!sessionId && !!planning.segmentation}
+          />
+        </div>
+        {etapa === "subida" && (
+          <EtapaSubida
+            paso={pasoVisible}
+            error={trabajo.error}
+            subida={trabajo.subida}
+            datos={datos}
+            onDatos={setDatos}
+            onEmpezar={(files) => { setIniciada(true); void trabajo.empezar(files); }}
+            onContinuarEstudio={() => { setIniciada(true); void trabajo.continuar(); }}
+            onAbrirCompleta={onAbrirCompleto}
+          />
+        )}
+        {etapa === "confirmar" && (
+          <EtapaConfirmar
+            guardar={trabajo.guardar}
+            onConfirmada={alConfirmar}
+            onAbrirCompleto={onAbrirCompleto}
+          />
+        )}
+        {etapa === "resumen" && (
+          <PantallaUnica
+            datos={datos}
+            onDatos={setDatos}
+            onContinuar={onContinuar}
+            guardar={trabajo.guardar}
+            onRecomendacion={alRecomendar}
+            onDecisionEquipo={guardarCambio}
+            guardadoFallido={trabajo.guardadoFallido}
+          />
+        )}
+      </PageBody>
     </AppShell>
   );
 }

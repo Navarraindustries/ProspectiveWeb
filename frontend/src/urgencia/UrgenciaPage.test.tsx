@@ -1,6 +1,6 @@
 /* La pantalla de urgencia: etapa inicial según lo que ya hay en el store, qué
    sesión adopta (solo una urgencia) y cuándo guarda. */
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const planning = vi.hoisted(() => ({
@@ -48,6 +48,7 @@ vi.mock("./PantallaUnica", () => ({
   PantallaUnica: (p: PropsPantalla) => { pantalla.datos.push(p.datos); pantalla.props = p; return <div>pantalla-unica</div>; },
 }));
 vi.mock("../store/planning", () => ({ usePlanning: () => planning }));
+vi.mock("../vtk/Viewer", () => ({ ViewerWorkspace: () => <div data-testid="visor" /> }));
 vi.mock("../components/shell/AppShell", () => ({
   AppShell: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
 }));
@@ -197,8 +198,8 @@ describe("UrgenciaPage", () => {
     planning.urgencia = true;
     const { rerender } = montar();
     // Aún sin lanzar la cadena: el médico responde en el formulario.
-    fireEvent.click(screen.getByLabelText("Roto"));
-    fireEvent.change(screen.getByLabelText("WFNS"), { target: { value: "3" } });
+    fireEvent.click(screen.getByRole("button", { name: "Roto" }));
+    fireEvent.click(within(screen.getByRole("group", { name: "WFNS" })).getByRole("button", { name: "III" }));
     fireEvent.change(screen.getByLabelText("Edad (años)"), { target: { value: "54" } });
     // Se lanza la cadena y termina: se desmonta EtapaSubida.
     const entrada = document.querySelector('input[type="file"]') as HTMLInputElement;
@@ -217,11 +218,42 @@ describe("UrgenciaPage", () => {
   it("no roto escribe WFNS y Fisher a null", () => {
     urgenciaEnStore();
     montar();
-    fireEvent.click(screen.getByLabelText("Roto"));
-    fireEvent.change(screen.getByLabelText("Fisher"), { target: { value: "2" } });
-    fireEvent.click(screen.getByLabelText("No roto"));
+    fireEvent.click(screen.getByRole("button", { name: "Roto" }));
+    fireEvent.click(within(screen.getByRole("group", { name: "Fisher" })).getByRole("button", { name: "2" }));
+    fireEvent.click(screen.getByRole("button", { name: "No roto" }));
     expect(planning.setTreatmentInputs.mock.calls.at(-1)![0]).toMatchObject({
       is_ruptured: false, wfns_grade: null, fisher_grade: null,
     });
+  });
+
+  it("la cabecera dice Urgencia, el paciente y la hora de apertura del store, en todas las etapas", () => {
+    urgenciaEnStore({ candidates: [{}], urgenciaAbiertaEn: "2026-11-30T23:48:00.000Z" });
+    montar();
+    expect(etapa()).toBe("confirmar");
+    expect(screen.getByRole("heading", { level: 1, name: "Urgencia" })).toBeTruthy();
+    const cabecera = screen.getByTestId("cabecera-urgencia").textContent ?? "";
+    expect(cabecera).toContain("Paciente sin identificar");
+    expect(cabecera).toMatch(/abierta \d{2}\/\d{2} \d{2}:\d{2}/);
+    expect(cabecera).toContain("transcurridos");
+  });
+
+  it("la barra de etapas sigue la etapa de la página y el paso de la cadena", () => {
+    planning.urgencia = true;
+    const { rerender } = montar();
+    const enCurso = () => within(screen.getByRole("navigation", { name: "Etapas de la urgencia" }))
+      .getAllByRole("listitem").find((li) => li.getAttribute("aria-current") === "step")?.textContent ?? "";
+    expect(enCurso()).toContain("Subida");
+    // Lanzada la cadena, la barra lee el paso del trabajo.
+    const entrada = document.querySelector('input[type="file"]') as HTMLInputElement;
+    fireEvent.change(entrada, { target: { files: [new File(["x"], "a.dcm")] } });
+    trabajo.paso = "en_cola";
+    urgenciaEnStore();
+    rerender(pagina());
+    expect(enCurso()).toContain("Segmentación");
+    expect(enCurso()).toContain("En cola");
+    trabajo.paso = "listo";
+    urgenciaEnStore({ candidates: [{}] });
+    rerender(pagina());
+    expect(enCurso()).toContain("Confirmar");
   });
 });

@@ -1,28 +1,35 @@
-/* Etapa de subida de la vía rápida: zona de subida, progreso por pasos, la
-   calidad del estudio en cuanto se conoce y los datos clínicos al lado.
+/* Etapa de subida de la vía rápida, con la disposición de la consola: a la
+   izquierda y en grande, la zona de subida y, en cuanto hay serie, el visor
+   (lo que `ViewerWorkspace` ya pinta sin malla, y la malla cuando llega); a la
+   derecha, una columna con el estado del estudio (calidad, cola, fallos) y
+   los datos clínicos, que se rellenan mientras se procesa. El progreso por
+   etapas lo lleva la barra de la página (`BarraEtapas`).
 
    Con el estudio ya subido (urgencia reabierta sin candidatos, o la cadena se
    cortó) no vuelve la zona de subida: subir otra vez abriría otra urgencia.
    Se ofrece seguir con ese estudio o resolverlo en la planificación completa. */
 import { useEffect, useRef, useState, type DragEvent } from "react";
 import { Button } from "../components/Button";
+import { EstadoVacio } from "../components/EstadoVacio";
+import { Icon } from "../components/Icon";
+import { Card, ErrorNote, SectionLabel } from "../components/PanelHead";
+import { ProgressBar } from "../components/ProgressBar";
 import { CalidadEstudio } from "../components/upload/CalidadEstudio";
 import { entradasDelArrastre, ficherosDeEntradas } from "../components/upload/leerCarpeta";
+import { useTableta } from "../hooks/useEstrecho";
 import { usePlanning } from "../store/planning";
+import { ViewerWorkspace } from "../vtk/Viewer";
 import { FormularioClinico, type DatosClinicos } from "./FormularioClinico";
 import type { PasoTrabajo } from "./useUrgencia";
-
-const PASOS: { paso: PasoTrabajo; texto: string }[] = [
-  { paso: "subiendo", texto: "Subiendo el estudio" },
-  { paso: "guardando", texto: "Guardando la urgencia" },
-  { paso: "segmentando", texto: "Segmentando los vasos" },
-  { paso: "detectando", texto: "Buscando el aneurisma" },
-];
-const ORDEN: PasoTrabajo[] = ["subiendo", "guardando", "en_cola", "segmentando", "detectando", "listo"];
 
 /** Pasos del flujo completo en que se abre para resolverlo a mano (pipeline/steps.ts). */
 const PASO_SEGMENTACION = 1;
 const PASO_DETECCION = 2;
+
+/** Una carpeta vacía, o una que el navegador no deja leer, no trae ficheros. */
+export const SIN_FICHEROS = "No se encontraron ficheros en lo que soltaste.";
+
+const TEXTO = { fontSize: "var(--text-desc)", color: "var(--muted-foreground)", lineHeight: 1.5, margin: 0 } as const;
 
 export function EtapaSubida({ paso, error, subida, datos, onDatos, onEmpezar, onContinuarEstudio, onAbrirCompleta }: {
   paso: PasoTrabajo | null;
@@ -37,11 +44,13 @@ export function EtapaSubida({ paso, error, subida, datos, onDatos, onEmpezar, on
   onAbrirCompleta: (paso: number) => void;
 }) {
   const { urgencia, sessionId, series, segmentation } = usePlanning();
+  const tableta = useTableta();
   const input = useRef<HTMLInputElement>(null);
   const inputCarpeta = useRef<HTMLInputElement>(null);
   // Un fallo leyendo lo soltado ocurre antes de llegar al servidor: no es
   // «el servidor no responde», y el `error` del hook no lo cubre.
   const [errorLectura, setErrorLectura] = useState<string | null>(null);
+  const [encima, setEncima] = useState(false);
 
   // React quita el atributo no estándar `webkitdirectory`: se pone en el DOM
   // (igual que UploadPanel, con las tres variantes entre navegadores).
@@ -57,94 +66,143 @@ export function EtapaSubida({ paso, error, subida, datos, onDatos, onEmpezar, on
   const conEstudio = urgencia && !!sessionId && !!series;
   // Sin malla se resuelve en Segmentación; con ella, en Detección.
   const pasoCompleto = segmentation ? PASO_DETECCION : PASO_SEGMENTACION;
-  const trabajando = paso !== null && paso !== "error" && paso !== "sin_candidatos";
   const zonaSubida = !conEstudio && (paso === null || paso === "error");
   const pendiente = conEstudio && paso === null;
   const fallo = conEstudio && paso === "error";
-  const idx = paso ? ORDEN.indexOf(paso) : -1;
+  const aviso = errorLectura ?? error;
   const empiezaCon = (files: File[]) => {
     setErrorLectura(null);
     if (files.length > 0) onEmpezar(files);
   };
   const recibe = (lista: FileList | null) => empiezaCon(lista ? Array.from(lista) : []);
+  // Soltar algo sin ficheros (carpeta vacía o ilegible) lo dice: antes no pasaba nada.
+  const soltados = (files: File[]) => {
+    if (files.length > 0) empiezaCon(files);
+    else setErrorLectura(SIN_FICHEROS);
+  };
   const alSoltar = (e: DragEvent) => {
     e.preventDefault();
+    setEncima(false);
     // webkitGetAsEntry debe llamarse síncronamente dentro del handler.
     const entradas = entradasDelArrastre(e.dataTransfer);
-    if (!entradas) { recibe(e.dataTransfer.files); return; }
-    ficherosDeEntradas(entradas).then(empiezaCon, (err: unknown) =>
+    if (!entradas) { soltados(Array.from(e.dataTransfer.files ?? [])); return; }
+    ficherosDeEntradas(entradas).then(soltados, (err: unknown) =>
       setErrorLectura(`No se pudieron leer los ficheros: ${err instanceof Error ? err.message : "error desconocido"}`));
   };
   const abrirCompleta = (
     <Button variant="outline" onClick={() => onAbrirCompleta(pasoCompleto)}>Abrir en planificación completa</Button>
   );
+  const alerta = aviso && <div role="alert"><ErrorNote>{aviso}</ErrorNote></div>;
 
   return (
-    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: 24, padding: 16 }}>
-      <section aria-label="Estudio">
+    <div style={{
+      display: "grid", gap: 16, alignItems: "stretch",
+      gridTemplateColumns: tableta ? "minmax(0, 1fr)" : "minmax(0, 1.65fr) minmax(320px, 1fr)",
+    }}>
+      <section aria-label="Estudio" style={{
+        position: "relative", minHeight: tableta ? 380 : 520, borderRadius: "var(--radius-lg)", overflow: "hidden",
+      }}>
+        {conEstudio && (
+          // El visor mide su altura con height: 100 %: va en una caja de tamaño
+          // fijo (absoluta, a todo el hueco), como en confirmar y el resumen.
+          <div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column" }}>
+            <ViewerWorkspace step="segment" />
+          </div>
+        )}
         {zonaSubida && (
           <div
-            onDragOver={(e) => e.preventDefault()}
+            onDragOver={(e) => { e.preventDefault(); setEncima(true); }}
+            onDragLeave={() => setEncima(false)}
             onDrop={alSoltar}
-            style={{ border: "2px dashed var(--border)", borderRadius: "var(--radius-md)", padding: 24, textAlign: "center" }}
+            style={{
+              position: "absolute", inset: 0, padding: 24, textAlign: "center",
+              display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 10,
+              // La zona de subida de la carga normal (UploadPanel).
+              border: `1.5px dashed ${encima ? "var(--primary)" : "var(--border)"}`,
+              borderRadius: "var(--radius-lg)",
+              background: encima ? "var(--brand-subtle)" : "var(--muted)",
+              transition: "background var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out)",
+            }}
           >
-            <p>Arrastra aquí el estudio DICOM del paciente.</p>
-            <div style={{ display: "flex", gap: 8, justifyContent: "center", flexWrap: "wrap" }}>
+            <span style={{ display: "flex", color: "var(--muted-foreground)" }}><Icon name="FOLDER" size={30} /></span>
+            <p style={{ margin: 0, fontSize: "var(--text-section)", fontWeight: 600, color: "var(--foreground)" }}>
+              Arrastra aquí el estudio DICOM del paciente.
+            </p>
+            <p style={TEXTO}>Una carpeta o los ficheros .dcm. Mientras se procesa, rellena los datos clínicos.</p>
+            <div style={{ display: "flex", gap: 8, justifyContent: "center", flexWrap: "wrap", marginTop: 4 }}>
               <Button variant="outline" onClick={() => input.current?.click()}>Elegir archivos</Button>
               <Button variant="outline" onClick={() => inputCarpeta.current?.click()}>Elegir carpeta</Button>
             </div>
             <input ref={input} type="file" multiple hidden onChange={(e) => recibe(e.target.files)} />
             <input ref={inputCarpeta} type="file" multiple hidden
               onChange={(e) => { recibe(e.target.files); e.target.value = ""; }} />
+            {alerta}
           </div>
         )}
-        {pendiente && (
-          <div role="status" style={{ display: "grid", gap: 8 }}>
-            <p>
-              El estudio de esta urgencia ya está subido; falta {segmentation ? "buscar el aneurisma" : "segmentar y buscar el aneurisma"}.
+        {!conEstudio && !zonaSubida && (
+          // Subiendo, aún sin serie: la espera, con la barra de la carga normal.
+          <div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column", justifyContent: "center" }}>
+            <EstadoVacio icono="UPLOAD" titulo={paso === "guardando" ? "Guardando la urgencia" : "Subiendo el estudio"}>
+              <div style={{ width: 260, maxWidth: "100%", display: "grid", gap: 8 }}>
+                {subida && paso === "subiendo" && (
+                  <span style={{ fontFamily: "var(--font-mono)" }}>{subida.enviados} de {subida.total} ficheros</span>
+                )}
+                <ProgressBar marca value={paso === "subiendo" && subida && subida.total > 0
+                  ? (subida.enviados / subida.total) * 100 : undefined} />
+              </div>
+            </EstadoVacio>
+          </div>
+        )}
+      </section>
+      <aside aria-label="Estudio y datos clínicos" style={{ display: "flex", flexDirection: "column", gap: 12, minWidth: 0 }}>
+        <Card>
+          <SectionLabel>Estudio</SectionLabel>
+          {!conEstudio && zonaSubida && !aviso && (
+            <p style={TEXTO}>Aún sin estudio. En cuanto llegue se segmenta y se busca el aneurisma sin pulsar nada más.</p>
+          )}
+          {conEstudio && series && (
+            <p style={{ ...TEXTO, color: "var(--foreground)" }}>
+              Estudio subido
+              {series.slices ? <> · <span style={{ fontFamily: "var(--font-mono)" }}>{series.slices}</span> cortes</> : null}
+              {series.modality ? ` · ${series.modality}` : null}
             </p>
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-              <Button onClick={onContinuarEstudio}>Continuar con este estudio</Button>
+          )}
+          {pendiente && (
+            <div role="status" style={{ display: "grid", gap: 8, marginTop: 8 }}>
+              <p style={TEXTO}>
+                El estudio de esta urgencia ya está subido; falta {segmentation ? "buscar el aneurisma" : "segmentar y buscar el aneurisma"}.
+              </p>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                <Button onClick={onContinuarEstudio}>Continuar con este estudio</Button>
+                {abrirCompleta}
+              </div>
+            </div>
+          )}
+          {paso === "en_cola" && (
+            <p role="status" style={{ ...TEXTO, marginTop: 8 }}>
+              En cola: otra segmentación en curso. Se lanzará sola en cuanto termine.
+            </p>
+          )}
+          {urgencia && series?.calidad && <CalidadEstudio calidad={series.calidad} />}
+          {!zonaSubida && alerta}
+          {fallo && (
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 12 }}>
+              <Button onClick={onContinuarEstudio}>Reintentar</Button>
               {abrirCompleta}
             </div>
-          </div>
-        )}
-        {trabajando && (
-          <ol aria-label="Progreso" style={{ listStyle: "none", padding: 0, display: "grid", gap: 6 }}>
-            {PASOS.map((p) => {
-              const i = ORDEN.indexOf(p.paso);
-              const enCurso = idx === i || (paso === "en_cola" && p.paso === "segmentando");
-              const hecho = !enCurso && (idx > i || paso === "listo");
-              return (
-                <li key={p.paso} aria-current={enCurso ? "step" : undefined}>
-                  {hecho ? "✓ " : enCurso ? "… " : "· "}{p.texto}
-                  {p.paso === "subiendo" && enCurso && subida && ` (${subida.enviados} de ${subida.total})`}
-                </li>
-              );
-            })}
-          </ol>
-        )}
-        {paso === "en_cola" && (
-          <p role="status">En cola: otra segmentación en curso. Se lanzará sola en cuanto termine.</p>
-        )}
-        {urgencia && series?.calidad && <CalidadEstudio calidad={series.calidad} />}
-        {(errorLectura ?? error) && <p role="alert">{errorLectura ?? error}</p>}
-        {fallo && (
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            <Button onClick={onContinuarEstudio}>Reintentar</Button>
-            {abrirCompleta}
-          </div>
-        )}
-        {paso === "sin_candidatos" && (
-          <div role="status">
-            <p>No se encontró ningún candidato a aneurisma en la malla.</p>
-            {abrirCompleta}
-          </div>
-        )}
-      </section>
-      <section aria-label="Datos clínicos">
-        <FormularioClinico valor={datos} onCambio={onDatos} />
-      </section>
+          )}
+          {paso === "sin_candidatos" && (
+            <div role="status" style={{ display: "grid", gap: 8, marginTop: 12 }}>
+              <p style={TEXTO}>No se encontró ningún candidato a aneurisma en la malla.</p>
+              <div>{abrirCompleta}</div>
+            </div>
+          )}
+        </Card>
+        <Card>
+          <SectionLabel>Datos clínicos</SectionLabel>
+          <FormularioClinico valor={datos} onCambio={onDatos} />
+        </Card>
+      </aside>
     </div>
   );
 }

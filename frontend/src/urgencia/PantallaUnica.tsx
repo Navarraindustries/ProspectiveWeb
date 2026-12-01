@@ -14,7 +14,6 @@ import { TeamDecisionCard } from "../components/planning/TeamDecisionCard";
 import { margenTexto } from "../components/morphometry/MorphometryPanel";
 import { extrasInformeCorto } from "../components/planning/capturaVisor";
 import { abrirPdfEnPestana } from "../lib/abrirPdf";
-import { diaYHora } from "../lib/fecha";
 import { cifra } from "../lib/numero";
 import { usePlanning } from "../store/planning";
 import { ViewerWorkspace } from "../vtk/Viewer";
@@ -42,7 +41,7 @@ export function PantallaUnica({ datos, onDatos, onContinuar, guardar, onRecomend
   guardadoFallido?: boolean;
 }) {
   const planning = usePlanning();
-  const { sessionId, patient, series, morphometry: m, treatment, aneurysmSite, treatmentInputs, urgenciaAbiertaEn } = planning;
+  const { sessionId, patient, series, morphometry: m, treatment, aneurysmSite, treatmentInputs } = planning;
   const [adjuntando, setAdjuntando] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [informe, setInforme] = useState(false);
@@ -115,16 +114,10 @@ export function PantallaUnica({ datos, onDatos, onContinuar, guardar, onRecomend
     }
   };
 
-  // La hora en que se abrió la urgencia (no la de adquisición del DICOM).
-  const cuando = diaYHora(urgenciaAbiertaEn);
+  // «Urgencia», el paciente y la hora de apertura van en la cabecera de la
+  // página (CabeceraUrgencia); aquí queda lo del estudio.
   const calidad = series?.calidad?.nivel;
-  const cabecera = [
-    "Urgencia",
-    patient?.full_name ?? "Paciente sin identificar",
-    cuando,
-    series?.modality,
-    calidad ? `calidad: ${calidad}` : null,
-  ].filter(Boolean).join(" · ");
+  const estudio = [series?.modality, calidad ? `calidad: ${calidad}` : null].filter(Boolean).join(" · ");
 
   // El informe corto dice lo mismo que la pantalla: solo con la recomendación a la vista.
   const recomendacionVisible = datos.roto !== null && !calculando && !fallo && !!treatment;
@@ -141,7 +134,7 @@ export function PantallaUnica({ datos, onDatos, onContinuar, guardar, onRecomend
           Paciente sin identificar: asígnalo cuando puedas.
         </div>
       )}
-      <div style={{ fontSize: 15, fontWeight: 600 }}>{cabecera}</div>
+      {estudio && <div style={{ fontSize: "var(--text-desc)", color: "var(--muted-foreground)" }}>{estudio}</div>}
       <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) 420px", gap: 16, minHeight: "65vh" }}>
         <div style={{ position: "relative", minHeight: 480, borderRadius: "var(--radius-lg)", overflow: "hidden" }}>
           {/* El visor mide su altura con height: 100 %: sin una caja de tamaño

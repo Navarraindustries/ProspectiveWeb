@@ -12,6 +12,7 @@ import { Metric } from "../components/Metric";
 import { ErrorNote } from "../components/PanelHead";
 import { TeamDecisionCard } from "../components/planning/TeamDecisionCard";
 import { margenTexto } from "../components/morphometry/MorphometryPanel";
+import { abrirPdfEnPestana } from "../lib/abrirPdf";
 import { cifra } from "../lib/numero";
 import { usePlanning } from "../store/planning";
 import { ViewerWorkspace } from "../vtk/Viewer";
@@ -102,16 +103,9 @@ export function PantallaUnica({ datos, onDatos, onContinuar }: {
     setInforme(true);
     setError(null);
     setEnlaceInforme(null);
-    // La pestaña se abre en el clic, antes de esperar: tras un await el
-    // bloqueador de ventanas emergentes la impediría.
-    const pestana = window.open("", "_blank");
     try {
-      const r = await api.shortReport(sessionId);
-      if (!r.pdf_url) throw new Error("El informe no devolvió ningún PDF.");
-      if (pestana) pestana.location.href = r.pdf_url;
-      else setEnlaceInforme(r.pdf_url);
+      setEnlaceInforme(await abrirPdfEnPestana(async () => (await api.shortReport(sessionId)).pdf_url));
     } catch (e) {
-      pestana?.close();
       setError(e instanceof Error ? e.message : "No se pudo generar el informe corto. Vuelve a intentarlo.");
     } finally {
       setInforme(false);

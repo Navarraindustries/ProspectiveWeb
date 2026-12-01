@@ -16,6 +16,7 @@ import { usePlanning } from "../../store/planning";
 import { approachSummary } from "./approachSummary";
 import { captureFramed } from "../../vtk/captureRenderWindow";
 import { surgeonPrefill } from "../../lib/cirujano";
+import { abrirPdfEnPestana } from "../../lib/abrirPdf";
 import { cifra } from "../../lib/numero";
 import { readReportDraft, writeReportDraft } from "./reportDraft";
 
@@ -127,6 +128,37 @@ export function ReportPanel({ onFinish }: { onFinish: () => void }) {
     api.getTeamDecision(sessionId).then((t) => { if (alive) setTeam(t); }).catch(() => {});
     return () => { alive = false; };
   }, [sessionId]);
+
+  // Informe corto: pide lesión confirmada y una decisión. Lo primero se lee del
+  // servidor; sin saberlo, el botón queda apagado en vez de fallar con un 409.
+  const [lesionConfirmada, setLesionConfirmada] = useState(false);
+  const [cortoBusy, setCortoBusy] = useState(false);
+  const [cortoError, setCortoError] = useState<string | null>(null);
+  const [cortoEnlace, setCortoEnlace] = useState<string | null>(null);
+  useEffect(() => {
+    if (!sessionId) return;
+    let alive = true;
+    api.currentLesion(sessionId, imagingStudyId)
+      .then((c) => { if (alive) setLesionConfirmada(c != null && c.source !== "no_lesion"); })
+      .catch(() => { if (alive) setLesionConfirmada(false); });
+    return () => { alive = false; };
+  }, [sessionId, imagingStudyId]);
+  const motivoCortoApagado = !lesionConfirmada
+    ? "Confirma la lesión en Detección para generar el informe corto"
+    : !treatment ? "Evalúa la decisión terapéutica para generar el informe corto" : null;
+  const informeCorto = async () => {
+    if (!sessionId) return;
+    setCortoBusy(true);
+    setCortoError(null);
+    setCortoEnlace(null);
+    try {
+      setCortoEnlace(await abrirPdfEnPestana(async () => (await api.shortReport(sessionId)).pdf_url));
+    } catch (e) {
+      setCortoError(e instanceof Error ? e.message : "No se pudo generar el informe corto. Vuelve a intentarlo.");
+    } finally {
+      setCortoBusy(false);
+    }
+  };
 
   // What the outputs describe. A PDF is a snapshot of the mesh, the measurements
   // and the devices at the moment it was generated; editing any of them left a
@@ -349,6 +381,14 @@ export function ReportPanel({ onFinish }: { onFinish: () => void }) {
             Escribe el cirujano responsable
           </div>
         )}
+        <Button variant="outline" leadingIcon={<Icon name="DOC" />} onClick={() => void informeCorto()}
+          disabled={cortoBusy || motivoCortoApagado !== null} title={motivoCortoApagado ?? undefined}>
+          {cortoBusy ? "Generando…" : "Informe corto"}
+        </Button>
+        {cortoEnlace && (
+          <a href={cortoEnlace} target="_blank" rel="noreferrer" style={{ fontSize: 12, textAlign: "center" }}>Abrir informe corto</a>
+        )}
+        <ErrorNote>{cortoError}</ErrorNote>
         {pdfUrl && (
           <>
             {/* Vista previa del informe en el propio panel; sin visor PDF en el

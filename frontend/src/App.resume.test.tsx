@@ -21,6 +21,7 @@ vi.mock("./api/client", () => ({ api, ApiError }));
 
 const { PlanningProvider, usePlanning } = await import("./store/planning");
 const { rehydrateSession, pantallaTrasRestaurar } = await import("./resume");
+const { stepDone } = await import("./pipeline/stepGate");
 
 const SID = "nueva-0001";
 const cand = (id: string) => ({
@@ -100,6 +101,21 @@ describe("Reanudar rellena el store con lo guardado", () => {
     expect(p.reportUrls?.pdf_url).toContain("vieja_report.pdf");
     // F1-250: nada de esto es un cambio sin guardar.
     expect(p.dirty).toBe(false);
+  });
+
+  it("la decisión sobrevive a recargar con el candidato elegido distinto del primero (Decisión sigue marcada)", async () => {
+    // Recarga del navegador: reopen devuelve la sesión viva en el paso de
+    // Decisión. Elegir un candidato que no es el 0 vacía medida y decisión en
+    // el store; la decisión se aplica después y tiene que quedar.
+    api.morphometry.mockResolvedValue({ ...morpho, candidate_id: "cand-002" });
+    const { result } = montar();
+    await act(async () => { await rehydrateSession(result.current, restored({ current_step: 4 })); });
+    const p = result.current;
+    expect(p.selectedCandidate).toBe(1);
+    expect(p.morphometry).not.toBeNull();
+    expect(p.treatment?.recommendation_key).toBe("clip");
+    expect(p.treatmentInputs?.has_comorbidities).toBe(true);
+    expect(stepDone(4, p)).toBe(true);
   });
 
   it("una lista de clips sin verificación vuelve editable, sin plan ni malla (F1b-5)", async () => {

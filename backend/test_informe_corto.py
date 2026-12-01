@@ -146,3 +146,20 @@ def test_motivos_sin_cifras_no_quedan_vacios_y_remiten_al_completo():
     assert len(d.motivos) > 1
     for m in d.motivos:
         assert "%" not in m and "PHASES" not in m and "puntos" not in m
+
+
+
+def test_salida_temprana_da_motivos_sin_cifras_de_riesgo():
+    """Roto de menos de 3 mm: el motor no puntúa factores, y el motivo va en
+    las notas. La pantalla de urgencia y el informe corto leen `motivos`."""
+    from models.treatment import TreatmentDecisionResult
+    from services.treatment import compute_decision
+    r = compute_decision(neck_mm=2.0, aspect_ratio=1.0, dnr=1.0, max_diameter_mm=2.1,
+                         bottleneck_factor=1.0, undulation_index=0.1, ruptured=True)
+    assert r["factors"] == []
+    out = TreatmentDecisionResult(**r)
+    assert out.etiqueta == "Discusión multidisciplinaria"
+    assert out.motivos
+    for m in out.motivos:
+        assert "%" not in m and "PHASES" not in m and "puntos" not in m
+    assert any(m.startswith("Aneurisma muy pequeño") for m in out.motivos)

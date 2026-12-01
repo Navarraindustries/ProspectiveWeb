@@ -72,6 +72,21 @@ describe("EtapaConfirmar", () => {
     fireEvent.click(screen.getByRole("button", { name: "Abrir en planificación completa" }));
     expect(onAbrirCompleto).toHaveBeenCalled();
   });
+  it("un candidato confirmado que no está en la lista no se mide: motivo y salida al flujo completo", async () => {
+    planning.aneurysmSite = "AComA";
+    planning.allCandidates = [{ id: "cand-001" }];
+    const onConfirmada = vi.fn();
+    const onAbrirCompleto = vi.fn();
+    montar({ onConfirmada, onAbrirCompleto });
+    fireEvent.click(screen.getByText("conf-2"));
+    fireEvent.click(continuar());
+    await waitFor(() => expect(screen.getByText(/no está en la lista/)).toBeTruthy());
+    expect(api.morphometry).not.toHaveBeenCalled();
+    expect(onConfirmada).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Abrir en planificación completa" }));
+    expect(onAbrirCompleto).toHaveBeenCalled();
+    planning.allCandidates = [{ id: "cand-001" }, { id: "cand-002" }];
+  });
   it("con ambas, mide el candidato confirmado y guarda el paso 2", async () => {
     planning.aneurysmSite = "AComA";
     const onConfirmada = vi.fn();

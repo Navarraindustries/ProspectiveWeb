@@ -6,10 +6,11 @@ import { useEffect, useRef, useState } from "react";
 import { AppShell } from "../components/shell/AppShell";
 import { usePlanning } from "../store/planning";
 import { api } from "../api/client";
-import type { AneurysmLocation, TreatmentDecisionRequest } from "../api/types";
+import type { AneurysmLocation } from "../api/types";
 import { EtapaConfirmar } from "./EtapaConfirmar";
 import { EtapaSubida } from "./EtapaSubida";
 import { PantallaUnica } from "./PantallaUnica";
+import { peticionTratamiento } from "./peticionTratamiento";
 import type { DatosClinicos } from "./FormularioClinico";
 import { useUrgencia } from "./useUrgencia";
 
@@ -42,7 +43,14 @@ export function UrgenciaPage({ onContinuar, onSalir }: {
   const trabajo = useUrgencia();
   // Los datos clínicos viven aquí, no en la etapa: sobreviven al cambio de
   // etapa (el resumen reutilizará este mismo estado).
-  const [datos, setDatos] = useState<DatosClinicos>({ roto: null, wfns: null, fisher: null, edad: null });
+  // Si la página arranca ya en el resumen (volver desde el quirófano completo),
+  // se parte de lo evaluado y no de un formulario vacío.
+  const [datos, setDatos] = useState<DatosClinicos>(() => {
+    const t = planning.treatment ? planning.treatmentInputs : null;
+    return t
+      ? { roto: t.is_ruptured, wfns: t.wfns_grade, fisher: t.fisher_grade, edad: t.patient_age }
+      : { roto: null, wfns: null, fisher: null, edad: null };
+  });
   const { sessionId, treatmentInputs, setTreatmentInputs } = planning;
 
   // La edad se propone una vez, solo si la cabecera DICOM la trae, y no pisa
@@ -64,16 +72,8 @@ export function UrgenciaPage({ onContinuar, onSalir }: {
   // pisa una localización ya elegida.
   useEffect(() => {
     if (!sessionId || datos.roto === null) return;
-    const pedido: TreatmentDecisionRequest = {
-      session_id: sessionId,
-      location: treatmentInputs?.location ?? SIN_LOCALIZAR,
-      is_ruptured: datos.roto,
-      patient_age: datos.edad,
-      has_comorbidities: treatmentInputs?.has_comorbidities ?? false,
-      wfns_grade: datos.roto ? datos.wfns : null,
-      fisher_grade: datos.roto ? datos.fisher : null,
-      prior_stroke: treatmentInputs?.prior_stroke ?? null,
-    };
+    const pedido = peticionTratamiento(
+      sessionId, { ...datos, roto: datos.roto }, treatmentInputs?.location ?? SIN_LOCALIZAR, treatmentInputs);
     setTreatmentInputs(pedido);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [datos, sessionId, trabajo.paso]);

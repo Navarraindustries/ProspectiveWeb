@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 # Aneurysm locations (from treatment_decision.py LOCATIONS list)
 AneurysmLocation = Literal[
@@ -314,6 +314,19 @@ class TreatmentDecisionResult(BaseModel):
             "localización tira lo del motor, no lo que decidió el equipo."
         ),
     )
+    # ── Lo que enseña la vía rápida ───────────────────────────────────────── #
+    etiqueta: str = Field(
+        "",
+        description="La vía recomendada con palabras, sin cifras (ETIQUETA_RECOMENDACION). "
+                    "Se calcula siempre a partir de `recommendation_key`.",
+    )
+    motivos: list[str] = Field(
+        default_factory=list,
+        description="Los motivos de la recomendación, sin cifras de riesgo ni puntuaciones: "
+                    "una sola regla para la pantalla de urgencia y el informe corto "
+                    "(services.treatment.motivos_de). Se calculan siempre; lo que llegue se ignora.",
+    )
+
     # ── Recommendation ────────────────────────────────────────────────────── #
     recommendation: str = Field(..., description="Human-readable recommendation string")
     recommendation_key: RecommendationKey = Field(
@@ -339,6 +352,15 @@ class TreatmentDecisionResult(BaseModel):
     endo_factors: list[str] = Field(
         ..., description="Names of factors favouring endovascular"
     )
+
+    @model_validator(mode="after")
+    def _completar_etiqueta_y_motivos(self) -> "TreatmentDecisionResult":
+        # Siempre desde los datos del motor, también al leer un guardado
+        # antiguo: así hay una sola regla (services.treatment.motivos_de).
+        from services.treatment import ETIQUETA_RECOMENDACION, motivos_de
+        self.etiqueta = ETIQUETA_RECOMENDACION.get(self.recommendation_key, "Discusión multidisciplinaria")
+        self.motivos = motivos_de(self)
+        return self
 
 
 class ClinicalSiteRequest(BaseModel):

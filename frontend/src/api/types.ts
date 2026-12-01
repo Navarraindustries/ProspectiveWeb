@@ -1400,6 +1400,10 @@ export interface TreatmentDecisionResult {
   /** Null si no está roto: el modelo se derivó sólo sobre hemorragias, así que
       sobre un incidental no dice nada — y eso no es un hueco. */
   jsdb: Jsdb | null;
+  /** La vía recomendada con palabras, sin cifras. */
+  etiqueta: string;
+  /** Los motivos, sin cifras de riesgo: una sola regla en el servidor, también para el informe corto. */
+  motivos: string[];
   recommendation: string;
   recommendation_key: "clip" | "endo" | "mdt" | "surveillance";
   confidence: "Alta" | "Moderada" | "Baja";

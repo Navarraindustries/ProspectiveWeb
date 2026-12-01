@@ -15,18 +15,15 @@ from pathlib import Path
 from sqlalchemy.orm import Session
 
 from services.numero import cifra
-from services.treatment import ETIQUETA_RECOMENDACION
+from services.treatment import DETALLE_EN_COMPLETO, ETIQUETA_RECOMENDACION, motivos_de
 
 PIE = "Ayuda a la decisión. No sustituye el juicio clínico."
 SIN_PACIENTE = "Paciente sin identificar"
-DETALLE_EN_COMPLETO = "Detalle de los motivos en el informe completo."
 
 _MODALIDAD = {"CT": "TC", "MR": "RM", "XA": "Angiografía"}
 _ROMANO = {1: "I", 2: "II", 3: "III", 4: "IV", 5: "V"}
 _DECISION_EQUIPO = {"clipaje": "Clipaje", "endovascular": "Endovascular",
                     "vigilar": "Vigilar", "otra": "Otra"}
-#: Lo que no puede salir en este informe: cifras de riesgo ni del motor.
-_PROHIBIDO = ("%", "PHASES", "puntos")
 
 
 @dataclass
@@ -42,10 +39,6 @@ class InformeCorto:
     recomendacion: str
     motivos: list[str] = field(default_factory=list)
     decision_equipo: str | None = None
-
-
-def _permitido(texto: str) -> bool:
-    return not any(p in texto for p in _PROHIBIDO)
 
 
 def _con_margen(valor: float | None, margen: float | None, decimales: int, unidad: str = "") -> str:
@@ -125,32 +118,6 @@ def _clinica(entradas) -> list[str]:
     return out
 
 
-def _motivos(dec) -> list[str]:
-    """Los factores que empujan hacia lo recomendado (todos los que votan si es
-    una discusión o una vigilancia). Cada uno lleva su nombre; la razón de una
-    línea solo si no trae cifras de riesgo. Si alguna se omite, una última
-    línea remite al informe completo."""
-    empuja = {"clip": "clip", "endo": "endo"}.get(dec.recommendation_key)
-    out, omitido = [], False
-    for f in dec.factors:
-        if not f.votes or f.direction == "neutral":
-            continue
-        if empuja and f.direction != empuja:
-            continue
-        if not _permitido(f.name):
-            omitido = True
-            continue
-        if f.detail and not _permitido(f.detail):
-            omitido = True
-            out.append(f.name)
-        else:
-            out.append(f"{f.name}: {f.detail}".strip(": "))
-    out = out[:6]
-    if omitido:
-        out.append(DETALLE_EN_COMPLETO)
-    return out
-
-
 def _quien_confirmo(db: Session, fila) -> str:
     from services.db_models import User
     u = db.get(User, fila.created_by) if fila.created_by else None
@@ -195,7 +162,7 @@ def datos_informe_corto(session_id: str, db: Session) -> InformeCorto:
         medidas=_medidas(session_id),
         clinica=_clinica(entradas),
         recomendacion=recomendacion,
-        motivos=_motivos(dec),
+        motivos=motivos_de(dec),
         decision_equipo=decision_equipo,
     )
 

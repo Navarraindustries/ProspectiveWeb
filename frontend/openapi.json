@@ -12576,6 +12576,12 @@
       ],
       "description": "How the endovascular option looks here — technique, expected durability and caveats. Computed even when the recommendation is clipping: a multidisciplinary discussion compares both options, not just the winning one."
      },
+     "etiqueta": {
+      "default": "",
+      "description": "La vía recomendada con palabras, sin cifras (ETIQUETA_RECOMENDACION). Se calcula siempre a partir de `recommendation_key`.",
+      "title": "Etiqueta",
+      "type": "string"
+     },
      "factors": {
       "description": "All factors that contributed to the score, for display",
       "items": {
@@ -12601,6 +12607,14 @@
        "type": "string"
       },
       "title": "Missing Inputs",
+      "type": "array"
+     },
+     "motivos": {
+      "description": "Los motivos de la recomendación, sin cifras de riesgo ni puntuaciones: una sola regla para la pantalla de urgencia y el informe corto (services.treatment.motivos_de). Se calculan siempre; lo que llegue se ignora.",
+      "items": {
+       "type": "string"
+      },
+      "title": "Motivos",
       "type": "array"
      },
      "notes": {

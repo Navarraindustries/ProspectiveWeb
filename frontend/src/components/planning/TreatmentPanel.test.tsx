@@ -50,6 +50,7 @@ import { TreatmentPanel } from "./TreatmentPanel";
 import type { TreatmentDecisionResult } from "../../api/types";
 
 const RESULT: TreatmentDecisionResult = {
+  etiqueta: "Tratamiento endovascular", motivos: [],
   recommendation: "TRATAMIENTO ENDOVASCULAR", recommendation_key: "endo",
   confidence: "Moderada", confidence_reason: "", coverage_pct: 100, missing_inputs: [], notes: [],
   endovascular: null,

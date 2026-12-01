@@ -11298,6 +11298,12 @@ export interface components {
             /** @description How the endovascular option looks here — technique, expected durability and caveats. Computed even when the recommendation is clipping: a multidisciplinary discussion compares both options, not just the winning one. */
             endovascular?: components["schemas"]["EndovascularProfileOut"] | null;
             /**
+             * Etiqueta
+             * @description La vía recomendada con palabras, sin cifras (ETIQUETA_RECOMENDACION). Se calcula siempre a partir de `recommendation_key`.
+             * @default
+             */
+            etiqueta: string;
+            /**
              * Factors
              * @description All factors that contributed to the score, for display
              */
@@ -11309,6 +11315,11 @@ export interface components {
              * @description Inputs that applied to this case and were not supplied.
              */
             missing_inputs?: string[];
+            /**
+             * Motivos
+             * @description Los motivos de la recomendación, sin cifras de riesgo ni puntuaciones: una sola regla para la pantalla de urgencia y el informe corto (services.treatment.motivos_de). Se calculan siempre; lo que llegue se ignora.
+             */
+            motivos?: string[];
             /**
              * Notes
              * @description Reasoning that is not a scored factor: why a small aneurysm is or is not a surveillance case, what the PHASES score says about it, and what the engine could not settle.

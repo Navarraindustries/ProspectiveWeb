@@ -110,6 +110,58 @@ ETIQUETA_RECOMENDACION = {
 }
 
 
+#: Lo que no puede salir en la pantalla de urgencia ni en el informe corto:
+#: cifras de riesgo ni puntuaciones del motor.
+PROHIBIDO = ("%", "PHASES", "puntos")
+DETALLE_EN_COMPLETO = "Detalle de los motivos en el informe completo."
+
+
+def permitido(texto: str) -> bool:
+    return not any(p in texto for p in PROHIBIDO)
+
+
+def motivos_de(dec) -> list[str]:
+    """Los motivos de la recomendación, sin cifras de riesgo: UNA regla para la
+    pantalla de urgencia y el informe corto.
+
+    Son los factores que empujan hacia lo recomendado (todos los que votan si
+    es una discusión o una vigilancia), con su razón de una línea solo si no
+    trae cifras. Las salidas tempranas del motor no puntúan factores: ahí el
+    motivo es `confidence_reason` y las notas que pasen el filtro. Si algo se
+    omite, una última línea remite al informe completo. `dec` es cualquier
+    objeto con `recommendation_key`, `factors`, `notes` y `confidence_reason`."""
+    empuja = {"clip": "clip", "endo": "endo"}.get(dec.recommendation_key)
+    out: list[str] = []
+    omitido = False
+    for f in dec.factors:
+        if not f.votes or f.direction == "neutral":
+            continue
+        if empuja and f.direction != empuja:
+            continue
+        if not permitido(f.name):
+            omitido = True
+            continue
+        if f.detail and not permitido(f.detail):
+            omitido = True
+            out.append(f.name)
+        else:
+            out.append(f"{f.name}: {f.detail}".strip(": "))
+    if not out:
+        candidatos = [dec.confidence_reason, *dec.notes]
+        for t in candidatos:
+            t = (t or "").strip()
+            if not t:
+                continue
+            if permitido(t):
+                out.append(t[0].upper() + t[1:])
+            else:
+                omitido = True
+    out = out[:6]
+    if omitido:
+        out.append(DETALLE_EN_COMPLETO)
+    return out
+
+
 def _coverage(known: set[str], applicable: set[str]) -> float:
     """Qué fracción del peso evaluable se ha podido mirar, entre 0 y 1.
 

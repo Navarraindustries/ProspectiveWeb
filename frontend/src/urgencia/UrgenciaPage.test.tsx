@@ -18,7 +18,10 @@ vi.mock("../api/client", () => ({
   api: { sessionIdentity: vi.fn().mockResolvedValue({ suggestion: { dob: "" } }) },
 }));
 vi.mock("./EtapaConfirmar", () => ({ EtapaConfirmar: () => <div>etapa-confirmar</div> }));
-vi.mock("./PantallaUnica", () => ({ PantallaUnica: () => <div>pantalla-unica</div> }));
+const pantallaDatos = vi.hoisted(() => [] as unknown[]);
+vi.mock("./PantallaUnica", () => ({
+  PantallaUnica: ({ datos }: { datos: unknown }) => { pantallaDatos.push(datos); return <div>pantalla-unica</div>; },
+}));
 vi.mock("../store/planning", () => ({ usePlanning: () => planning }));
 vi.mock("../components/shell/AppShell", () => ({
   AppShell: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
@@ -33,6 +36,8 @@ beforeEach(() => {
   planning.sessionId = null; planning.treatment = null; planning.candidates = [];
   planning.treatmentInputs = null; planning.setTreatmentInputs.mockClear();
   trabajo.paso = "subiendo";
+  trabajo.guardar.mockClear();
+  pantallaDatos.length = 0;
 });
 
 describe("UrgenciaPage", () => {
@@ -49,6 +54,23 @@ describe("UrgenciaPage", () => {
     planning.sessionId = "s1"; planning.treatment = {};
     montar();
     expect(screen.getByTestId("etapa-urgencia").textContent).toBe("resumen");
+  });
+
+  it("arrancando en el resumen, el formulario parte de lo ya evaluado", () => {
+    planning.sessionId = "s1";
+    planning.treatment = {};
+    planning.treatmentInputs = { is_ruptured: true, wfns_grade: 2, fisher_grade: 3, patient_age: 61 };
+    montar();
+    expect(pantallaDatos.at(-1)).toEqual({ roto: true, wfns: 2, fisher: 3, edad: 61 });
+  });
+
+  it("guardar(4) una sola vez al entrar en el resumen, aunque se vuelva a renderizar", () => {
+    planning.sessionId = "s1"; planning.treatment = {};
+    const { rerender } = montar();
+    rerender(<UrgenciaPage onContinuar={vi.fn()} onSalir={vi.fn()} onReanudar={vi.fn()} />);
+    planning.treatmentInputs = { is_ruptured: false, wfns_grade: null, fisher_grade: null, patient_age: 40 };
+    rerender(<UrgenciaPage onContinuar={vi.fn()} onSalir={vi.fn()} onReanudar={vi.fn()} />);
+    expect(trabajo.guardar.mock.calls.filter((c) => c[0] === 4)).toHaveLength(1);
   });
 
   it("con sesión y candidatos sin tratamiento empieza en confirmar", () => {

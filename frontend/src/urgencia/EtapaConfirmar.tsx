@@ -21,11 +21,13 @@ export function EtapaConfirmar({ guardar, onConfirmada, onAbrirCompleto }: {
   const [confirmacion, setConfirmacion] = useState<LesionConfirmation | null>(null);
   const [ocupado, setOcupado] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [fueraDeLista, setFueraDeLista] = useState(false);
 
   // Vale cualquier confirmación que traiga candidato (también una marca a
   // mano, que crea uno manual); «sin aneurisma» no dice qué medir.
   const idConfirmado = confirmacion?.candidate_id ?? null;
   const sinCandidato = confirmacion != null && !idConfirmado;
+  const salidaAlCompleto = sinCandidato || fueraDeLista;
   const puede = !!sessionId && !!idConfirmado && !!aneurysmSite && !ocupado;
 
   const continuar = async () => {
@@ -36,7 +38,11 @@ export function EtapaConfirmar({ guardar, onConfirmada, onAbrirCompleto }: {
       // Elegirlo en el store antes de medir: cambiar la elección vacía la
       // morfometría, y la medida de este candidato llega después.
       const idx = allCandidates.findIndex((c) => c.id === idConfirmado);
-      if (idx >= 0) planning.setSelectedCandidate(idx);
+      if (idx < 0) {
+        setFueraDeLista(true);
+        return;
+      }
+      planning.setSelectedCandidate(idx);
       const m = await api.morphometry(sessionId, idConfirmado);
       planning.setMorphometry(m);
       await guardar(2);
@@ -58,12 +64,14 @@ export function EtapaConfirmar({ guardar, onConfirmada, onAbrirCompleto }: {
         <div style={{ fontSize: 12, color: "var(--muted-foreground)", lineHeight: 1.5 }}>
           Elige el candidato que es el aneurisma y márcalo; sin las dos cosas no se avanza.
         </div>
-        <LesionConfirm onConfirmacion={setConfirmacion} />
+        <LesionConfirm onConfirmacion={(c) => { setConfirmacion(c); setFueraDeLista(false); }} />
         <SelectorLocalizacion />
         <ErrorNote>{error}</ErrorNote>
-        {sinCandidato && (
+        {salidaAlCompleto && (
           <div role="status" style={{ fontSize: 12, color: "var(--warning)", lineHeight: 1.5 }}>
-            La confirmación no señala ningún candidato que medir: sigue en la planificación completa.
+            {fueraDeLista
+              ? "El candidato confirmado no está en la lista de esta sesión: no se puede medir aquí."
+              : "La confirmación no señala ningún candidato que medir: sigue en la planificación completa."}
           </div>
         )}
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: "auto" }}>
@@ -71,7 +79,7 @@ export function EtapaConfirmar({ guardar, onConfirmada, onAbrirCompleto }: {
             {ocupado ? "Midiendo…" : "Continuar"}
           </Button>
           <Button variant="ghost" onClick={onAbrirCompleto}>Ninguno es el aneurisma</Button>
-          {sinCandidato && <Button variant="outline" onClick={onAbrirCompleto}>Abrir en planificación completa</Button>}
+          {salidaAlCompleto && <Button variant="outline" onClick={onAbrirCompleto}>Abrir en planificación completa</Button>}
         </div>
       </div>
     </div>

@@ -34,24 +34,32 @@ vi.mock("../store/auth", () => ({ useAuth: () => ({ user: { full_name: "Dra. Pru
 vi.mock("../api/client", () => ({ api }));
 vi.mock("../vtk/Viewer", () => ({ ViewerWorkspace: () => <div data-testid="visor" /> }));
 vi.mock("../components/AttachCaseSheet", () => ({
-  AttachCaseSheet: ({ open }: { open: boolean }) => (open ? <div>hoja-adjuntar</div> : null),
+  AttachCaseSheet: ({ open, onAttached }: { open: boolean; onAttached: (r: unknown) => void }) => (open ? (
+    <div>
+      hoja-adjuntar
+      <button onClick={() => onAttached({ patient: { id: 1, full_name: "Ana Prueba" }, case_id: 2, case_label: "c", imaging_study_id: 3 })}>
+        adjuntar-ok
+      </button>
+    </div>
+  ) : null),
 }));
 
 import { PantallaUnica } from "./PantallaUnica";
 import type { DatosClinicos } from "./FormularioClinico";
 
 const RESULTADO = {
-  recommendation: "Tratamiento endovascular", recommendation_key: "endo", confidence: "Alta",
+  etiqueta: "Tratamiento endovascular",
+  motivos: ["Motivo uno del servidor", "Motivo dos del servidor"],
+  recommendation: "TRATAMIENTO ENDOVASCULAR", recommendation_key: "endo", confidence: "Alta",
   coverage_pct: 90, notes: [], clip_factors: [], endo_factors: [], missing_inputs: [],
-  factors: [
-    { name: "Factor de localización", detail: "AComA", votes: true, direction: "clip", source: "x" },
-    { name: "Factor descriptivo", detail: "64 años", votes: false, direction: "neutral", source: "" },
-  ],
+  factors: [{ name: "Factor interno", detail: "no se muestra", votes: true, direction: "clip", source: "x" }],
   team: null,
 };
 const datos = (d: Partial<DatosClinicos> = {}): DatosClinicos => ({ roto: true, wfns: 2, fisher: 3, edad: 64, ...d });
 const montar = (d = datos(), onDatos = vi.fn()) =>
   render(<PantallaUnica datos={d} onDatos={onDatos} onContinuar={vi.fn()} />);
+
+const ventana = { location: { href: "" }, close: vi.fn() };
 
 beforeEach(() => {
   planning.patient = null;
@@ -61,7 +69,9 @@ beforeEach(() => {
   api.shortReport.mockReset().mockResolvedValue({ pdf_url: "/api/files/informe.pdf" });
   api.getTeamDecision.mockReset().mockResolvedValue({ team_decision: null, decided_by: "", other_text: "" });
   api.setTeamDecision.mockReset().mockImplementation(async (_s: string, t: unknown) => t);
-  vi.stubGlobal("open", vi.fn());
+  ventana.location.href = "";
+  ventana.close.mockClear();
+  vi.stubGlobal("open", vi.fn(() => ventana));
 });
 
 describe("PantallaUnica", () => {
@@ -69,12 +79,13 @@ describe("PantallaUnica", () => {
     const { container } = montar();
     expect(container.textContent).toContain("± 0,5");
   });
-  it("no enseña porcentajes ni PHASES, ni con recomendación", () => {
+  it("no enseña porcentajes ni PHASES, ni con recomendación", async () => {
     planning.treatment = RESULTADO;
     const { container } = montar();
-    expect(screen.getByText(/Tratamiento endovascular/)).toBeTruthy();
-    expect(screen.getByText(/Factor de localización/)).toBeTruthy();
-    expect(screen.queryByText(/Factor descriptivo/)).toBeNull();
+    expect(await screen.findByText(/Tratamiento endovascular/)).toBeTruthy();
+    expect(screen.getByText("Motivo uno del servidor")).toBeTruthy();
+    expect(screen.getByText("Motivo dos del servidor")).toBeTruthy();
+    expect(screen.queryByText(/Factor interno/)).toBeNull();
     expect(container.textContent).not.toContain("%");
     expect(container.textContent).not.toContain("PHASES");
     expect(container.textContent).toContain(
@@ -114,6 +125,55 @@ describe("PantallaUnica", () => {
     montar();
     fireEvent.click(screen.getByRole("button", { name: "Informe corto PDF" }));
     await waitFor(() => expect(api.shortReport).toHaveBeenCalledWith("s1"));
+    await waitFor(() => expect(ventana.location.href).toBe("/api/files/informe.pdf"));
+  });
+  it("si el informe corto falla, se cierra la pestaña y se dice", async () => {
+    api.shortReport.mockRejectedValue(new Error("Falta la lesión"));
+    montar();
+    fireEvent.click(screen.getByRole("button", { name: "Informe corto PDF" }));
+    await waitFor(() => expect(screen.getByText("Falta la lesión")).toBeTruthy());
+    expect(ventana.close).toHaveBeenCalled();
+  });
+  it("si el navegador bloquea la pestaña, ofrece el enlace", async () => {
+    vi.stubGlobal("open", vi.fn(() => null));
+    montar();
+    fireEvent.click(screen.getByRole("button", { name: "Informe corto PDF" }));
+    const enlace = await screen.findByText("Abrir informe corto");
+    expect(enlace.getAttribute("href")).toBe("/api/files/informe.pdf");
+  });
+  it("la recomendación anterior no se queda: si el recálculo falla, error y «Reintentar»", async () => {
+    planning.treatment = RESULTADO;
+    const onDatos = vi.fn();
+    const { rerender } = montar(datos(), onDatos);
+    await waitFor(() => expect(screen.getByText(/Recomendación: Tratamiento endovascular/)).toBeTruthy());
+    api.treatmentDecision.mockReset().mockRejectedValue(new Error("Servidor caído"));
+    rerender(<PantallaUnica datos={datos({ roto: false, wfns: null, fisher: null })} onDatos={onDatos} onContinuar={vi.fn()} />);
+    // Mientras recalcula tampoco se enseña la anterior.
+    expect(screen.queryByText(/Recomendación: Tratamiento endovascular/)).toBeNull();
+    await waitFor(() => expect(screen.getByText("Servidor caído")).toBeTruthy());
+    expect(screen.queryByText(/Recomendación: Tratamiento endovascular/)).toBeNull();
+    expect(planning.setTreatment).toHaveBeenCalledWith(null);
+    api.treatmentDecision.mockReset().mockResolvedValue(RESULTADO);
+    fireEvent.click(screen.getByRole("button", { name: "Reintentar" }));
+    await waitFor(() => expect(api.treatmentDecision).toHaveBeenCalled());
+  });
+  it("la edad no lanza una petición por tecla", async () => {
+    const onDatos = vi.fn();
+    const { rerender } = montar(datos({ edad: 6 }), onDatos);
+    await waitFor(() => expect(api.treatmentDecision).toHaveBeenCalledTimes(1));
+    rerender(<PantallaUnica datos={datos({ edad: 64 })} onDatos={onDatos} onContinuar={vi.fn()} />);
+    rerender(<PantallaUnica datos={datos({ edad: 645 })} onDatos={onDatos} onContinuar={vi.fn()} />);
+    expect(api.treatmentDecision).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(api.treatmentDecision).toHaveBeenCalledTimes(2));
+    expect(api.treatmentDecision.mock.calls[1]![0].patient_age).toBe(645);
+  });
+  it("si falla guardar la sesión tras asignar el paciente, lo dice", async () => {
+    api.saveSession.mockRejectedValue(new Error("sin red"));
+    montar();
+    fireEvent.click(screen.getByRole("button", { name: "Asignar paciente" }));
+    fireEvent.click(screen.getByText("adjuntar-ok"));
+    await waitFor(() => expect(screen.getByText(/no se pudo guardar la sesión/)).toBeTruthy());
+    expect(planning.setPatient).toHaveBeenCalled();
   });
   it("la decisión del equipo se guarda sin rellenar «quién decide» con el usuario", async () => {
     montar();

@@ -917,6 +917,14 @@ export function MeshView({
     // lateral sin remontarla, así que el lienzo tiene que seguir a su celda
     // (y no tocarse con el recuadro a 0: ver followContainer).
     const stopFollowing = followContainer(container, fsrw);
+    // El navegador puede quitarle el contexto WebGL al lienzo (demasiados
+    // abiertos, memoria de la GPU) y devolvérselo luego. Al recuperarlo,
+    // vtk.js solo libera sus recursos (OpenGL/RenderWindow.restoreContext,
+    // que escucha antes que esto) y no dibuja: la escena seguía entera pero
+    // el lienzo quedaba en negro, cubo incluido, hasta el siguiente render.
+    const lienzo: HTMLCanvasElement | null = fsrw.getApiSpecificRenderWindow()?.getCanvas?.() ?? null;
+    const alRecuperarContexto = () => renderWindow.render();
+    lienzo?.addEventListener("webglcontextrestored", alRecuperarContexto);
 
     // Dos luces que siguen la cámara: una principal y un relleno opuesto al 35 %.
     // Con la única luz de cabeza de vtk.js el lado en sombra del vaso era negro y
@@ -1641,6 +1649,7 @@ export function MeshView({
       container.removeEventListener("dblclick", dobleClicEnRecorrido, { capture: true });
       soltarMirada();
       stopFollowing();
+      lienzo?.removeEventListener("webglcontextrestored", alRecuperarContexto);
       pickSub.unsubscribe();
       camSub.unsubscribe();
       overlaySub.unsubscribe();

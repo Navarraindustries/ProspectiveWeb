@@ -86,6 +86,9 @@ interface PlanningState {
   urgencia: boolean;
   /** Cuándo se abrió la urgencia (ISO; sin zona = UTC). Etiqueta y cabecera. */
   urgenciaAbiertaEn: string | null;
+  /** La referencia de una urgencia reabierta (la del informe corto y la lista);
+   *  null en una recién abierta, cuya referencia es el principio de su sesión. */
+  urgenciaRef: string | null;
   series: SeriesInfo | null;
   /** Todas las series del estudio cargado, para poder cambiar de una a otra.
    *  Vivía en el estado local del panel de carga, que solo lo rellenaba al
@@ -383,8 +386,9 @@ interface PlanningState {
   setCase: (id: number | null, label?: string) => void;
   setImagingStudyId: (id: number | null) => void;
   setSession: (id: string | null) => void;
-  /** Marca la sesión del store como urgencia abierta en `abiertaEn`. */
-  marcarUrgencia: (abiertaEn: string | null) => void;
+  /** Marca la sesión del store como urgencia abierta en `abiertaEn` (y, al
+   *  reabrirla, con la referencia que trae del servidor). */
+  marcarUrgencia: (abiertaEn: string | null, ref?: string | null) => void;
   setSeries: (s: SeriesInfo | null) => void;
   setSeriesList: (s: SeriesInfo[]) => void;
   setPreviewBand: (b: [number, number] | null) => void;
@@ -549,9 +553,11 @@ export function PlanningProvider({ children }: { children: ReactNode }) {
   const [sessionId, setSession] = useState<string | null>(null);
   const [urgencia, setUrgencia] = useState(false);
   const [urgenciaAbiertaEn, setUrgenciaAbiertaEn] = useState<string | null>(null);
-  const marcarUrgencia = useCallback((abiertaEn: string | null) => {
+  const [urgenciaRef, setUrgenciaRef] = useState<string | null>(null);
+  const marcarUrgencia = useCallback((abiertaEn: string | null, ref: string | null = null) => {
     setUrgencia(true);
     setUrgenciaAbiertaEn(abiertaEn);
+    setUrgenciaRef(ref || null);
   }, []);
   const [series, setSeries] = useState<SeriesInfo | null>(null);
   const [seriesList, setSeriesList] = useState<SeriesInfo[]>([]);
@@ -951,6 +957,7 @@ export function PlanningProvider({ children }: { children: ReactNode }) {
     setSession(null);
     setUrgencia(false);
     setUrgenciaAbiertaEn(null);
+    setUrgenciaRef(null);
     setSeries(null);
     setSeriesList([]);
     setOrientationManual(null);
@@ -992,7 +999,7 @@ export function PlanningProvider({ children }: { children: ReactNode }) {
   return (
     <PlanningContext.Provider
       value={{
-        patient, caseId, caseLabel, imagingStudyId, sessionId, urgencia, urgenciaAbiertaEn, marcarUrgencia, series, previewBand, previewMeshUrl, segmentation, candidates, rejectedCandidates, allCandidates,
+        patient, caseId, caseLabel, imagingStudyId, sessionId, urgencia, urgenciaAbiertaEn, urgenciaRef, marcarUrgencia, series, previewBand, previewMeshUrl, segmentation, candidates, rejectedCandidates, allCandidates,
         selectedCandidate, morphoInvalidatedNotice, morphometry, aneurysmSite, setAneurysmSite, treatment, deviceMeshes,
         centerlineMesh, centerline, setCenterline, obliqueWalk, setObliqueWalk, recorridoVaso, setRecorridoVaso, segmentando, setSegmentando, centerlineArcMm, stentMap, setStentMap, mprWl, restoreWl, takeRestoredWl, pickMode, clSource, clTarget, stentSac, neckOrigin, neckDome,
         annotations, annotationDraft, selectedAnnotation, annotationsSync, annotationsFlushRef, annotationsLoadedRef, annotationsLoadState, noteFocusRequest, neckRim, scissorsPoints, scissorsPreview, scissorsKeepSide, perforators, visiblePerforators, perforatorZones, clipRehearsal, clipField, showClipField, placedClips, plannedClips, clipPlan, setClipPlan, fieldClips, fieldMeshOnScreen, clipsTabActive, selectedClipKey, clipParts, sacFrame, setSacFrame, cropCenter, lesionMark, setLesionMark, followup, setFollowup, erasePick, boxCut, setBoxCut, cropRadius, cropInvert, trajEntry, trajTarget, trajSaved, setTrajSaved: setTrajSavedConCambios, trajectorySavedAt, setTrajectorySavedAt, pickMiss, setPickMiss, reportUrls, setReportUrls, morphoOverlay, showRejectedIn3d, captureViewport, captureCase, setCaptureCase, viewerRecording, setViewerRecording, centerOnLesion, sceneFramer, dirty,

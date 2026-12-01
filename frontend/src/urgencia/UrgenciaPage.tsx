@@ -147,7 +147,12 @@ export function UrgenciaPage({ onContinuar, onAbrirCompleto, onSalir }: {
         <div data-testid="etapa-urgencia" hidden>{etapa}</div>
         <div style={{ display: "grid", gap: 14, marginBottom: 16 }}>
           {/* Cabecera y etapas, en todas las etapas de la página. */}
-          <CabeceraUrgencia nombre={planning.urgencia ? planning.patient?.full_name : null} abiertaEn={planning.urgenciaAbiertaEn} />
+          <CabeceraUrgencia
+            nombre={planning.urgencia ? planning.patient?.full_name : null}
+            abiertaEn={planning.urgenciaAbiertaEn}
+            // Recién abierta, el primer guardado apunta como referencia el principio de su sesión.
+            referencia={planning.urgenciaRef ?? sessionId?.slice(0, 8)}
+          />
           <BarraEtapas
             etapa={etapa}
             paso={pasoVisible}

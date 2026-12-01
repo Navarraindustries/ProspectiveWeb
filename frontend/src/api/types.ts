@@ -555,6 +555,8 @@ export interface UrgenciaItem {
   max_diameter_mm: number | null;
   /** Etiqueta de la vía recomendada, sin cifras. */
   recomendacion: string | null;
+  /** La referencia del informe corto (`urgencia.ref`); sin ella, el id de la fila. */
+  ref: string;
 }
 
 /** Nuevo nombre de una sesión guardada (1–256 caracteres, sin espacios en los extremos). */
@@ -2028,6 +2030,8 @@ export interface SessionRestoreResult {
   created_at?: string | null;
   /** Cuándo se abrió la urgencia; en una anterior a guardarla, `created_at`. Sin zona, en UTC. */
   abierta_en?: string | null;
+  /** La referencia del informe corto (`urgencia.ref`, no cambia al reabrir); sin ella, el id de la fila. */
+  ref?: string;
   /** La localización elegida, también «Desconocida / No especificada»; null si no hay. */
   site?: string | null;
   /* Lo hecho después de detectar (familia S); null = no se hizo. */

@@ -308,14 +308,15 @@ describe("PantallaUnica", () => {
       "Ø máx7,2 ± 0,5 mm", "Cuello3,1 ± 0,5 mm", "DNR1,90 ± 0,40", "AR2,10 ± 0,40",
     ]);
   });
-  it("sin cuello válido: el cuello dice que no se midió y cómo medirlo; DNR y AR, que no hay cuello", () => {
+  it("sin cuello válido: el cuello dice que no se midió, DNR y AR que no hay cuello, y los tres cómo medirlo (como el PDF)", () => {
     const antes = planning.morphometry;
     planning.morphometry = { ...antes, neck_valid: false };
     try {
       const { container } = montar();
       const tarjetas = Array.from(container.querySelectorAll("[data-tarjeta]")).map((t) => t.textContent);
       expect(tarjetas).toEqual([
-        "Ø máx7,2 ± 0,5 mm", "CuelloNo medidoMárcalo en el flujo completo", "DNRSin cuello", "ARSin cuello",
+        "Ø máx7,2 ± 0,5 mm", "CuelloNo medidoMárcalo en el flujo completo",
+        "DNRSin cuelloMárcalo en el flujo completo", "ARSin cuelloMárcalo en el flujo completo",
       ]);
     } finally {
       planning.morphometry = antes;

@@ -10484,6 +10484,12 @@ export interface components {
             patient_id?: number | null;
             /** @description La lista editable de clips colocados y su verificación */
             placed_clips?: components["schemas"]["PlacedClipsState"] | null;
+            /**
+             * Ref
+             * @description La referencia de la sesión (`urgencia.ref`, la apunta el primer guardado de una urgencia y no cambia al reabrir); sin ella, los 8 primeros caracteres del id de su fila guardada (o de la sesión, si no tiene). La del informe corto.
+             * @default
+             */
+            ref: string;
             /** @description Enlaces al PDF y al SR ya generados, si siguen en disco */
             report_urls?: components["schemas"]["ReportUrls"] | null;
             /**
@@ -11530,6 +11536,12 @@ export interface components {
              * @description Etiqueta de la vía recomendada, sin cifras
              */
             recomendacion?: string | null;
+            /**
+             * Ref
+             * @description La referencia del informe corto (`urgencia.ref`); sin ella, el id de la fila
+             * @default
+             */
+            ref: string;
             /** Session Id */
             session_id: string;
         };

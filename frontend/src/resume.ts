@@ -59,7 +59,9 @@ export async function rehydrateSession(
   // sesión del store si la lleva, y pone en la cabecera cuándo se abrió.
   // La hora es la de apertura (la misma de la etiqueta y de la lista); en una
   // urgencia antigua el servidor ya devuelve la del primer guardado.
-  if (r.urgencia) planning.marcarUrgencia(r.abierta_en ?? r.created_at ?? null);
+  // Y su referencia, la que apuntó el primer guardado: «Abrir» da otro id a la
+  // sesión viva, pero la cabecera, la lista y el informe corto dicen la misma.
+  if (r.urgencia) planning.marcarUrgencia(r.abierta_en ?? r.created_at ?? null, r.ref ?? null);
   // La localización también vuelve cuando es «Desconocida» (la medida la da como
   // null) o cuando aún no se midió: sin esto el selector arrancaba vacío.
   if (r.site && (ANEURYSM_LOCATIONS as readonly string[]).concat(LEGACY_BASILAR).includes(r.site)) {

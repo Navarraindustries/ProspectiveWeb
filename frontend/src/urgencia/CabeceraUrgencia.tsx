@@ -1,7 +1,9 @@
 /* Cabecera de la pantalla de urgencia: «Urgencia», quién es el paciente (o
    que aún no se sabe), cuándo se abrió y cuánto lleva abierta, con un reloj
    que avanza cada segundo. La hora es la de apertura del store
-   (`urgenciaAbiertaEn`), la misma que la lista, la etiqueta y el informe corto. */
+   (`urgenciaAbiertaEn`), la misma que la lista, la etiqueta y el informe corto.
+   Al final, la referencia de la urgencia («ref 1a2b3c4d»), la que imprime el
+   informe corto y enseña la lista: lo que une el papel con la pantalla. */
 import { useEffect, useState } from "react";
 import { desdeServidor, diaYHora } from "../lib/fecha";
 
@@ -30,10 +32,15 @@ function useAhora(activo: boolean): number {
   return ahora;
 }
 
-export function CabeceraUrgencia({ nombre, abiertaEn }: {
+/** Las lecturas de la cabecera (el reloj, la referencia): mono, cifras tabulares. */
+const LECTURA = { fontFamily: "var(--font-mono)", fontVariantNumeric: "tabular-nums" } as const;
+
+export function CabeceraUrgencia({ nombre, abiertaEn, referencia }: {
   /** El nombre del paciente asignado, o null si aún no lo tiene. */
   nombre: string | null | undefined;
   abiertaEn: string | null | undefined;
+  /** La referencia del informe corto; sin ella no se pinta. */
+  referencia?: string | null;
 }) {
   const cuando = diaYHora(abiertaEn);
   const desde = abiertaEn ? desdeServidor(abiertaEn).getTime() : NaN;
@@ -54,12 +61,13 @@ export function CabeceraUrgencia({ nombre, abiertaEn }: {
         {cuando && !Number.isNaN(desde) && (
           <>
             {` · abierta ${cuando} · `}
-            <span style={{ fontFamily: "var(--font-mono)", color: "var(--foreground)", fontVariantNumeric: "tabular-nums" }}>
+            <span style={{ ...LECTURA, color: "var(--foreground)" }}>
               {transcurrido(ahora - desde)}
             </span>
             {" transcurridos"}
           </>
         )}
+        {referencia && <>{" · "}<span style={LECTURA}>{`ref ${referencia}`}</span></>}
       </span>
     </header>
   );

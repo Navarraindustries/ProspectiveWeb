@@ -49,6 +49,16 @@ describe("CabeceraUrgencia", () => {
     expect(texto).not.toContain("abierta");
     expect(texto).not.toContain("transcurridos");
   });
+  it("lleva la referencia del informe corto, pequeña y en mono", () => {
+    render(<CabeceraUrgencia nombre={null} abiertaEn={abierta} referencia="ab12cd34" />);
+    const ref = screen.getByText("ref ab12cd34");
+    expect(ref).toHaveStyle({ fontFamily: "var(--font-mono)" });
+    expect(ref.closest("[data-testid='cabecera-urgencia']")).toBeTruthy();
+  });
+  it("sin referencia no pinta «ref»", () => {
+    render(<CabeceraUrgencia nombre={null} abiertaEn={abierta} />);
+    expect(screen.getByTestId("cabecera-urgencia").textContent).not.toContain("ref ");
+  });
   it("una hora del servidor sin zona se lee como UTC (la misma cadena que la lista)", () => {
     render(<CabeceraUrgencia nombre={null} abiertaEn="2026-11-30T23:48:00" />);
     expect(screen.getByTestId("cabecera-urgencia").textContent).toContain(`abierta ${diaYHora("2026-11-30T23:48:00")}`);

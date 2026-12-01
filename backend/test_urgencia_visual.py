@@ -82,6 +82,43 @@ def test_guardar_sobre_el_origen_conserva_la_apertura():
     assert admin.post(f"/api/sessions/{viva}/restore").json()["abierta_en"].startswith("2026-11-30T22:48:00")
 
 
+# ── Referencia única (revisión final, I1) ─────────────────────────────────── #
+
+def _item(sid: str) -> dict:
+    return next(i for i in admin.get("/api/sessions/urgencias").json() if i["session_id"] == sid)
+
+
+def test_la_referencia_viaja_en_restore_reopen_y_lista():
+    sid = _con_malla()
+    _guardar(admin, sid)
+    assert _item(sid)["ref"] == sid[:8]
+    viva = admin.post(f"/api/sessions/{sid}/restore").json()
+    assert viva["ref"] == sid[:8]
+    assert admin.post(f"/api/sessions/{viva['session_id']}/reopen").json()["ref"] == sid[:8]
+
+
+def test_abrir_y_guardar_no_cambia_la_referencia():
+    sid = _con_malla()
+    _guardar(admin, sid)
+    viva = admin.post(f"/api/sessions/{sid}/restore").json()["session_id"]
+    _guardar(admin, viva)                 # la fila pasa al id nuevo
+    assert _item(viva)["ref"] == sid[:8]
+    otra = admin.post(f"/api/sessions/{viva}/restore").json()
+    assert otra["ref"] == sid[:8]
+    _guardar(admin, otra["session_id"])
+    assert _item(otra["session_id"])["ref"] == sid[:8]
+
+
+def test_guardar_sin_la_marca_una_urgencia_reabierta_conserva_la_referencia():
+    """«Guardar progreso» del flujo completo no manda `urgencia`: la fila ya lo es."""
+    sid = _con_malla()
+    _guardar(admin, sid)
+    viva = admin.post(f"/api/sessions/{sid}/restore").json()["session_id"]
+    r = admin.post("/api/sessions/save", json={"session_id": viva, "current_step": 3})
+    assert r.status_code == 200, r.text
+    assert _item(viva)["ref"] == sid[:8]
+
+
 # ── Localización al reabrir ───────────────────────────────────────────────── #
 
 def _con_sitio(sitio: str) -> str:

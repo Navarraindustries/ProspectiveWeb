@@ -77,6 +77,12 @@ export function ListaUrgencias({ onAbrir, onDescartada }: {
               <Icon name="STATUS_WARN" size={13} />
               <span className="fc-fila-mono">{hora(u.abierta_en ?? u.created_at)}</span>
               <b>{ESTADOS[u.estado]}</b>
+              {/* La referencia del informe corto: la misma en el papel y en la cabecera. */}
+              {u.ref && (
+                <span style={{ fontFamily: "var(--font-mono)", fontSize: "var(--text-micro)", color: "var(--muted-foreground)" }}>
+                  {`ref ${u.ref}`}
+                </span>
+              )}
               <span style={{ flex: 1, minWidth: 0, color: "var(--muted-foreground)" }}>{datos}</span>
               <Button size="sm" onClick={() => onAbrir(u.session_id)}>Abrir</Button>
               <Button size="sm" variant="outline" onClick={() => setDescartar(u.session_id)}>Descartar</Button>

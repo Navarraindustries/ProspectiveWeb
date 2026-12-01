@@ -25,6 +25,17 @@ _ROMANO = {1: "I", 2: "II", 3: "III", 4: "IV", 5: "V"}
 _DECISION_EQUIPO = {"clipaje": "Clipaje", "endovascular": "Endovascular",
                     "vigilar": "Vigilar", "otra": "Otra"}
 
+#: Clave del estado donde el primer guardado de una urgencia apunta su referencia.
+REF_KEY = "urgencia.ref"
+
+
+def referencia(guardada: str | None, id_de_la_fila: str) -> str:
+    """Lo que une el papel con la pantalla y la lista: la referencia que apuntó
+    el primer guardado (viaja en el snapshot, así que «Abrir» no la cambia);
+    sin ella (una sesión de antes, o una normal), los 8 primeros caracteres del
+    id de su fila guardada, que es el que ya imprimía el informe."""
+    return (guardada or "").strip() or id_de_la_fila[:8]
+
 
 @dataclass
 class InformeCorto:
@@ -39,8 +50,10 @@ class InformeCorto:
     recomendacion: str
     motivos: list[str] = field(default_factory=list)
     decision_equipo: str | None = None
-    #: Los 8 primeros caracteres del id de sesión: lo que une el papel con la pantalla.
+    #: La referencia de la sesión (`referencia`): lo que une el papel con la pantalla.
     referencia: str = ""
+    #: Es una urgencia (vía rápida): solo entonces lleva la etiqueta y la apertura.
+    urgencia: bool = False
     #: Cuándo se abrió la urgencia (hora local del servidor); None si no consta.
     abierta: datetime | None = None
     #: Lo que la decisión echó en falta (nombres, sin cifras).
@@ -194,7 +207,10 @@ def datos_informe_corto(session_id: str, db: Session, imagen_png: bytes | None =
         raise ValueError("Falta la recomendación: sin ella no hay informe.")
     entradas = stored_inputs(session_id)
 
+    from services.sessions import read_state
+
     ps = session_row(db, session_id)
+    urgencia = bool(ps is not None and ps.urgencia)
     paciente = db.get(Patient, ps.patient_id) if ps is not None and ps.patient_id else None
     estudio, calidad = _estudio_y_calidad(session_id)
     equipo = dec.team
@@ -219,18 +235,23 @@ def datos_informe_corto(session_id: str, db: Session, imagen_png: bytes | None =
         recomendacion=recomendacion,
         motivos=motivos_de(dec),
         decision_equipo=decision_equipo,
-        referencia=session_id[:8],
-        abierta=_apertura(session_id, ps),
+        referencia=referencia(read_state(session_id, REF_KEY, ""),
+                              ps.session_id if ps is not None else session_id),
+        urgencia=urgencia,
+        # Una sesión normal no se «abre» como urgencia: sin apertura ni su hora.
+        abierta=_apertura(session_id, ps) if urgencia else None,
         faltan=list(dec.missing_inputs),
         imagen_png=imagen_png,
-        hora_abierta=(hora_abierta or "").strip() or None,
+        hora_abierta=((hora_abierta or "").strip() or None) if urgencia else None,
         hora_generada=(hora_generada or "").strip() or None,
     )
 
 
-#: Las medidas que dependen de marcar el cuello: sin él el informe remite al flujo completo.
-_DEL_CUELLO = ("Cuello", "DNR", "AR")
+#: Lo que falta porque no se marcó el cuello, con el mismo texto que la
+#: pantalla (`PantallaUnica`: la cifra arriba, «Márcalo en el flujo completo» debajo).
 NO_MEDIDO_REMITE = "No medido: márcalo en el flujo completo"
+SIN_CUELLO_REMITE = "Sin cuello: márcalo en el flujo completo"
+_REMITE = {"Cuello": NO_MEDIDO_REMITE, "DNR": SIN_CUELLO_REMITE, "AR": SIN_CUELLO_REMITE}
 
 
 def _imagen(png: bytes, ancho_max, alto_max, hueco_min=0, reserva=0):
@@ -316,14 +337,21 @@ def pdf_informe_corto(d: InformeCorto, out: Path) -> None:
     # sin ellas, la hora local del servidor.
     generado = d.hora_generada or _hora_local(
         d.fecha.astimezone(timezone.utc).replace(tzinfo=None)).strftime("%d/%m %H:%M")
-    abierta = d.hora_abierta or (f"{d.abierta:%d/%m %H:%M}" if d.abierta else None)
-    ident = f"Urgencia {abierta} · ref {d.referencia}" if abierta else f"Urgencia · ref {d.referencia}"
+    # La etiqueta de urgencia y la apertura, solo en una urgencia: una sesión
+    # normal (el informe corto desde el informe completo) dice «Sesión».
+    titulo = "Informe corto de urgencia" if d.urgencia else "Informe corto"
+    if d.urgencia:
+        abierta = d.hora_abierta or (f"{d.abierta:%d/%m %H:%M}" if d.abierta else None)
+        ident = f"Urgencia {abierta} · ref {d.referencia}" if abierta else f"Urgencia · ref {d.referencia}"
+        horas = f"Abierta: {abierta or 'sin registrar'} · Generado: {generado}"
+    else:
+        ident, horas = f"Sesión · ref {d.referencia}", f"Generado: {generado}"
 
     story = [
         Spacer(1, 0.2 * cm),
-        P("Informe corto de urgencia", h1),
+        P(titulo, h1),
         P(ident, normal),
-        P(f"Abierta: {abierta or 'sin registrar'} · Generado: {generado}", chico),
+        P(horas, chico),
         HRFlowable(width="100%", thickness=1.5, color=azul, spaceBefore=3, spaceAfter=4),
         P(d.paciente, normal),
         P("Estudio", h2),
@@ -333,7 +361,7 @@ def pdf_informe_corto(d: InformeCorto, out: Path) -> None:
         P(f"Confirmada por: {d.confirmada_por}"),
         P("Medidas", h2),
     ]
-    filas = [[P(k), P(NO_MEDIDO_REMITE if v == "No medido" and k in _DEL_CUELLO else v)]
+    filas = [[P(k), P(_REMITE[k] if v == "No medido" and k in _REMITE else v)]
              for k, v in d.medidas]
     tabla = Table(filas, colWidths=[4 * cm, 10 * cm])
     tabla.setStyle(TableStyle([("LINEBELOW", (0, 0), (-1, -1), 0.3, gris),
@@ -375,7 +403,7 @@ def pdf_informe_corto(d: InformeCorto, out: Path) -> None:
         canvas.rect(0, h - 1.4 * cm, w, 1.4 * cm, fill=1, stroke=0)
         canvas.setFillColor(colors.white)
         canvas.setFont("Helvetica-Bold", 9)
-        canvas.drawString(2 * cm, h - 0.9 * cm, "PROSPECTIVE  |  Informe corto de urgencia")
+        canvas.drawString(2 * cm, h - 0.9 * cm, f"PROSPECTIVE  |  {titulo}")
         canvas.setFont("Helvetica", 8)
         canvas.drawRightString(w - 2 * cm, h - 0.9 * cm, f"ref {d.referencia}")
         canvas.setFillColor(azul_oscuro)
@@ -388,5 +416,5 @@ def pdf_informe_corto(d: InformeCorto, out: Path) -> None:
     out.parent.mkdir(parents=True, exist_ok=True)
     SimpleDocTemplate(str(out), pagesize=A4, leftMargin=2 * cm, rightMargin=2 * cm,
                       topMargin=2.2 * cm, bottomMargin=1.6 * cm,
-                      title="Informe corto de urgencia").build(
+                      title=titulo).build(
         story, onFirstPage=plantilla, onLaterPages=plantilla)

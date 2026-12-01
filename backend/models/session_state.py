@@ -194,6 +194,14 @@ class SessionRestoreResult(BaseModel):
             "guardarla, `created_at`. Sin zona, en UTC. null si no es una urgencia con fila."
         ),
     )
+    ref: str = Field(
+        "",
+        description=(
+            "La referencia de la sesión (`urgencia.ref`, la apunta el primer guardado de "
+            "una urgencia y no cambia al reabrir); sin ella, los 8 primeros caracteres del "
+            "id de su fila guardada (o de la sesión, si no tiene). La del informe corto."
+        ),
+    )
     site: str | None = Field(
         None,
         description=(
@@ -237,6 +245,7 @@ class UrgenciaItem(BaseModel):
     calidad: str | None = Field(None, description="Nivel del semáforo de calidad del estudio; null si no consta")
     max_diameter_mm: float | None = None
     recomendacion: str | None = Field(None, description="Etiqueta de la vía recomendada, sin cifras")
+    ref: str = Field("", description="La referencia del informe corto (`urgencia.ref`); sin ella, el id de la fila")
 
 
 class SavedSessionDeleted(BaseModel):

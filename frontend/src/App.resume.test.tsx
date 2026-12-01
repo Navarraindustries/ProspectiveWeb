@@ -242,6 +242,13 @@ describe("a qué pantalla vuelve una sesión restaurada", () => {
     });
     expect(result.current.urgenciaAbiertaEn).toBe("2026-11-30T22:48:00");
   });
+  it("restaurar una urgencia trae su referencia (la del informe corto)", async () => {
+    const { result } = montar();
+    await act(async () => {
+      await rehydrateSession(result.current, restored({ urgencia: true, current_step: 4, ref: "ab12cd34" }));
+    });
+    expect(result.current.urgenciaRef).toBe("ab12cd34");
+  });
   it("sin hora de apertura (respuesta antigua) usa created_at", async () => {
     const { result } = montar();
     await act(async () => {

@@ -15,7 +15,7 @@ import { ListaUrgencias } from "./ListaUrgencias";
 
 const item = (extra: Partial<UrgenciaItem> = {}): UrgenciaItem => ({
   session_id: "u-1", created_at: "2026-11-30T09:05:00", abierta_en: "2026-11-30T09:05:00", estado: "sin_segmentar",
-  calidad: null, max_diameter_mm: null, recomendacion: null, ...extra,
+  calidad: null, max_diameter_mm: null, recomendacion: null, ref: "u1ref000", ...extra,
 });
 
 beforeEach(() => { vi.clearAllMocks(); });
@@ -58,6 +58,13 @@ describe("ListaUrgencias", () => {
     render(<ListaUrgencias onAbrir={vi.fn()} />);
     expect(await screen.findByText(diaYHora("2026-11-30T22:48:00")!)).toBeTruthy();
     expect(screen.queryByText(diaYHora("2026-11-30T22:52:00")!)).toBeNull();
+  });
+
+  it("cada fila lleva la referencia del informe corto, en mono", async () => {
+    urgencias.mockResolvedValue([item({ ref: "ab12cd34" })]);
+    render(<ListaUrgencias onAbrir={vi.fn()} />);
+    const ref = await screen.findByText("ref ab12cd34");
+    expect(ref).toHaveStyle({ fontFamily: "var(--font-mono)" });
   });
 
   it("al descartar avisa con el id", async () => {

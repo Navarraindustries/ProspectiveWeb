@@ -791,7 +791,11 @@ Los cálculos son los del flujo completo: no hay fórmulas ni umbrales propios.
   - Si el motor calculó sin algún dato, la recomendación lo avisa («Con datos
     incompletos: faltan localización y cuello…») con lo que le faltó.
   - El informe corto lleva la referencia de la urgencia, la imagen del visor y
-    la hora de apertura.
+    la hora de apertura. La referencia (`urgencia.ref`) la apunta el primer
+    guardado y viaja en el snapshot: reabrir y guardar no la cambia, y la
+    enseñan también la cabecera y la lista (`SessionRestoreResult.ref`,
+    `UrgenciaItem.ref`). El informe corto de una sesión normal dice «Sesión ·
+    ref …», sin la etiqueta de urgencia ni la hora de apertura.
   - Descartar una urgencia que se tiene abierta cierra esa copia viva con el
     descarte (`DELETE /api/sessions/saved/{id}`, `vivas_cerradas`).
 

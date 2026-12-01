@@ -33,8 +33,12 @@ import type { ExtraGuardado } from "./useUrgencia";
 /** La edad se teclea: el recálculo espera a que se deje de escribir. */
 const ESPERA_EDAD_MS = 400;
 
-/** El cuello no se mide solo en la vía rápida: se marca a mano en Morfometría. */
-const NO_MEDIDO = { value: "No medido", nota: "Márcalo en el flujo completo" } as const;
+/** El cuello no se mide solo en la vía rápida: se marca a mano en Morfometría.
+ *  Lo mismo que el informe corto (`NO_MEDIDO_REMITE` y `SIN_CUELLO_REMITE` en
+ *  services/informe_corto.py), aquí con la cifra arriba y la nota debajo. */
+const REMITE = "Márcalo en el flujo completo";
+const NO_MEDIDO = { value: "No medido", nota: REMITE } as const;
+const SIN_CUELLO = { value: "Sin cuello", nota: REMITE } as const;
 
 export function PantallaUnica({ datos, onDatos, onContinuar, guardar, onRecomendacion, onDecisionEquipo, guardadoFallido = false }: {
   /** Los datos clínicos viven en la página y sobreviven al cambio de etapa. */
@@ -174,10 +178,10 @@ export function PantallaUnica({ datos, onDatos, onContinuar, guardar, onRecomend
                   : <Metric tarjeta sinDato label="Cuello" {...NO_MEDIDO} />}
                 {cuelloOk
                   ? <Metric tarjeta label="DNR" value={cifra(m.dnr, 2)} margin={margenTexto(mg?.dnr, 2)} />
-                  : <Metric tarjeta sinDato label="DNR" value="Sin cuello" />}
+                  : <Metric tarjeta sinDato label="DNR" {...SIN_CUELLO} />}
                 {cuelloOk
                   ? <Metric tarjeta label="AR" value={cifra(m.ar, 2)} margin={margenTexto(mg?.ar, 2)} />
-                  : <Metric tarjeta sinDato label="AR" value="Sin cuello" />}
+                  : <Metric tarjeta sinDato label="AR" {...SIN_CUELLO} />}
               </div>
             </Card>
           )}

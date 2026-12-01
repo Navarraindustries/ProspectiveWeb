@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const planning = vi.hoisted(() => ({
   urgencia: false,
   urgenciaAbiertaEn: null as string | null,
+  urgenciaRef: null as string | null,
   sessionId: null as string | null,
   treatment: null as unknown,
   candidates: [] as unknown[],
@@ -73,7 +74,7 @@ const sinGuardar = () => {
 
 beforeEach(() => {
   Object.assign(planning, {
-    urgencia: false, urgenciaAbiertaEn: null, sessionId: null, treatment: null, candidates: [],
+    urgencia: false, urgenciaAbiertaEn: null, urgenciaRef: null, sessionId: null, treatment: null, candidates: [],
     series: null, segmentation: null, treatmentInputs: null,
   });
   planning.setTreatmentInputs.mockClear(); planning.reset.mockClear(); planning.marcarUrgencia.mockClear();
@@ -235,6 +236,16 @@ describe("UrgenciaPage", () => {
     expect(cabecera).toContain("Paciente sin identificar");
     expect(cabecera).toMatch(/abierta \d{2}\/\d{2} \d{2}:\d{2}/);
     expect(cabecera).toContain("transcurridos");
+  });
+
+  it("la cabecera lleva la referencia de la urgencia; recién abierta, la de su sesión", () => {
+    urgenciaEnStore({ candidates: [{}], urgenciaRef: "ab12cd34" });
+    const { unmount } = montar();
+    expect(screen.getByTestId("cabecera-urgencia").textContent).toContain("ref ab12cd34");
+    unmount();
+    urgenciaEnStore({ candidates: [{}], urgenciaRef: null, sessionId: "0123456789abcdef" });
+    montar();
+    expect(screen.getByTestId("cabecera-urgencia").textContent).toContain("ref 01234567");
   });
 
   it("la barra de etapas sigue la etapa de la página y el paso de la cadena", () => {

@@ -36,6 +36,7 @@ from services.sessions import (
     live_session_expires_at, session_dir, saved_session_dir, _read_state_map,
 )
 from services.errores import mensaje_error
+from services.informe_corto import REF_KEY, referencia
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/sessions", tags=["sessions"])
@@ -273,6 +274,17 @@ def save_session(
         if abierta.tzinfo is not None:
             abierta = abierta.astimezone(timezone.utc).replace(tzinfo=None)
         write_state(req.session_id, ABIERTA_EN_KEY, abierta.isoformat())
+    # Y su referencia (la del informe corto, la cabecera y la lista), igual: una
+    # vez y en el snapshot. «Abrir» da a la sesión viva un id nuevo y guardar
+    # sobre el origen pasa la fila a ese id; la referencia no se mueve. Sin ella
+    # (una urgencia de antes), la del id de su fila, el que ya se imprimía.
+    # Cuenta también un guardado sin la marca («Guardar progreso» del flujo
+    # completo) de una fila que ya es urgencia.
+    fila = ps or origen_ps
+    if ((req.urgencia or (fila is not None and fila.urgencia))
+            and not read_state(req.session_id, REF_KEY, "")):
+        write_state(req.session_id, REF_KEY,
+                    referencia(None, fila.session_id if fila is not None else req.session_id))
     # Snapshot the whole session dir (volume + meshes + state) into the durable
     # store so it survives the TTL purge and can be rehydrated on resume.
     try:
@@ -449,6 +461,7 @@ async def list_urgencias(
         items.append(UrgenciaItem(
             session_id=ps.session_id, created_at=ps.created_at,
             abierta_en=_abierta_en(estado.get(ABIERTA_EN_KEY), ps.created_at), estado=situacion,
+            ref=referencia(estado.get(REF_KEY), ps.session_id),
             calidad=calidad, max_diameter_mm=ps.max_diameter_mm, recomendacion=recomendacion,
         ))
     return items
@@ -751,6 +764,7 @@ def _armar_resultado(sid: str, ps: "PlanningSession | None", db: Session, *,
         abierta_en=(_abierta_en(read_state(sid, ABIERTA_EN_KEY, ""), ps.created_at)
                     if ps and ps.urgencia else None),
         site=read_state(sid, "clinical.site", "") or None,
+        ref=referencia(read_state(sid, REF_KEY, ""), ps.session_id if ps else sid),
         **_restored_work(sid, ps, db),
     )
 

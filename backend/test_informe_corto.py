@@ -215,9 +215,16 @@ def _abierta_local(iso_utc: str) -> str:
     return _hora_local(datetime.fromisoformat(iso_utc)).strftime("%d/%m %H:%M")
 
 
+def _urgencia(sid: str, abierta: str | None = None) -> None:
+    """Guarda la sesión como urgencia (lo que hace la vía rápida al subir)."""
+    extra = {"urgencia_abierta_en": abierta} if abierta else {}
+    r = admin.post("/api/sessions/save", json={"session_id": sid, "current_step": 4, "urgencia": True, **extra})
+    assert r.status_code == 200, r.text
+
+
 def test_identificador_y_las_dos_horas(tmp_path):
     sid = _sesion_completa(); _confirmar(sid)
-    write_states(sid, {"urgencia.abierta_en": "2026-11-30T22:48:00"})
+    _urgencia(sid, "2026-11-30T22:48:00Z")
     d = _datos(sid)
     assert d.referencia == sid[:8] and len(d.referencia) == 8
     txt = _texto(_pdf(d, tmp_path))
@@ -249,13 +256,6 @@ def test_sin_faltantes_no_hay_aviso(tmp_path):
     d = _datos(sid)
     d.faltan = []
     assert "Datos incompletos" not in _texto(_pdf(d, tmp_path))
-
-
-def test_cuello_dnr_ar_no_medidos_remiten_al_completo(tmp_path):
-    sid = _sesion_completa(); _confirmar(sid)
-    write_states(sid, {"morpho.neck_mm": "0", "morpho.dnr": "0", "morpho.ar": "0"})
-    txt = _texto(_pdf(_datos(sid), tmp_path))
-    assert txt.count("No medido: márcalo en el flujo completo") == 3
 
 
 def test_con_imagen_el_pdf_lleva_una_imagen_y_una_pagina(tmp_path):
@@ -334,7 +334,7 @@ def test_el_pdf_no_dice_pagina_fija(tmp_path):
 
 
 def test_las_horas_del_navegador_son_las_que_se_imprimen():
-    sid = _sesion_completa(); _confirmar(sid)
+    sid = _sesion_completa(); _confirmar(sid); _urgencia(sid)
     pdf = _pdf_del_endpoint(sid, hora_abierta="30/11 23:48", hora_generada="01/12 09:05")
     txt = pdf.pages[0].extract_text()
     assert "Urgencia 30/11 23:48 · ref " + sid[:8] in txt
@@ -345,3 +345,72 @@ def test_hora_del_navegador_demasiado_larga_es_422():
     sid = _sesion_completa(); _confirmar(sid)
     r = admin.post("/api/report/short", json={"session_id": sid, "hora_abierta": "x" * 33})
     assert r.status_code == 422
+
+
+# ── La referencia no cambia al reabrir (revisión final, I1) ──────────────── #
+
+def test_la_referencia_es_la_misma_antes_y_despues_de_reabrir_y_guardar():
+    sid = _sesion_completa(); _confirmar(sid); _urgencia(sid)
+    assert _datos(sid).referencia == sid[:8]
+    viva = admin.post(f"/api/sessions/{sid}/restore").json()
+    assert viva["ref"] == sid[:8]
+    assert _datos(viva["session_id"]).referencia == sid[:8]
+    _urgencia(viva["session_id"])                 # guardar sobre el origen: la fila toma el id nuevo
+    assert _datos(viva["session_id"]).referencia == sid[:8]
+    otra = admin.post(f"/api/sessions/{viva['session_id']}/restore").json()
+    assert otra["ref"] == sid[:8]
+    assert _datos(otra["session_id"]).referencia == sid[:8]
+
+
+def test_urgencia_antigua_sin_referencia_conserva_la_de_su_fila():
+    """Guardada antes de apuntar la referencia: vale el id de su fila (el que
+    ya imprimía el informe), y el siguiente guardado lo deja escrito."""
+    from services.sessions import read_state, saved_session_dir
+    sid = _sesion_completa(); _confirmar(sid); _urgencia(sid)
+    # Una guardada de antes: sin la clave en el snapshot.
+    estado = saved_session_dir(sid) / "state.txt"
+    lineas = estado.read_text(encoding="utf-8").splitlines()
+    estado.write_text("\n".join(x for x in lineas if not x.startswith("urgencia.ref")), encoding="utf-8")
+    viva = admin.post(f"/api/sessions/{sid}/restore").json()
+    assert viva["ref"] == sid[:8] and read_state(viva["session_id"], "urgencia.ref", "") == ""
+    assert _datos(viva["session_id"]).referencia == sid[:8]
+    _urgencia(viva["session_id"])
+    assert read_state(viva["session_id"], "urgencia.ref", "") == sid[:8]
+
+
+# ── Sesión normal: sin la etiqueta de urgencia (M3) ──────────────────────── #
+
+def test_sesion_normal_dice_sesion_y_ref_sin_abierta(tmp_path):
+    sid = _sesion_completa(); _confirmar(sid)
+    r = admin.post("/api/sessions/save", json={"session_id": sid, "current_step": 6, "label": "normal"})
+    assert r.status_code == 200, r.text
+    db = SessionLocal()
+    try:
+        d = datos_informe_corto(sid, db, hora_abierta="30/11 23:48", hora_generada="01/12 09:05")
+    finally:
+        db.close()
+    assert d.urgencia is False and d.abierta is None and d.hora_abierta is None
+    txt = _texto(_pdf(d, tmp_path))
+    assert f"Sesión · ref {sid[:8]}" in txt
+    assert "Urgencia" not in txt and "urgencia" not in txt and "Abierta" not in txt
+    assert "Generado: 01/12 09:05" in txt
+
+
+def test_urgencia_dice_urgencia_y_abierta(tmp_path):
+    sid = _sesion_completa(); _confirmar(sid); _urgencia(sid, "2026-11-30T22:48:00Z")
+    d = _datos(sid)
+    assert d.urgencia is True
+    txt = _texto(_pdf(d, tmp_path))
+    assert "Informe corto de urgencia" in txt and "Abierta: " in txt
+
+
+# ── Lo no medido, igual que en pantalla (M8) ─────────────────────────────── #
+
+def test_lo_no_medido_dice_lo_mismo_que_la_pantalla(tmp_path):
+    from services.informe_corto import NO_MEDIDO_REMITE, SIN_CUELLO_REMITE
+    assert NO_MEDIDO_REMITE == "No medido: márcalo en el flujo completo"
+    assert SIN_CUELLO_REMITE == "Sin cuello: márcalo en el flujo completo"
+    sid = _sesion_completa(); _confirmar(sid)
+    write_states(sid, {"morpho.neck_mm": "0", "morpho.dnr": "0", "morpho.ar": "0"})
+    txt = _texto(_pdf(_datos(sid), tmp_path))
+    assert txt.count(NO_MEDIDO_REMITE) == 1 and txt.count(SIN_CUELLO_REMITE) == 2

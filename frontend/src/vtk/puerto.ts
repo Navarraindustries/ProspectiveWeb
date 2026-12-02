@@ -1,7 +1,7 @@
 /* Geometría del puerto tubular en el navegador: el cilindro a partir de los
    puntos marcados, su sección por cada corte y las formas que se dibujan encima.
    Puro (sin React ni vtk.js): lo pintan los visores y lo prueba vitest. */
-import type { VolumeMeta } from "../api/types";
+import type { PortPlanRequest, VolumeMeta } from "../api/types";
 import type { Box, Shape } from "./annotationOverlay";
 import type { Plane, Vec3 } from "./geometry";
 import { mmToUv, PLANE_AXIS } from "./sliceCoords";
@@ -151,4 +151,15 @@ export function aNumero(texto: string): number | null {
   if (t === "") return null;
   const n = Number(t);
   return Number.isFinite(n) ? n : null;
+}
+
+/** El plan que guarda el servidor, de vuelta a lo que edita el panel. */
+export function puertoDesdePlan(plan: PortPlanRequest): PuertoLocal {
+  return {
+    a: [plan.a.x, plan.a.y, plan.a.z], b: [plan.b.x, plan.b.y, plan.b.z],
+    distanciaAcopleMm: plan.dock_distance_mm ?? null,
+    origenAcople: plan.dock_source ?? "manual",
+    diametroInteriorMm: plan.inner_diameter_mm ?? PUERTO_VACIO.diametroInteriorMm,
+    paredMm: plan.wall_mm ?? PUERTO_VACIO.paredMm,
+  };
 }

@@ -20,6 +20,7 @@ import { Z_SOBRE_HOJA, type AlturaHoja } from "../components/BottomSheet";
 import { useCompacto, useEstrecho, useMediaQuery } from "../hooks/useEstrecho";
 import { ToastStack, type ToastItem } from "../components/ToastStack";
 import { Collapsible } from "../components/PanelHead";
+import { PortPanel } from "../components/port/PortPanel";
 import { UploadPanel } from "../components/upload/UploadPanel";
 import { SegmentPanel } from "../components/segmentation/SegmentPanel";
 import { MeshHistoryCard } from "../components/segmentation/MeshHistoryCard";
@@ -621,6 +622,14 @@ export function Workspace({
                 badge={annotations.length > 0 ? <Badge variant="subtle">{annotations.length}</Badge> : undefined}
               >
                 <AnnotationsPanel />
+              </Collapsible>
+            </div>
+          )}
+          {/* Como las anotaciones: una herramienta de medida, en todos los pasos con sesión. */}
+          {sessionId && (
+            <div style={{ marginBottom: 16 }}>
+              <Collapsible title="Puerto tubular" subtitle="Entrada, boca y acople; distancias medidas" storageKey="ws.port">
+                <PortPanel />
               </Collapsible>
             </div>
           )}

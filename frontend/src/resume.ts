@@ -12,6 +12,7 @@ import type { AneurysmDetectionResult, AneurysmLocation, MorphometryResult, Sess
 import { fromStoredClip, toPlacement } from "./components/planning/placedClips";
 import { STEPS, clampStep } from "./pipeline/steps";
 import { clampTilt } from "./vtk/clipPose";
+import { puertoDesdePlan } from "./vtk/puerto";
 import type { PlacedClip, usePlanning } from "./store/planning";
 
 type Planning = ReturnType<typeof usePlanning>;
@@ -149,6 +150,12 @@ export async function rehydrateSession(
     planning.setTrajEntry([tr.entry[0], tr.entry[1], tr.entry[2]]);
     planning.setTrajTarget([tr.target[0], tr.target[1], tr.target[2]]);
     planning.setTrajSaved(tr);
+  }
+  // El puerto tubular: el plan que se edita y el último cálculo. Si la malla
+  // cambió (`stale`), el panel lo recalcula al abrirse.
+  if (r.port?.plan) {
+    planning.setPuerto(puertoDesdePlan(r.port.plan));
+    planning.setPuertoEstado(r.port);
   }
   // Los clips como fila editable, no solo como malla (F1-28): la lista es
   // también lo planificado (con ella se coció la malla guardada), así que la

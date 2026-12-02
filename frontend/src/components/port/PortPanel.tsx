@@ -1,0 +1,374 @@
+/* Panel «Puerto tubular»: marca la entrada (A) y la boca (B), edita el acople y
+   las medidas, guarda en el servidor y enseña lo que midió.
+
+   Lo editado vive en el store (`puerto`), que es también lo que dibujan los
+   visores; lo que el servidor devolvió, en `puertoEstado`. Solo se enseñan
+   cifras que correspondan a lo que hay escrito ahora: mientras el último
+   cambio no tiene respuesta se lee «calculando…», nunca la medida anterior.
+   Ninguna cifra se traduce en un veredicto. */
+
+import { useEffect, useRef, useState } from "react";
+import { api } from "../../api/client";
+import type { PortPlanRequest, PortResultOut } from "../../api/types";
+import { cifra, cifraCorta } from "../../lib/numero";
+import { usePlanning } from "../../store/planning";
+import { aNumero, puertoDesdePlan, type PuertoLocal } from "../../vtk/puerto";
+import { textoDeMarcado } from "../../vtk/puertoModo";
+import { Button } from "../Button";
+import { ConfirmDialog } from "../ConfirmDialog";
+
+/** Espera tras el último cambio antes de guardar: escribir «13,5» no manda «1» y «13». */
+export const PUERTO_ESPERA_MS = 400;
+
+export const SIN_MALLA_TEXTO =
+  "Sin segmentación de vasos: el puerto se ve solo en los cortes y no se mide la distancia a los vasos";
+
+const smallBtn = { height: 26, padding: "0 8px", fontSize: 12, fontWeight: 600 } as const;
+const mono = { fontFamily: "var(--font-mono)" } as const;
+
+type Campos = { dist: string; diam: string; pared: string };
+
+/** Lo que hay que guardar; con origen hueso el servidor propone la distancia,
+ *  así que se manda nula (una vieja fuera de rango daría un 422 espurio). */
+function peticion(p: PuertoLocal): PortPlanRequest | null {
+  if (!p.a || !p.b) return null;
+  const pos = (v: [number, number, number]) => ({ x: v[0], y: v[1], z: v[2] });
+  return {
+    a: pos(p.a), b: pos(p.b),
+    dock_distance_mm: p.origenAcople === "hueso" ? null : p.distanciaAcopleMm,
+    dock_source: p.origenAcople,
+    inner_diameter_mm: p.diametroInteriorMm, wall_mm: p.paredMm,
+  };
+}
+
+/** Identifica lo que se manda al servidor: dos puertos con la misma clave dan el mismo plan. */
+function claveDe(p: PuertoLocal, empuje: number): string {
+  return JSON.stringify([
+    p.a, p.b, p.origenAcople, p.origenAcople === "manual" ? p.distanciaAcopleMm : null,
+    p.diametroInteriorMm, p.paredMm, empuje,
+  ]);
+}
+
+/** El texto de un campo sigue al valor del store cuando este cambia por otra vía
+ *  (el servidor propone, se restaura, se quita); lo que se está tecleando no se pisa. */
+function alinear(texto: string, valor: number | null, conservarSiNulo: boolean): string {
+  if (valor == null) return conservarSiNulo ? texto : "";
+  return aNumero(texto) === valor ? texto : cifraCorta(valor);
+}
+
+const pos = (v: [number, number, number] | null) =>
+  v ? `x ${cifra(v[0])}  y ${cifra(v[1])}  z ${cifra(v[2])}` : "sin marcar";
+
+function voxelTexto(v: number[] | null): string | null {
+  if (!v || v.length === 0) return null;
+  return v.every((x) => x === v[0]) ? `${cifra(v[0], 2)} mm` : `${v.map((x) => cifra(x, 2)).join(" × ")} mm`;
+}
+
+function Fila({ etiqueta, children }: { etiqueta: string; children: React.ReactNode }) {
+  return (
+    <div style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: 12, lineHeight: 1.5 }}>
+      <span style={{ color: "var(--muted-foreground)" }}>{etiqueta}</span>
+      <span style={{ ...mono, color: "var(--foreground)", textAlign: "right" }}>{children}</span>
+    </div>
+  );
+}
+
+function Resultados({ r }: { r: PortResultOut }) {
+  const vox = voxelTexto(r.voxel_mm);
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+      <Fila etiqueta="Profundidad (A→B)">{cifra(r.depth_mm)} mm</Fila>
+      <Fila etiqueta="Del acople a la boca (C→B)">{r.dock_to_mouth_mm == null ? "—" : `${cifra(r.dock_to_mouth_mm)} mm`}</Fila>
+      {r.vessels_evaluated ? (
+        <>
+          <Fila etiqueta="Separación mínima a vasos">
+            {r.min_clearance_mm == null ? "—" : `${cifra(r.min_clearance_mm)} mm · a ${cifra(r.clearance_depth_mm)} mm de profundidad`}
+          </Fila>
+          {r.mesh_resolution_mm != null && (
+            <div style={{ ...mono, fontSize: 11, color: "var(--muted-foreground)", textAlign: "right" }}>
+              (malla ±{cifra(r.mesh_resolution_mm)} mm{vox ? ` · vóxel ${vox}` : ""})
+            </div>
+          )}
+          <Fila etiqueta="Vasos que atraviesa">
+            {r.crossed.length === 0
+              ? "0"
+              : `${r.crossed.length} · Ø ${cifra(r.crossed[0].calibre_mm)} mm a ${cifra(r.crossed[0].depth_mm)} mm`}
+          </Fila>
+          {r.crossed.slice(1).map((v, i) => (
+            <div key={i} style={{ ...mono, fontSize: 12, textAlign: "right" }}>
+              Ø {cifra(v.calibre_mm)} mm a {cifra(v.depth_mm)} mm
+            </div>
+          ))}
+        </>
+      ) : (
+        <>
+          <Fila etiqueta="Separación mínima a vasos">—</Fila>
+          {r.vessels_reason && (
+            <div style={{ fontSize: 12, color: "var(--muted-foreground)", lineHeight: 1.5 }}>{r.vessels_reason}</div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+export function PortPanel() {
+  const {
+    sessionId, segmentation, puerto, setPuerto, puertoEstado, setPuertoEstado, olvidarPuerto, pickMode, setPickMode,
+  } = usePlanning();
+  const hayAB = !!puerto.a && !!puerto.b;
+
+  // Un botón de «Proponer» ya en hueso no cambia nada escrito, pero pide recalcular.
+  const [empuje, setEmpuje] = useState(0);
+  const clave = claveDe(puerto, empuje);
+  // La clave del plan al que corresponde la respuesta que se enseña. Lo que ya
+  // había en el store al abrir el panel (una reanudación) se da por calculado.
+  const [claveAplicada, setClaveAplicada] = useState<string | null>(() =>
+    puertoEstado?.result ? claveDe(puerto, 0) : null);
+  const [error, setError] = useState<{ clave: string; texto: string } | null>(null);
+  const [texto, setTexto] = useState<Campos>(() => ({
+    dist: alinear("", puerto.distanciaAcopleMm, false),
+    diam: cifraCorta(puerto.diametroInteriorMm), pared: cifraCorta(puerto.paredMm),
+  }));
+  const [confirmando, setConfirmando] = useState(false);
+  const [fallo, setFallo] = useState<string | null>(null);
+
+  const ultimo = useRef({ puerto, sessionId });
+  ultimo.current = { puerto, sessionId };
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const abortar = useRef<AbortController | null>(null);
+  const programada = useRef<string | null>(claveAplicada);
+  const pendiente = useRef<(() => void) | null>(null);
+
+  // Los campos siguen al store.
+  useEffect(() => {
+    setTexto((t) => ({
+      dist: alinear(t.dist, puerto.distanciaAcopleMm, puerto.origenAcople === "manual"),
+      diam: alinear(t.diam, puerto.diametroInteriorMm, false),
+      pared: alinear(t.pared, puerto.paredMm, false),
+    }));
+  }, [puerto.distanciaAcopleMm, puerto.origenAcople, puerto.diametroInteriorMm, puerto.paredMm]);
+
+  const invalidos = {
+    dist: puerto.origenAcople === "manual" && aNumero(texto.dist) === null,
+    diam: aNumero(texto.diam) === null,
+    pared: aNumero(texto.pared) === null,
+  };
+  const hayInvalido = invalidos.dist || invalidos.diam || invalidos.pared;
+
+  const guardar = (p: PuertoLocal, claveGuardada: string) => {
+    const sid = ultimo.current.sessionId;
+    const req = peticion(p);
+    if (!sid || !req) return;
+    abortar.current?.abort();
+    const ctrl = new AbortController();
+    abortar.current = ctrl;
+    api.savePort(sid, req, ctrl.signal).then((res) => {
+      // Solo cuenta la respuesta del último guardado.
+      if (abortar.current !== ctrl) return;
+      setPuertoEstado(res);
+      setClaveAplicada(claveGuardada);
+      setError(null);
+      if (p.origenAcople === "hueso" && ultimo.current.puerto.origenAcople === "hueso") {
+        setPuerto({ ...ultimo.current.puerto, distanciaAcopleMm: res.plan?.dock_distance_mm ?? null });
+      }
+    }, (e: unknown) => {
+      if (abortar.current !== ctrl) return;
+      setError({ clave: claveGuardada, texto: e instanceof Error ? e.message : "No se pudo guardar el puerto" });
+    });
+  };
+
+  // Cada cambio de lo que se guarda programa un guardado; el siguiente cambio
+  // dentro de la espera lo sustituye.
+  useEffect(() => {
+    if (!hayAB) {
+      if (timer.current) clearTimeout(timer.current);
+      timer.current = null; pendiente.current = null; programada.current = null;
+      return;
+    }
+    if (hayInvalido) {
+      if (timer.current) clearTimeout(timer.current);
+      timer.current = null; pendiente.current = null;
+      return;
+    }
+    if (clave === programada.current) return;
+    programada.current = clave;
+    if (timer.current) clearTimeout(timer.current);
+    const p = puerto;
+    const lanzar = () => { timer.current = null; pendiente.current = null; guardar(p, clave); };
+    pendiente.current = lanzar;
+    timer.current = setTimeout(lanzar, PUERTO_ESPERA_MS);
+    // `guardar` y `puerto` solo importan a través de `clave`.
+  }, [clave, hayAB, hayInvalido]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Al plegar el panel no se pierde lo escrito: se guarda ya. La respuesta en
+  // vuelo se aplica igualmente (los setters son del store).
+  useEffect(() => () => {
+    if (timer.current) clearTimeout(timer.current);
+    pendiente.current?.();
+  }, []);
+
+  // Al abrir con sesión: lo guardado en el servidor; si perdió el resultado
+  // (cambió la malla), se guarda de nuevo para recalcular.
+  useEffect(() => {
+    if (!sessionId) return;
+    let vigente = true;
+    api.getPort(sessionId).then((res) => {
+      if (!vigente || !res.plan) return;
+      setPuertoEstado(res);
+      let p = ultimo.current.puerto;
+      if (!p.a && !p.b) {
+        p = puertoDesdePlan(res.plan);
+        setPuerto(p);
+        // El store aún no ha repintado: sin esto la copia de la distancia propuesta
+        // partiría del puerto vacío y borraría A y B.
+        ultimo.current = { ...ultimo.current, puerto: p };
+      }
+      const c = claveDe(p, 0);
+      if (res.result) { setClaveAplicada(c); programada.current = c; }
+      else if (res.stale) { programada.current = c; guardar(p, c); }
+    }, () => { /* sin plan guardado o sin conexión: el panel arranca vacío */ });
+    return () => { vigente = false; };
+  }, [sessionId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const marcar = (modo: "port_a" | "port_b") => setPickMode(pickMode === modo ? null : modo);
+
+  const alDiametro = (t: string) => {
+    setTexto((x) => ({ ...x, diam: t }));
+    const n = aNumero(t);
+    if (n !== null) setPuerto({ ...puerto, diametroInteriorMm: n });
+  };
+  const alGrosor = (t: string) => {
+    setTexto((x) => ({ ...x, pared: t }));
+    const n = aNumero(t);
+    if (n !== null) setPuerto({ ...puerto, paredMm: n });
+  };
+  const alAcople = (t: string) => {
+    setTexto((x) => ({ ...x, dist: t }));
+    const n = aNumero(t);
+    setPuerto(n === null
+      ? { ...puerto, origenAcople: "manual" }
+      : { ...puerto, origenAcople: "manual", distanciaAcopleMm: n });
+  };
+  const proponer = () => {
+    setPuerto({ ...puerto, origenAcople: "hueso" });
+    setEmpuje((n) => n + 1);
+  };
+
+  const quitar = async () => {
+    setConfirmando(false);
+    if (!sessionId) return;
+    // Lo que esté en vuelo o a medio esperar ya no vale.
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null; pendiente.current = null;
+    abortar.current?.abort(); abortar.current = null;
+    try {
+      await api.clearPort(sessionId);
+    } catch (e) {
+      setFallo(e instanceof Error ? e.message : "No se pudo quitar el puerto");
+      return;
+    }
+    setFallo(null);
+    setPickMode(null);
+    olvidarPuerto();
+    setClaveAplicada(null); setError(null); programada.current = null;
+  };
+
+  const errorVigente = error && error.clave === clave ? error.texto : null;
+  const calculando = hayAB && !hayInvalido && !errorVigente && clave !== claveAplicada;
+  const resultado = hayAB && !calculando && !errorVigente && !hayInvalido ? puertoEstado?.result ?? null : null;
+  const instruccion = textoDeMarcado(pickMode);
+  const exterior = puerto.diametroInteriorMm + 2 * puerto.paredMm;
+  const campo = (malo: boolean) => ({
+    width: 64, fontSize: 12, padding: "2px 6px", ...mono,
+    ...(malo ? { borderColor: "var(--destructive)" } : {}),
+  });
+  const hayAlgo = !!puerto.a || !!puerto.b || !!puertoEstado?.plan;
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+      <ConfirmDialog
+        open={confirmando} title="¿Quitar el puerto tubular?" confirmLabel="Quitar puerto" destructive
+        onCancel={() => setConfirmando(false)} onConfirm={() => void quitar()}
+      >
+        Desaparecen la entrada, la boca y las medidas del puerto, y no se puede recuperar.
+      </ConfirmDialog>
+
+      <div style={{ fontSize: 11, color: "var(--muted-foreground)", textAlign: "right" }}>genérico · provisional</div>
+
+      <div role="group" aria-label="Marcar puntos del puerto" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
+        <Button variant={pickMode === "port_a" ? "secondary" : "outline"} size="sm" aria-pressed={pickMode === "port_a"}
+                onClick={() => marcar("port_a")} style={{ padding: "0 4px", fontSize: 12 }}>
+          Marcar entrada A
+        </Button>
+        <Button variant={pickMode === "port_b" ? "secondary" : "outline"} size="sm" aria-pressed={pickMode === "port_b"}
+                onClick={() => marcar("port_b")} style={{ padding: "0 4px", fontSize: 12 }}>
+          Marcar boca B
+        </Button>
+      </div>
+      {instruccion && <div style={{ fontSize: 12, color: "var(--brand-deep)", lineHeight: 1.5 }}>{instruccion}</div>}
+
+      <div style={{ ...mono, fontSize: 11.5, lineHeight: 1.6 }}>
+        <div>A  {pos(puerto.a)}</div>
+        <div>B  {pos(puerto.b)}</div>
+      </div>
+
+      <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, fontSize: 12 }}>
+        <label style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+          Acople C a
+          <input type="text" inputMode="decimal" aria-label="Distancia del acople (mm)" aria-invalid={invalidos.dist || undefined}
+                 value={texto.dist} onChange={(e) => alAcople(e.target.value)} style={campo(invalidos.dist)} />
+          mm de A
+        </label>
+        <Button variant="outline" size="sm" onClick={proponer} style={smallBtn}>Proponer desde el hueso</Button>
+      </div>
+      {puerto.origenAcople === "hueso" && puerto.distanciaAcopleMm == null && puertoEstado?.dock_note && !calculando && (
+        <div style={{ fontSize: 12, color: "var(--muted-foreground)", lineHeight: 1.5 }}>{puertoEstado.dock_note}</div>
+      )}
+
+      <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, fontSize: 12 }}>
+        <label style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+          Ø interior
+          <input type="text" inputMode="decimal" aria-label="Diámetro interior (mm)" aria-invalid={invalidos.diam || undefined}
+                 value={texto.diam} onChange={(e) => alDiametro(e.target.value)} style={campo(invalidos.diam)} />
+          mm
+        </label>
+        <label style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+          Pared
+          <input type="text" inputMode="decimal" aria-label="Pared (mm)" aria-invalid={invalidos.pared || undefined}
+                 value={texto.pared} onChange={(e) => alGrosor(e.target.value)} style={campo(invalidos.pared)} />
+          mm
+        </label>
+        {!hayInvalido && <span style={{ ...mono, color: "var(--muted-foreground)" }}>→ Ø exterior {cifra(exterior)} mm</span>}
+      </div>
+      {hayInvalido && (
+        <div style={{ fontSize: 12, color: "var(--destructive)", lineHeight: 1.5 }}>
+          Escribe un número en los campos marcados; mientras tanto no se guarda.
+        </div>
+      )}
+      {errorVigente && (
+        <div role="alert" style={{ fontSize: 12, color: "var(--destructive)", lineHeight: 1.5 }}>{errorVigente}</div>
+      )}
+
+      {hayAB && calculando && <div style={{ ...mono, fontSize: 12, color: "var(--muted-foreground)" }}>calculando…</div>}
+      {resultado && <Resultados r={resultado} />}
+      {!segmentation && <div style={{ fontSize: 12, color: "var(--muted-foreground)", lineHeight: 1.5 }}>{SIN_MALLA_TEXTO}</div>}
+
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+        <Button variant="outline" size="sm" disabled={!puertoEstado?.plan} style={smallBtn}
+                onClick={() => { if (sessionId) window.open(api.portSheetUrl(sessionId), "_blank", "noopener"); }}>
+          Ficha PDF
+        </Button>
+        <Button variant="outline" size="sm" disabled={!hayAlgo} onClick={() => setConfirmando(true)}
+                style={{ ...smallBtn, color: "var(--destructive)" }}>
+          Quitar
+        </Button>
+      </div>
+      {fallo && <div role="alert" style={{ fontSize: 12, color: "var(--destructive)", lineHeight: 1.5 }}>{fallo}</div>}
+
+      <div style={{ fontSize: 11, color: "var(--muted-foreground)", lineHeight: 1.5 }}>
+        Distancias estimadas sobre imagen previa a la cirugía. El cerebro se desplaza al abrir. No indica que el corredor sea seguro.
+      </div>
+    </div>
+  );
+}

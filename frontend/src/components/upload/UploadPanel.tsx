@@ -103,6 +103,7 @@ export function UploadPanel({ onNext }: { onNext: () => void }) {
     setError(null);
     // A new upload invalidates any previous segmentation/detection/morphometry.
     planning.resetDownstream();
+    planning.olvidarPuerto();
     planning.setSegmentation(null);
     // FE-7: y el estudio archivado de antes ya no es este. Sin esto el panel
     // decía «ya está en el archivo permanente», y «Guardar progreso» y las
@@ -190,6 +191,7 @@ export function UploadPanel({ onNext }: { onNext: () => void }) {
       // anterior (la meta solo se pedía al cambiar de sesión).
       planning.bumpVolumeVersion();
       planning.resetDownstream();
+      planning.olvidarPuerto();
       // Otra serie, otro volumen: los cortes y mm de las anotaciones ya no caen ahí.
       planning.clearAnnotations();
       planning.setSegmentation(null);

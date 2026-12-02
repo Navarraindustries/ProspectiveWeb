@@ -500,6 +500,9 @@ interface PlanningState {
   saveNow: () => Promise<boolean>;
   reset: () => void;
   resetDownstream: () => void;
+  /** Vacía el puerto tubular. Solo al cambiar de serie o de sesión: resegmentar o
+   *  preprocesar (resetDownstream) lo conservan, porque no depende de la malla. */
+  olvidarPuerto: () => void;
   /** La malla cambió y sigue habiendo malla: olvida lo medido sobre la
    *  anterior (candidatos, medida, decisión, dispositivos, línea, perforantes,
    *  seguimiento, informe), como el servidor. Se quedan la malla, los puntos
@@ -914,9 +917,6 @@ export function PlanningProvider({ children }: { children: ReactNode }) {
     setTrajEntry(null);
     setTrajTarget(null);
     setTrajSaved(null);
-    // Los puntos del puerto son de este volumen, igual que la entrada y la diana.
-    setPuerto(PUERTO_VACIO);
-    setPuertoEstado(null);
     // Un PDF de otro volumen no describe nada de lo nuevo.
     setReportUrls(null);
     setMorphoOverlay(false);
@@ -965,6 +965,11 @@ export function PlanningProvider({ children }: { children: ReactNode }) {
     setMorphoOverlay(false);
   };
 
+  const olvidarPuerto = () => {
+    setPuerto(PUERTO_VACIO);
+    setPuertoEstado(null);
+  };
+
   const reset = () => {
     epocaRef.current += 1;
     setEpoca(epocaRef.current);
@@ -1008,6 +1013,7 @@ export function PlanningProvider({ children }: { children: ReactNode }) {
     setObliqueWalk("plano");
     setRecorridoVaso(false);
     resetDownstream();
+    olvidarPuerto();
     clearAnnotations();
     // WHY: un «sin guardar» o una lectura fallida eran de la sesión anterior;
     // la siguiente (nueva o reanudada) parte limpia. Una sesión nueva no tiene
@@ -1036,7 +1042,7 @@ export function PlanningProvider({ children }: { children: ReactNode }) {
         setCaptureViewport, setCenterOnLesion, registerSceneFramer, markSaved, marcarCambios, registerSaver, saveNow,
         setViewerLayout, setSyncViews, setOrientationManual, setMipMode, setMipSlabMm, setMipPlane, setVolumeMode, setVolumePreset, bumpVolumeVersion,
         setFreePlane, setClipMode, setCutFaceVisible, setSlices3dMeshVisible, setVolumeWindow, setMipWindow, setMipLocal, setCine, setFocusedPane,
-        reset, resetDownstream, olvidarLoDeLaMalla, epoca, epocaActual,
+        reset, resetDownstream, olvidarPuerto, olvidarLoDeLaMalla, epoca, epocaActual,
       }}
     >
       <CursorProvider limpiarRef={limpiarCursorRef}>{children}</CursorProvider>

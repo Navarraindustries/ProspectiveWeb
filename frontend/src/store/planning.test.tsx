@@ -222,17 +222,33 @@ describe("placed devices", () => {
 describe("puerto tubular", () => {
   const marcado = { ...PUERTO_VACIO, a: [1, 2, 3] as [number, number, number], b: [4, 5, 6] as [number, number, number] };
   const estado = { marker: "calculo" } as unknown as PortState;
+  const conPuerto = () => {
+    const h = renderHook(() => usePlanning(), { wrapper });
+    act(() => { h.result.current.setPuerto(marcado); h.result.current.setPuertoEstado(estado); });
+    expect(h.result.current.puerto.a).toEqual([1, 2, 3]);
+    return h.result;
+  };
 
-  it.each([["resetDownstream"], ["reset"]] as const)("%s olvida los puntos y el cálculo del puerto", (cual) => {
-    // Son de un volumen: dibujarlos o calcularlos sobre otro caso daría cifras ajenas.
-    const { result } = renderHook(() => usePlanning(), { wrapper });
-    act(() => { result.current.setPuerto(marcado); result.current.setPuertoEstado(estado); });
-    expect(result.current.puerto.a).toEqual([1, 2, 3]);
-
-    act(() => result.current[cual]());
-
+  it("reset (otra sesión u otro paciente) olvida los puntos y el cálculo", () => {
+    const result = conPuerto();
+    act(() => result.current.reset());
     expect(result.current.puerto).toEqual(PUERTO_VACIO);
     expect(result.current.puertoEstado).toBeNull();
+  });
+
+  it("olvidarPuerto olvida los puntos y el cálculo", () => {
+    const result = conPuerto();
+    act(() => result.current.olvidarPuerto());
+    expect(result.current.puerto).toEqual(PUERTO_VACIO);
+    expect(result.current.puertoEstado).toBeNull();
+  });
+
+  it("resetDownstream (resegmentar, preprocesar) conserva el puerto", () => {
+    // El plan del puerto no depende de la malla: se marca incluso sin segmentación.
+    const result = conPuerto();
+    act(() => result.current.resetDownstream());
+    expect(result.current.puerto).toEqual(marcado);
+    expect(result.current.puertoEstado).toBe(estado);
   });
 });
 

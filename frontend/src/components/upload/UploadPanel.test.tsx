@@ -20,6 +20,7 @@ vi.mock("../../api/client", () => ({
 
 import { UploadPanel } from "./UploadPanel";
 import { PlanningProvider, usePlanning } from "../../store/planning";
+import { PUERTO_VACIO } from "../../vtk/puerto";
 import type { SegmentResult, SeriesInfo } from "../../api/types";
 
 const malla = { mesh_url: "/m/vessel_tree.vtp", vertices: 10, faces: 20 } as unknown as SegmentResult;
@@ -197,6 +198,20 @@ describe("cambiar de serie con trabajo hecho", () => {
     expect(setActiveSeries).not.toHaveBeenCalled();
     expect(visto?.series?.series_id).toBe(serieBase.series_id);
     expect(visto?.segmentation).not.toBeNull();
+  });
+
+  it("otra serie olvida el puerto tubular, que es del volumen anterior", async () => {
+    setActiveSeries.mockReset().mockResolvedValue(otra);
+    montar(false);
+    await screen.findByText("Arrastra la carpeta DICOM aquí");
+    await act(async () => {
+      visto!.setSeries(serieBase); visto!.setSeriesList([serieBase, otra]);
+      visto!.setPuerto({ ...PUERTO_VACIO, a: [1, 2, 3], b: [4, 5, 6] });
+    });
+    expect(visto?.puerto.a).toEqual([1, 2, 3]);
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "9.9" } });
+    await waitFor(() => expect(setActiveSeries).toHaveBeenCalledWith("s1", "9.9"));
+    await waitFor(() => expect(visto?.puerto).toEqual(PUERTO_VACIO));
   });
 
   it("sin trabajo hecho cambia directamente", async () => {

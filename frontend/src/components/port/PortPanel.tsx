@@ -247,6 +247,8 @@ export function PortPanel() {
       if (timer.current) clearTimeout(timer.current);
       timer.current = null; pendiente.current = null;
       abortar.current?.abort(); abortar.current = null;
+      // Sin esto el montaje siguiente (StrictMode, o desplegar) creería ya programado un guardado que se acaba de matar.
+      programada.current = null;
     };
   }, [sessionId]); // eslint-disable-line react-hooks/exhaustive-deps
 

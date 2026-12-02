@@ -2,7 +2,7 @@
    el servidor midió. El servidor se simula; la espera de 400 ms, con reloj falso. */
 
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { useEffect, useState, type ReactNode } from "react";
+import { StrictMode, useEffect, useState, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PortPlanRequest, PortResultOut, PortState } from "../../api/types";
 import type { PuertoLocal } from "../../vtk/puerto";
@@ -51,7 +51,7 @@ const conAB: PuertoLocal = {
 let visto: ReturnType<typeof usePlanning> | null = null;
 /** Pliega (false) o despliega (true) el panel sin tocar el store, como el Collapsible. */
 let plegar: (abierto: boolean) => void = () => {};
-function montar(inicial?: Partial<PuertoLocal>, malla = true) {
+function montar(inicial?: Partial<PuertoLocal>, malla = true, estricto = false) {
   function Semilla({ children }: { children: ReactNode }) {
     const p = usePlanning();
     const [abierto, setAbierto] = useState(true);
@@ -64,7 +64,8 @@ function montar(inicial?: Partial<PuertoLocal>, malla = true) {
     }, []); // eslint-disable-line react-hooks/exhaustive-deps
     return <>{abierto ? children : null}</>;
   }
-  return render(<PlanningProvider><Semilla><PortPanel /></Semilla></PlanningProvider>);
+  const arbol = <PlanningProvider><Semilla><PortPanel /></Semilla></PlanningProvider>;
+  return render(estricto ? <StrictMode>{arbol}</StrictMode> : arbol);
 }
 const pasar = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 const escribir = (nombre: string, valor: string) =>
@@ -336,5 +337,37 @@ describe("PortPanel: estado de la distancia a los vasos", () => {
     expect(texto).toContain(`${cifraMm.toFixed(1).replace(".", ",").replace("-", "-")} mm`);
     expect(texto).not.toMatch(/viable|revisar/i);
     expect(texto.replace("No indica que el corredor sea seguro.", "")).not.toMatch(/seguro/i);
+  });
+});
+
+describe("PortPanel bajo StrictMode", () => {
+  it("al desplegar con un cambio sin guardar, guarda una sola vez y enseña el resultado", async () => {
+    api.savePort.mockImplementation(eco());
+    montar({ diametroInteriorMm: 13.5 }, true, true);
+    await pasar(400);
+    api.savePort.mockClear();
+    escribir("Diámetro interior (mm)", "14");
+    act(() => plegar(false));
+    act(() => plegar(true));
+    expect(screen.getByText("calculando…")).toBeInTheDocument();
+    await pasar(400);
+    expect(api.savePort).toHaveBeenCalledTimes(1);
+    expect(api.savePort.mock.calls[0][1].inner_diameter_mm).toBe(14);
+    expect(screen.getByText("42,0 mm")).toBeInTheDocument();
+  });
+
+  it("al desplegar tras un 422 reintenta una vez y vuelve a mostrar el error", async () => {
+    api.savePort.mockImplementation(eco());
+    montar({ diametroInteriorMm: 13.5 }, true, true);
+    await pasar(400);
+    api.savePort.mockRejectedValue(new ApiError(422, "El diámetro interior debe estar entre 5 y 30 mm"));
+    escribir("Diámetro interior (mm)", "40");
+    await pasar(400);
+    act(() => plegar(false));
+    api.savePort.mockClear();
+    act(() => plegar(true));
+    await pasar(400);
+    expect(api.savePort).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("alert")).toHaveTextContent("entre 5 y 30 mm");
   });
 });

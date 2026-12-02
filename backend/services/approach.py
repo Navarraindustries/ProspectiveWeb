@@ -212,6 +212,44 @@ def _cluster(valores: list[tuple[float, float]], tol_mm: float = 3.0
     return salida
 
 
+#: Vóxel del relleno con el que se decide qué puntos del corredor son vaso.
+VOXEL_VASO_MM = 0.25
+#: Tope de vóxeles de ese relleno: un corredor muy largo y oblicuo engorda la caja.
+_MAX_VOXELES_VASO = 8_000_000
+
+
+def _vaso_en_tramo(vessel_poly: vtk.vtkPolyData, a: np.ndarray, b: np.ndarray):
+    """Devuelve `p -> bool`: si el punto `p` del tramo a–b cae dentro de la malla.
+
+    Relleno por cortes (`centerline.voxelizar`) solo en la caja del tramo, no
+    `vtkSelectEnclosedPoints`: medido en la malla de case 3 contra un árbitro de
+    seis rayos, este marcaba «dentro» puntos a 13 mm de la pared y daba «fuera»
+    al 17 % de los puntos justo dentro de ella; el relleno, 0 falsos «dentro» y
+    diferencias de menos de 0,1 mm junto a la pared.
+    """
+    from services.centerline import voxelizar
+
+    mb = np.asarray(vessel_poly.GetBounds(), dtype=float)
+    lo = np.maximum(np.minimum(a, b) - 1.0, mb[0::2])
+    hi = np.minimum(np.maximum(a, b) + 1.0, mb[1::2])
+    if np.any(hi <= lo):
+        return lambda p: False                # el tramo no pasa por la caja de la malla
+    vs = VOXEL_VASO_MM
+    n = float(np.prod((hi - lo) / vs + 1))
+    if n > _MAX_VOXELES_VASO:
+        vs *= (n / _MAX_VOXELES_VASO) ** (1.0 / 3.0)
+    mask, origin, vs = voxelizar(vessel_poly, (lo[0], hi[0], lo[1], hi[1], lo[2], hi[2]), vs)
+    forma = np.asarray(mask.shape)
+
+    def dentro(p: np.ndarray) -> bool:
+        ijk = np.round((np.asarray(p, dtype=float) - origin) / vs).astype(int)
+        if np.any(ijk < 0) or np.any(ijk >= forma):
+            return False
+        return bool(mask[ijk[0], ijk[1], ijk[2]])
+
+    return dentro
+
+
 # ── Medida ────────────────────────────────────────────────────────────────── #
 
 def assess_corridor(
@@ -316,10 +354,9 @@ def assess_corridor(
         paso = 0.5
         n = max(2, int(largo / paso))
         dentro = 0
-        enc = None
+        es_vaso = None
         if vessel_poly is not None and vessel_poly.GetNumberOfPoints() > 0:
-            enc = vtk.vtkSelectEnclosedPoints()
-            enc.Initialize(vessel_poly)
+            es_vaso = _vaso_en_tramo(vessel_poly, p_in, p_end)
         for i in range(n):
             t = largo * i / (n - 1)
             p = p_in + eje * t
@@ -328,11 +365,9 @@ def assess_corridor(
                 continue
             if float(volume[tuple(idx)]) < dense_threshold:
                 continue
-            if enc is not None and enc.IsInsideSurface(*p.tolist()):
+            if es_vaso is not None and es_vaso(p):
                 continue                      # es vaso, y los vasos ya se cuentan
             dentro += 1
-        if enc is not None:
-            enc.Complete()
         res.dense_tissue_mm = round(dentro * (largo / max(n - 1, 1)), 1)
 
     # ── Veredicto, por reglas y no por una suma ───────────────────────────── #

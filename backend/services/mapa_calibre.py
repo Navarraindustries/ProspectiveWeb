@@ -79,9 +79,11 @@ def _normales_celda(poly: vtk.vtkPolyData) -> np.ndarray:
     return n * _orientacion(poly)
 
 
-def _normales_punto(poly: vtk.vtkPolyData) -> np.ndarray:
+def _normales_punto(poly: vtk.vtkPolyData, orientacion: float | None = None) -> np.ndarray:
     """Normal de cada vértice hacia fuera, saliendo del orden de los triángulos
-    (no de un arreglo que traiga la malla)."""
+    (no de un arreglo que traiga la malla). `orientacion` (+1/-1) se da cuando
+    `poly` es un trozo abierto de otra malla: su volumen firmado no dice nada,
+    hay que traer el de la malla entera."""
     copia = vtk.vtkPolyData()
     copia.ShallowCopy(poly)
     copia.GetPointData().SetNormals(None)
@@ -90,19 +92,21 @@ def _normales_punto(poly: vtk.vtkPolyData) -> np.ndarray:
     nf.SplittingOff(); nf.ConsistencyOff(); nf.AutoOrientNormalsOff()
     nf.ComputePointNormalsOn(); nf.ComputeCellNormalsOff()
     nf.Update()
-    return vtk_to_numpy(nf.GetOutput().GetPointData().GetNormals()).astype(np.float64) * _orientacion(poly)
+    return vtk_to_numpy(nf.GetOutput().GetPointData().GetNormals()).astype(np.float64) * (_orientacion(poly) if orientacion is None else orientacion)
 
 
-def diametro_por_rayo(pared: vtk.vtkPolyData, desde: vtk.vtkPolyData) -> np.ndarray:
+def diametro_por_rayo(pared: vtk.vtkPolyData, desde: vtk.vtkPolyData,
+                      orientacion_desde: float | None = None) -> np.ndarray:
     """Cuerda hacia dentro desde cada vértice de `desde` hasta `pared`, en mm
-    (NaN si no sale por ningún lado antes de `LARGO_MAX_MM`)."""
+    (NaN si no sale por ningún lado antes de `LARGO_MAX_MM`). `desde` puede ser
+    un trozo de `pared`: entonces `orientacion_desde` es la de `pared` entera."""
     pared = _triangulos(pared)
     ncel = _normales_celda(pared)
     loc = vtk.vtkStaticCellLocator()
     loc.SetDataSet(pared)
     loc.BuildLocator()
     pts = vtk_to_numpy(desde.GetPoints().GetData()).astype(np.float64)
-    nrm = _normales_punto(desde)
+    nrm = _normales_punto(desde, orientacion_desde)
     out = np.full(len(pts), np.nan)
     t = vtk.reference(0.0)
     x = [0.0, 0.0, 0.0]

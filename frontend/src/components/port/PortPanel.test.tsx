@@ -2,7 +2,7 @@
    el servidor midió. El servidor se simula; la espera de 400 ms, con reloj falso. */
 
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PortPlanRequest, PortResultOut, PortState } from "../../api/types";
 import type { PuertoLocal } from "../../vtk/puerto";
@@ -40,21 +40,29 @@ const estado = (extra: Partial<PortState> = {}, plan: PortPlanRequest | null = P
   plan, revision: 1, result: resultado(), stale: false, dock_note: "", ...extra,
 });
 
+/** El servidor devuelve el plan que recibe; con origen hueso, con su propuesta (18 mm). */
+const eco = (extra: Partial<PortState> = {}) => (_sid: string, req: PortPlanRequest) =>
+  Promise.resolve(estado(extra, { ...req, dock_distance_mm: req.dock_source === "hueso" ? 18 : req.dock_distance_mm }));
+
 const conAB: PuertoLocal = {
   a: [1, 2, 3], b: [1, 2, 45], distanciaAcopleMm: null, origenAcople: "hueso", diametroInteriorMm: 12, paredMm: 1,
 };
 
 let visto: ReturnType<typeof usePlanning> | null = null;
+/** Pliega (false) o despliega (true) el panel sin tocar el store, como el Collapsible. */
+let plegar: (abierto: boolean) => void = () => {};
 function montar(inicial?: Partial<PuertoLocal>, malla = true) {
   function Semilla({ children }: { children: ReactNode }) {
     const p = usePlanning();
+    const [abierto, setAbierto] = useState(true);
+    plegar = setAbierto;
     useEffect(() => { visto = p; });
     useEffect(() => {
       p.setSession("s1");
       if (inicial) p.setPuerto({ ...conAB, ...inicial });
       if (malla) p.setSegmentation({ mesh_url: "/m.vtp" } as never);
     }, []); // eslint-disable-line react-hooks/exhaustive-deps
-    return <>{children}</>;
+    return <>{abierto ? children : null}</>;
   }
   return render(<PlanningProvider><Semilla><PortPanel /></Semilla></PlanningProvider>);
 }
@@ -91,7 +99,7 @@ describe("PortPanel", () => {
   });
 
   it("con A y B guarda tras 400 ms y enseña las cifras; el origen hueso manda la distancia nula y copia la propuesta", async () => {
-    api.savePort.mockResolvedValue(estado());
+    api.savePort.mockImplementation(eco());
     montar({ diametroInteriorMm: 13.5 });
     await pasar(399);
     expect(api.savePort).not.toHaveBeenCalled();
@@ -109,7 +117,7 @@ describe("PortPanel", () => {
   });
 
   it("acepta la coma decimal: escribir «13,5» guarda 13.5", async () => {
-    api.savePort.mockResolvedValue(estado());
+    api.savePort.mockImplementation(eco());
     montar({});
     await pasar(400);
     api.savePort.mockClear();
@@ -119,7 +127,7 @@ describe("PortPanel", () => {
   });
 
   it("escribir la distancia a mano pone el origen en manual y la envía", async () => {
-    api.savePort.mockResolvedValue(estado({}, { ...PLAN, dock_source: "manual", dock_distance_mm: 20 }));
+    api.savePort.mockImplementation(eco());
     montar({});
     await pasar(400);
     api.savePort.mockClear();
@@ -130,7 +138,7 @@ describe("PortPanel", () => {
   });
 
   it("«Proponer desde el hueso» vuelve al origen hueso y guarda aunque ya lo fuera", async () => {
-    api.savePort.mockResolvedValue(estado());
+    api.savePort.mockImplementation(eco());
     montar({ origenAcople: "manual", distanciaAcopleMm: 20 });
     await pasar(400);
     api.savePort.mockClear();
@@ -148,7 +156,7 @@ describe("PortPanel", () => {
     let primera!: (e: PortState) => void;
     api.savePort
       .mockImplementationOnce(() => new Promise((res) => { primera = res; }))
-      .mockResolvedValueOnce(estado({ result: resultado({ depth_mm: 50 }) }));
+      .mockImplementationOnce(eco({ result: resultado({ depth_mm: 50 }) }));
     montar({});
     await pasar(400);
     escribir("Pared (mm)", "1,5");
@@ -161,7 +169,7 @@ describe("PortPanel", () => {
   });
 
   it("resultado viejo: tras cambiar un valor se lee «calculando…» y no la cifra anterior", async () => {
-    api.savePort.mockResolvedValue(estado());
+    api.savePort.mockImplementation(eco());
     montar({});
     await pasar(400);
     expect(screen.getByText("42,0 mm")).toBeInTheDocument();
@@ -175,7 +183,7 @@ describe("PortPanel", () => {
   });
 
   it("campo vacío o no numérico: se marca y no se guarda", async () => {
-    api.savePort.mockResolvedValue(estado());
+    api.savePort.mockImplementation(eco());
     montar({});
     await pasar(400);
     api.savePort.mockClear();
@@ -202,7 +210,7 @@ describe("PortPanel", () => {
   });
 
   it("sin evaluar los vasos: se lee la razón y no hay veredicto", async () => {
-    api.savePort.mockResolvedValue(estado({
+    api.savePort.mockImplementation(eco({
       result: resultado({
         vessels_evaluated: false, vessels_reason: "Sin segmentación de vasos para medir la separación",
         min_clearance_mm: null, clearance_depth_mm: null, crossed: [], clearance_state: "sin_evaluar",
@@ -224,7 +232,7 @@ describe("PortPanel", () => {
   });
 
   it("«Quitar» pide confirmación y llama a clearPort; luego el puerto queda vacío", async () => {
-    api.savePort.mockResolvedValue(estado());
+    api.savePort.mockImplementation(eco());
     api.clearPort.mockResolvedValue({ plan: null, revision: 2, result: null, stale: false, dock_note: "" });
     montar({});
     await pasar(400);
@@ -238,7 +246,7 @@ describe("PortPanel", () => {
   });
 
   it("«Ficha PDF» abre la ficha de la sesión", async () => {
-    api.savePort.mockResolvedValue(estado());
+    api.savePort.mockImplementation(eco());
     const abrir = vi.spyOn(window, "open").mockReturnValue(null);
     montar({});
     await pasar(400);
@@ -249,12 +257,84 @@ describe("PortPanel", () => {
 
   it("al montar con un plan sin resultado (malla cambiada) vuelve a guardar para recalcular", async () => {
     api.getPort.mockResolvedValue(estado({ result: null, stale: true }));
-    api.savePort.mockResolvedValue(estado());
+    api.savePort.mockImplementation(eco());
     montar(undefined);
     await pasar(0);
     expect(visto?.puerto.a).toEqual([1, 2, 3]);
     await pasar(400);
     expect(api.savePort).toHaveBeenCalledTimes(1);
     expect(screen.getByText("42,0 mm")).toBeInTheDocument();
+  });
+});
+
+describe("PortPanel: ciclo de vida", () => {
+  it("una respuesta en vuelo no escribe en el store tras cambiar la sesión", async () => {
+    let tarde!: (e: PortState) => void;
+    api.savePort.mockImplementation(() => new Promise((res) => { tarde = res; }));
+    montar({});
+    await pasar(400);
+    act(() => { visto!.setSession(null); });
+    const antes = visto!.puertoEstado;
+    await act(async () => { tarde(estado()); });
+    expect(visto?.puertoEstado).toBe(antes);
+    expect(visto?.puerto.distanciaAcopleMm).toBeNull();
+    expect(api.savePort.mock.calls[0][2].aborted).toBe(true);
+  });
+
+  it("plegar con un guardado a medio esperar no deja nada vivo ni lo manda a otra sesión", async () => {
+    api.savePort.mockImplementation(eco());
+    montar({});
+    await pasar(200);
+    act(() => plegar(false));
+    await pasar(500);
+    expect(api.savePort).not.toHaveBeenCalled();
+  });
+
+  it("plegar con un guardado en vuelo: su respuesta no se aplica", async () => {
+    let tarde!: (e: PortState) => void;
+    api.savePort.mockImplementation(() => new Promise((res) => { tarde = res; }));
+    montar({});
+    await pasar(400);
+    act(() => plegar(false));
+    await act(async () => { tarde(estado()); });
+    expect(visto?.puertoEstado).toBeNull();
+  });
+
+  it("desplegar tras un 422 no da por calculado el resultado del Ø anterior y vuelve a mostrar el error", async () => {
+    api.savePort.mockImplementation(eco());
+    montar({ diametroInteriorMm: 13.5 });
+    await pasar(400);
+    expect(screen.getByText("42,0 mm")).toBeInTheDocument();
+    api.savePort.mockRejectedValue(new ApiError(422, "El diámetro interior debe estar entre 5 y 30 mm"));
+    escribir("Diámetro interior (mm)", "40");
+    await pasar(400);
+    expect(screen.getByRole("alert")).toHaveTextContent("entre 5 y 30 mm");
+    act(() => plegar(false));
+    api.savePort.mockClear();
+    // Se despliega con el store como quedó: puerto con Ø 40, resultado del Ø 13,5.
+    act(() => plegar(true));
+    expect(screen.queryByText("42,0 mm")).toBeNull();
+    expect(screen.getByText("calculando…")).toBeInTheDocument();
+    await pasar(400);
+    expect(api.savePort).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("alert")).toHaveTextContent("entre 5 y 30 mm");
+    expect(screen.queryByText("42,0 mm")).toBeNull();
+  });
+});
+
+describe("PortPanel: estado de la distancia a los vasos", () => {
+  it.each([
+    ["interseccion", "Intersección", -0.4],
+    ["contacto", "Contacto", 0.2],
+    ["separacion", "Separación", 2.3],
+  ])("%s se lee «%s» junto a la cifra, sin veredicto", async (estadoServidor, rotulo, cifraMm) => {
+    api.savePort.mockImplementation(eco({ result: resultado({ clearance_state: estadoServidor, min_clearance_mm: cifraMm }) }));
+    montar({});
+    await pasar(400);
+    expect(screen.getByText(rotulo)).toBeInTheDocument();
+    const texto = document.body.textContent ?? "";
+    expect(texto).toContain(`${cifraMm.toFixed(1).replace(".", ",").replace("-", "-")} mm`);
+    expect(texto).not.toMatch(/viable|revisar/i);
+    expect(texto.replace("No indica que el corredor sea seguro.", "")).not.toMatch(/seguro/i);
   });
 });

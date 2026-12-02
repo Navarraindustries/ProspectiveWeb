@@ -9,7 +9,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { api } from "../../api/client";
-import type { PortPlanRequest, PortResultOut } from "../../api/types";
+import type { PortPlanRequest, PortResultOut, PortState } from "../../api/types";
 import { cifra, cifraCorta } from "../../lib/numero";
 import { usePlanning } from "../../store/planning";
 import { aNumero, puertoDesdePlan, type PuertoLocal } from "../../vtk/puerto";
@@ -22,6 +22,11 @@ export const PUERTO_ESPERA_MS = 400;
 
 export const SIN_MALLA_TEXTO =
   "Sin segmentación de vasos: el puerto se ve solo en los cortes y no se mide la distancia a los vasos";
+
+/** Clasificación medida de la distancia a los vasos, no un veredicto. */
+const ESTADO_TEXTO: Record<string, string> = {
+  interseccion: "Intersección", contacto: "Contacto", separacion: "Separación",
+};
 
 const smallBtn = { height: 26, padding: "0 8px", fontSize: 12, fontWeight: 600 } as const;
 const mono = { fontFamily: "var(--font-mono)" } as const;
@@ -47,6 +52,22 @@ function claveDe(p: PuertoLocal, empuje: number): string {
     p.a, p.b, p.origenAcople, p.origenAcople === "manual" ? p.distanciaAcopleMm : null,
     p.diametroInteriorMm, p.paredMm, empuje,
   ]);
+}
+
+/** La misma clave, a partir del plan que devolvió el servidor. */
+function claveDePlan(pl: PortPlanRequest): string {
+  const manual = (pl.dock_source ?? "manual") === "manual";
+  return JSON.stringify([
+    [pl.a.x, pl.a.y, pl.a.z], [pl.b.x, pl.b.y, pl.b.z], pl.dock_source ?? "manual",
+    manual ? pl.dock_distance_mm ?? null : null, pl.inner_diameter_mm ?? 13.5, pl.wall_mm ?? 1, 0,
+  ]);
+}
+
+/** ¿El resultado que hay en el store es el de este puerto? Se compara con el plan
+ *  que el servidor devolvió, no con lo que haya en el store: así sobrevive al
+ *  plegado del panel sin guardar nada en el componente. */
+function calculadoPara(e: PortState | null, p: PuertoLocal): boolean {
+  return !!e?.result && !!e.plan && claveDePlan(e.plan) === claveDe(p, 0);
 }
 
 /** El texto de un campo sigue al valor del store cuando este cambia por otra vía
@@ -81,6 +102,7 @@ function Resultados({ r }: { r: PortResultOut }) {
       <Fila etiqueta="Del acople a la boca (C→B)">{r.dock_to_mouth_mm == null ? "—" : `${cifra(r.dock_to_mouth_mm)} mm`}</Fila>
       {r.vessels_evaluated ? (
         <>
+          {ESTADO_TEXTO[r.clearance_state] && <Fila etiqueta="Estado">{ESTADO_TEXTO[r.clearance_state]}</Fila>}
           <Fila etiqueta="Separación mínima a vasos">
             {r.min_clearance_mm == null ? "—" : `${cifra(r.min_clearance_mm)} mm · a ${cifra(r.clearance_depth_mm)} mm de profundidad`}
           </Fila>
@@ -121,10 +143,7 @@ export function PortPanel() {
   // Un botón de «Proponer» ya en hueso no cambia nada escrito, pero pide recalcular.
   const [empuje, setEmpuje] = useState(0);
   const clave = claveDe(puerto, empuje);
-  // La clave del plan al que corresponde la respuesta que se enseña. Lo que ya
-  // había en el store al abrir el panel (una reanudación) se da por calculado.
-  const [claveAplicada, setClaveAplicada] = useState<string | null>(() =>
-    puertoEstado?.result ? claveDe(puerto, 0) : null);
+  const calculado = calculadoPara(puertoEstado, puerto);
   const [error, setError] = useState<{ clave: string; texto: string } | null>(null);
   const [texto, setTexto] = useState<Campos>(() => ({
     dist: alinear("", puerto.distanciaAcopleMm, false),
@@ -137,7 +156,7 @@ export function PortPanel() {
   ultimo.current = { puerto, sessionId };
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const abortar = useRef<AbortController | null>(null);
-  const programada = useRef<string | null>(claveAplicada);
+  const programada = useRef<string | null>(calculado ? clave : null);
   const pendiente = useRef<(() => void) | null>(null);
 
   // Los campos siguen al store.
@@ -164,10 +183,9 @@ export function PortPanel() {
     const ctrl = new AbortController();
     abortar.current = ctrl;
     api.savePort(sid, req, ctrl.signal).then((res) => {
-      // Solo cuenta la respuesta del último guardado.
-      if (abortar.current !== ctrl) return;
+      // Solo cuenta la respuesta del último guardado y de esta sesión.
+      if (abortar.current !== ctrl || ultimo.current.sessionId !== sid) return;
       setPuertoEstado(res);
-      setClaveAplicada(claveGuardada);
       setError(null);
       if (p.origenAcople === "hueso" && ultimo.current.puerto.origenAcople === "hueso") {
         setPuerto({ ...ultimo.current.puerto, distanciaAcopleMm: res.plan?.dock_distance_mm ?? null });
@@ -201,13 +219,6 @@ export function PortPanel() {
     // `guardar` y `puerto` solo importan a través de `clave`.
   }, [clave, hayAB, hayInvalido]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Al plegar el panel no se pierde lo escrito: se guarda ya. La respuesta en
-  // vuelo se aplica igualmente (los setters son del store).
-  useEffect(() => () => {
-    if (timer.current) clearTimeout(timer.current);
-    pendiente.current?.();
-  }, []);
-
   // Al abrir con sesión: lo guardado en el servidor; si perdió el resultado
   // (cambió la malla), se guarda de nuevo para recalcular.
   useEffect(() => {
@@ -225,10 +236,18 @@ export function PortPanel() {
         ultimo.current = { ...ultimo.current, puerto: p };
       }
       const c = claveDe(p, 0);
-      if (res.result) { setClaveAplicada(c); programada.current = c; }
+      if (calculadoPara(res, p)) programada.current = c;
       else if (res.stale) { programada.current = c; guardar(p, c); }
     }, () => { /* sin plan guardado o sin conexión: el panel arranca vacío */ });
-    return () => { vigente = false; };
+    // Al plegar el panel o cambiar de sesión nada de esta instancia sigue vivo:
+    // lo que esté en vuelo o a medio esperar se descarta. Al desplegar, el panel
+    // compara el plan guardado con el puerto y recalcula si no coinciden.
+    return () => {
+      vigente = false;
+      if (timer.current) clearTimeout(timer.current);
+      timer.current = null; pendiente.current = null;
+      abortar.current?.abort(); abortar.current = null;
+    };
   }, [sessionId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const marcar = (modo: "port_a" | "port_b") => setPickMode(pickMode === modo ? null : modo);
@@ -271,11 +290,11 @@ export function PortPanel() {
     setFallo(null);
     setPickMode(null);
     olvidarPuerto();
-    setClaveAplicada(null); setError(null); programada.current = null;
+    setError(null); programada.current = null;
   };
 
   const errorVigente = error && error.clave === clave ? error.texto : null;
-  const calculando = hayAB && !hayInvalido && !errorVigente && clave !== claveAplicada;
+  const calculando = hayAB && !hayInvalido && !errorVigente && !calculado;
   const resultado = hayAB && !calculando && !errorVigente && !hayInvalido ? puertoEstado?.result ?? null : null;
   const instruccion = textoDeMarcado(pickMode);
   const exterior = puerto.diametroInteriorMm + 2 * puerto.paredMm;

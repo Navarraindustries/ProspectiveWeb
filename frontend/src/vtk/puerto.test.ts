@@ -1,0 +1,137 @@
+import { describe, expect, it } from "vitest";
+import type { VolumeMeta } from "../api/types";
+import type { Vec3 } from "./geometry";
+import { PUERTO_VACIO, aNumero, cilindroDe, formasDelPuerto, puntoEnEje, seccionPorCorte, type PuertoLocal } from "./puerto";
+
+const meta = { shape: [80, 80, 80], spacing: [1, 1, 1] } as unknown as VolumeMeta;
+const box = { left: 0, top: 0, w: 79, h: 79 };
+// El ejemplo del diseño (A=(0,0,0), B=(0,0,42), acople a 18 mm) trasladado dentro del
+// volumen: mismas longitudes, y C queda en z = 2 en vez de en z negativa.
+const D: Vec3 = [30, 30, 20];
+const A: Vec3 = [D[0], D[1], D[2]];
+const B: Vec3 = [D[0], D[1], D[2] + 42];
+const ejemplo: PuertoLocal = { ...PUERTO_VACIO, a: A, b: B, distanciaAcopleMm: 18 };
+
+function area(pts: Vec3[], drop: 0 | 1 | 2): number {
+  const [i, j] = ([0, 1, 2] as const).filter((k) => k !== drop);
+  let s = 0;
+  for (let k = 0; k < pts.length; k++) {
+    const p = pts[k], q = pts[(k + 1) % pts.length];
+    s += p[i] * q[j] - q[i] * p[j];
+  }
+  return Math.abs(s) / 2;
+}
+
+describe("cilindroDe", () => {
+  it("con acople el cilindro arranca en C y los radios salen del diámetro y la pared", () => {
+    const c = cilindroDe(ejemplo)!;
+    expect(c.inicio[2]).toBeCloseTo(2, 9);
+    expect(c.c![2]).toBeCloseTo(2, 9);
+    expect(c.fin).toEqual(B);
+    expect(c.radioInteriorMm).toBeCloseTo(6.75, 9);
+    expect(c.radioExteriorMm).toBeCloseTo(7.75, 9);
+    expect(c.eje).toEqual([0, 0, 1]);
+  });
+  it("sin acople el cilindro arranca en A", () => {
+    const c = cilindroDe({ ...ejemplo, distanciaAcopleMm: null })!;
+    expect(c.inicio).toEqual(A);
+    expect(c.c).toBeNull();
+  });
+  it("sin A, sin B o con A y B a menos de 1 mm no hay cilindro", () => {
+    expect(cilindroDe({ ...ejemplo, b: null })).toBeNull();
+    expect(cilindroDe({ ...ejemplo, a: null })).toBeNull();
+    expect(cilindroDe({ ...ejemplo, b: [A[0], A[1], A[2] + 0.5] })).toBeNull();
+  });
+});
+
+describe("puntoEnEje", () => {
+  it("0 es A y la profundidad negativa va hacia C", () => {
+    const c = cilindroDe(ejemplo)!;
+    expect(puntoEnEje(c, 0)).toEqual(A);
+    expect(puntoEnEje(c, -18)[2]).toBeCloseTo(2, 9);
+    expect(puntoEnEje(c, 10)[2]).toBeCloseTo(30, 9);
+  });
+});
+
+describe("seccionPorCorte", () => {
+  const c = cilindroDe(ejemplo)!;
+  it("un corte perpendicular al eje es un círculo de radio exterior", () => {
+    const poly = seccionPorCorte(c, "axial", 32, meta);
+    expect(poly.length).toBeGreaterThanOrEqual(3);
+    expect(poly.every((p) => p[2] === 32)).toBe(true);
+    const esperada = Math.PI * 7.75 ** 2;
+    expect(Math.abs(area(poly, 2) - esperada) / esperada).toBeLessThan(0.02);
+  });
+  it("un corte que contiene el eje es un rectángulo de 15,5 × 60", () => {
+    const poly = seccionPorCorte(c, "sagital", 30, meta);
+    const ys = poly.map((p) => p[1]), zs = poly.map((p) => p[2]);
+    expect(Math.max(...ys) - Math.min(...ys)).toBeCloseTo(15.5, 1);
+    expect(Math.max(...zs) - Math.min(...zs)).toBeCloseTo(60, 1);
+    expect(area(poly, 0)).toBeCloseTo(15.5 * 60, 0);
+  });
+  it("un corte que no lo toca no da polígono", () => {
+    expect(seccionPorCorte(c, "axial", 70, meta)).toEqual([]);
+    expect(seccionPorCorte(c, "axial", 1, meta)).toEqual([]);
+    expect(seccionPorCorte(c, "sagital", 10, meta)).toEqual([]);
+  });
+  it("con el eje oblicuo todos los vértices quedan a ≤ radio del eje y dentro del tramo", () => {
+    const o = cilindroDe({ ...PUERTO_VACIO, a: [20, 20, 20], b: [50, 30, 60] })!;
+    const poly = seccionPorCorte(o, "coronal", 25, meta);
+    expect(poly.length).toBeGreaterThanOrEqual(3);
+    const L = Math.hypot(o.fin[0] - o.inicio[0], o.fin[1] - o.inicio[1], o.fin[2] - o.inicio[2]);
+    for (const p of poly) {
+      expect(p[1]).toBeCloseTo(25, 9);
+      const rel = [p[0] - o.inicio[0], p[1] - o.inicio[1], p[2] - o.inicio[2]];
+      const t = rel[0] * o.eje[0] + rel[1] * o.eje[1] + rel[2] * o.eje[2];
+      const perp = Math.hypot(rel[0] - t * o.eje[0], rel[1] - t * o.eje[1], rel[2] - t * o.eje[2]);
+      expect(perp).toBeLessThanOrEqual(7.75 + 0.01);
+      expect(t).toBeGreaterThanOrEqual(-0.01);
+      expect(t).toBeLessThanOrEqual(L + 0.01);
+    }
+  });
+});
+
+describe("formasDelPuerto", () => {
+  it("da el polígono cerrado y el círculo de A solo en el corte de A", () => {
+    const enA = formasDelPuerto(ejemplo, "axial", 20, meta, box);
+    const poly = enA.find((s) => s.kind === "polygon");
+    expect(poly && poly.kind === "polygon" && poly.closed).toBe(true);
+    expect(enA.filter((s) => s.kind === "circle")).toHaveLength(1);
+    expect(enA.some((s) => s.kind === "text" && s.text === "A")).toBe(true);
+
+    const enMedio = formasDelPuerto(ejemplo, "axial", 32, meta, box);
+    expect(enMedio.some((s) => s.kind === "polygon")).toBe(true);
+    expect(enMedio.some((s) => s.kind === "circle")).toBe(false);
+  });
+  it("marca B y C en sus cortes", () => {
+    expect(formasDelPuerto(ejemplo, "axial", 62, meta, box).some((s) => s.kind === "text" && s.text === "B")).toBe(true);
+    expect(formasDelPuerto(ejemplo, "axial", 2, meta, box).some((s) => s.kind === "text" && s.text === "C")).toBe(true);
+  });
+  it("pasa los mm a px de la celda como las anotaciones", () => {
+    const enA = formasDelPuerto(ejemplo, "axial", 20, meta, box);
+    const c = enA.find((s) => s.kind === "circle");
+    expect(c && c.kind === "circle" && c.x).toBeCloseTo((30 / 79) * 79, 9);
+  });
+  it("sin puntos no dibuja nada", () => {
+    expect(formasDelPuerto(PUERTO_VACIO, "axial", 20, meta, box)).toEqual([]);
+  });
+});
+
+describe("aNumero", () => {
+  it("acepta coma y punto decimales y espacios", () => {
+    expect(aNumero("13,5")).toBe(13.5);
+    expect(aNumero("13.5")).toBe(13.5);
+    expect(aNumero(" 2 ")).toBe(2);
+  });
+  it("vacío o no numérico es null", () => {
+    expect(aNumero("")).toBeNull();
+    expect(aNumero("abc")).toBeNull();
+    expect(aNumero("1,2,3")).toBeNull();
+  });
+});
+
+describe("PUERTO_VACIO", () => {
+  it("lleva los valores por defecto", () => {
+    expect(PUERTO_VACIO).toEqual({ a: null, b: null, distanciaAcopleMm: null, origenAcople: "hueso", diametroInteriorMm: 13.5, paredMm: 1 });
+  });
+});

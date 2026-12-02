@@ -407,10 +407,23 @@ def test_urgencia_dice_urgencia_y_abierta(tmp_path):
 # ── Lo no medido, igual que en pantalla (M8) ─────────────────────────────── #
 
 def test_lo_no_medido_dice_lo_mismo_que_la_pantalla(tmp_path):
-    from services.informe_corto import NO_MEDIDO_REMITE, SIN_CUELLO_REMITE
+    """«Sin cuello» se leía «aneurisma sin cuello»: lo que no se midió dice «No
+    medido», y el DNR y el AR dicen además que les falta el cuello."""
+    from services.informe_corto import NECESITA_CUELLO_REMITE, NO_MEDIDO_REMITE
     assert NO_MEDIDO_REMITE == "No medido: márcalo en el flujo completo"
-    assert SIN_CUELLO_REMITE == "Sin cuello: márcalo en el flujo completo"
+    assert NECESITA_CUELLO_REMITE == "No medido: necesita el cuello"
     sid = _sesion_completa(); _confirmar(sid)
     write_states(sid, {"morpho.neck_mm": "0", "morpho.dnr": "0", "morpho.ar": "0"})
     txt = _texto(_pdf(_datos(sid), tmp_path))
-    assert txt.count(NO_MEDIDO_REMITE) == 1 and txt.count(SIN_CUELLO_REMITE) == 2
+    assert txt.count(NO_MEDIDO_REMITE) == 1 and txt.count(NECESITA_CUELLO_REMITE) == 2
+    assert "Sin cuello" not in txt
+
+
+def test_los_datos_incompletos_se_enumeran_con_y(tmp_path):
+    sid = _sesion_completa(); _confirmar(sid)
+    d = _datos(sid)
+    d.faltan = ["localización", "cuello", "relación domo-cuello"]
+    txt = _texto(_pdf(d, tmp_path))
+    assert "Datos incompletos: localización, cuello y relación domo-cuello." in txt
+    d.faltan = ["localización"]
+    assert "Datos incompletos: localización." in _texto(_pdf(d, tmp_path))

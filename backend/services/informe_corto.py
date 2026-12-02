@@ -248,10 +248,18 @@ def datos_informe_corto(session_id: str, db: Session, imagen_png: bytes | None =
 
 
 #: Lo que falta porque no se marcó el cuello, con el mismo texto que la
-#: pantalla (`PantallaUnica`: la cifra arriba, «Márcalo en el flujo completo» debajo).
+#: pantalla (`PantallaUnica`: «No medido» arriba y la nota debajo). El DNR y el
+#: AR decían «Sin cuello», que se leía «aneurisma sin cuello».
 NO_MEDIDO_REMITE = "No medido: márcalo en el flujo completo"
-SIN_CUELLO_REMITE = "Sin cuello: márcalo en el flujo completo"
-_REMITE = {"Cuello": NO_MEDIDO_REMITE, "DNR": SIN_CUELLO_REMITE, "AR": SIN_CUELLO_REMITE}
+NECESITA_CUELLO_REMITE = "No medido: necesita el cuello"
+_REMITE = {"Cuello": NO_MEDIDO_REMITE, "DNR": NECESITA_CUELLO_REMITE, "AR": NECESITA_CUELLO_REMITE}
+
+
+def enumerar(piezas: list[str]) -> str:
+    """«a, b y c», como la pantalla (`textoDatosIncompletos`)."""
+    if len(piezas) <= 1:
+        return "".join(piezas)
+    return f"{', '.join(piezas[:-1])} y {piezas[-1]}"
 
 
 def _imagen(png: bytes, ancho_max, alto_max, hueco_min=0, reserva=0):
@@ -373,7 +381,7 @@ def pdf_informe_corto(d: InformeCorto, out: Path) -> None:
     if d.clinica:
         story += [P("Datos clínicos", h2), P(" · ".join(d.clinica))]
     if d.faltan:
-        story += [Spacer(1, 3), P("Datos incompletos: " + ", ".join(d.faltan)
+        story += [Spacer(1, 3), P("Datos incompletos: " + enumerar(d.faltan)
                                   + ". La recomendación se calcula con lo que consta.", aviso)]
     # La recomendación, en caja: lo primero que se lee de un vistazo.
     caja = Table([[P(d.recomendacion, rec)]], colWidths=[17 * cm])

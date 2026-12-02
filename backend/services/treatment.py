@@ -68,6 +68,10 @@ BASILAR_LOCATIONS = (LOCATION_BASILAR_TIP, LOCATION_BASILAR_TRUNK, LOCATION_AICA
                      LOCATION_BASILAR_LEGACY)
 LOCATION_PICA      = "PICA / Vertebral"
 LOCATION_OTHER     = "Otra localización"
+#: Las de la circulación anterior. Lo que la guía dice de ella solo se cita
+#: cuando la localización elegida es una de estas.
+ANTERIOR_LOCATIONS = (LOCATION_MCA, LOCATION_ACA_ACOA, LOCATION_ICA_PROX,
+                      LOCATION_ICA_DIST, LOCATION_PCOM)
 
 LOCATIONS: list[str] = [
     LOCATION_UNKNOWN, LOCATION_MCA, LOCATION_ACA_ACOA, LOCATION_ICA_PROX,
@@ -92,11 +96,13 @@ _MAX_WEIGHT: dict[str, int] = {
     "neck": 25, "size": 20, "location": 25, "ruptured": 30, "age": 12,
 }
 
-#: Cómo se llama cada dato cuando hay que pedirlo.
-_INPUT_LABEL: dict[str, str] = {
-    "neck": "cuello o relación domo-cuello",
-    "size": "diámetro máximo", "location": "localización",
-    "age": "edad del paciente",
+#: Cómo se llama cada dato cuando falta. El grupo del cuello se da por visto
+#: con cualquiera de sus dos medidas, así que si falta es que faltan las dos:
+#: se nombran una a una, no como «cuello o relación domo-cuello».
+_INPUT_LABEL: dict[str, tuple[str, ...]] = {
+    "neck": ("cuello", "relación domo-cuello"),
+    "size": ("diámetro máximo",), "location": ("localización",),
+    "age": ("edad del paciente",),
 }
 
 
@@ -118,6 +124,24 @@ DETALLE_EN_COMPLETO = "Detalle de los motivos en el informe completo."
 
 def permitido(texto: str) -> bool:
     return not any(p in texto for p in PROHIBIDO)
+
+
+def _sin_etiqueta_repetida(nombre: str, detalle: str) -> str:
+    """El detalle sin su arranque cuando ese arranque repite la etiqueta.
+
+    Muchos detalles empiezan nombrando el factor («Grande (12–25 mm): ligera
+    preferencia…», «Roto: coiling…»). En la tabla del informe completo va en
+    otra columna y se lee bien; en un motivo, pegado al nombre, salía
+    «Aneurisma grande (…): Grande (…): ligera preferencia…». Se quita solo si
+    la primera palabra del arranque ya está en el nombre: «Fuera de la
+    definición de cuello ancho: retención…» no repite nada y se deja entero."""
+    cabeza, sep, resto = detalle.partition(": ")
+    if not sep or not resto.strip():
+        return detalle
+    primera = re.split(r"\W+", cabeza.strip(), maxsplit=1)[0].casefold()
+    if primera and re.search(rf"\b{re.escape(primera)}\b", nombre.casefold()):
+        return resto.strip()
+    return detalle
 
 
 def motivos_de(dec) -> list[str]:
@@ -145,7 +169,7 @@ def motivos_de(dec) -> list[str]:
             omitido = True
             out.append(f.name)
         else:
-            out.append(f"{f.name}: {f.detail}".strip(": "))
+            out.append(f"{f.name}: {_sin_etiqueta_repetida(f.name, f.detail)}".strip(": "))
     if not out:
         candidatos = [dec.confidence_reason, *dec.notes]
         for t in candidatos:
@@ -739,12 +763,17 @@ def compute_decision(
 
     # ── Factor 8: Rupture status ───────────────────────────────────────── #
     if ruptured:
-        _add(
-            "Aneurisma roto (HSA activa)",
-            "Roto: coiling preferente en circulación anterior abordable por ambas "
-            "vías (AHA/ASA 2023, Clase I nivel A).",
-            "endo", 30, "ruptured",
-        )
+        # La guía lo dice de la circulación anterior, y solo se cita así cuando
+        # la localización elegida está en ella. Sin localizar (o en «otra», o
+        # en la posterior) el motivo afirmaba dónde estaba el aneurisma sin
+        # saberlo. Cambia el texto; el peso es el mismo.
+        if loc in ANTERIOR_LOCATIONS:
+            detalle_roto = ("Roto: coiling preferente en circulación anterior abordable "
+                            "por ambas vías (AHA/ASA 2023, Clase I nivel A).")
+        else:
+            detalle_roto = ("Roto: coiling preferente si es abordable por ambas vías "
+                            "(AHA/ASA 2023).")
+        _add("Aneurisma roto (HSA activa)", detalle_roto, "endo", 30, "ruptured")
         notes.append(
             "Aneurisma roto: el coiling es de primera elección si la morfología lo permite "
             "(ISAT 2002). Si no es factible endovascularmente, clipping de urgencia."
@@ -827,7 +856,7 @@ def compute_decision(
             known.add("age")
 
     coverage = _coverage(known, applicable)
-    missing = [_INPUT_LABEL[k] for k in sorted(applicable - known) if k in _INPUT_LABEL]
+    missing = [t for k in sorted(applicable - known) for t in _INPUT_LABEL.get(k, ())]
 
     # ── Confidence & recommendation ────────────────────────────────────── #
     abs_bal    = abs(balance)

@@ -25,4 +25,15 @@ describe("HudHeadingSlot", () => {
     expect(screen.getByTestId("heading-slot")).toBeInTheDocument();
     expect(screen.queryByTestId("heading-band")).toBeNull();
   });
+  // El primer pintado llega antes que la medida de la celda (el ancho arranca
+  // como Infinity). Con el 20 % de ese ancho, React avisaba en la consola:
+  // «`Infinity` is an invalid value for the `left` css style property».
+  it("el primer pintado, sin medida todavía, no lleva Infinity al estilo", () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    render(<HudHeadingSlot tl={TL} tr={["3D"]} azimuthDeg={0} elevationDeg={0} known />);
+    const tape = screen.getByTestId("heading-band").parentElement!;
+    expect(tape.style.left).toBe("198px");
+    expect(tape.style.right).toBe("43px");
+    expect(error.mock.calls.filter((c) => c.map(String).join(" ").includes("Infinity"))).toEqual([]);
+  });
 });

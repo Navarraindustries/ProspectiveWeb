@@ -52,6 +52,59 @@ export function puntoEnEje(c: CilindroPuerto, profundidadMm: number): Vec3 {
   return suma(c.a, c.eje, profundidadMm);
 }
 
+/** Píxeles por mm de una cámara paralela de vtk.js: `parallelScale` es la mitad de la
+ *  altura visible en unidades de mundo (mm), así que el lienzo entero mide 2 × escala.
+ *  0 si aún no hay medida (lienzo sin altura o escala no válida). */
+export function pxPorMm(parallelScale: number, altoPx: number): number {
+  if (!(parallelScale > 0) || !(altoPx > 0)) return 0;
+  return altoPx / (2 * parallelScale);
+}
+
+/** Más allá de la boca el deslizador de «Ver por el eje» llega 10 mm, para ver qué hay delante. */
+const MARGEN_BOCA_MM = 10;
+
+/** Profundidades a las que se puede poner el corte: de C (o A, sin acople) a la boca + margen. */
+export function rangoProfundidad(c: CilindroPuerto): { min: number; max: number } {
+  const largo = Math.hypot(c.fin[0] - c.a[0], c.fin[1] - c.a[1], c.fin[2] - c.a[2]);
+  const dist = c.c ? Math.hypot(c.a[0] - c.c[0], c.a[1] - c.c[1], c.a[2] - c.c[2]) : 0;
+  return { min: c.c ? -dist : 0, max: largo + MARGEN_BOCA_MM };
+}
+
+/** ¿Hay tubo a esa profundidad? Solo entre el inicio (C o A) y la boca B. */
+export function enTubo(c: CilindroPuerto, profundidadMm: number): boolean {
+  const { min, max } = rangoProfundidad(c);
+  return profundidadMm >= min && profundidadMm <= max - MARGEN_BOCA_MM;
+}
+
+/** Por debajo de este coseno entre el eje y la normal del corte, la sección ya no es
+ *  un círculo (con 0,995, 5,7° de inclinación, el eje menor pierde un 0,5 %). */
+const COS_PERPENDICULAR = 0.995;
+
+/** Dónde corta el eje al plano de un corte oblicuo: la profundidad desde A y el
+ *  desplazamiento en mm, sobre los ejes de pantalla, respecto del origen del plano
+ *  (que es el punto al que mira la cámara). `dx` crece hacia la derecha y `dy` hacia
+ *  arriba; la derecha es `normal × arriba` porque la cámara mira a lo largo de la normal.
+ *  null si el plano no es casi perpendicular al eje: no habría círculos que dibujar. */
+export function ejeEnCorte(c: CilindroPuerto, origen: Vec3, normal: Vec3, arriba: Vec3):
+  { profundidadMm: number; dx: number; dy: number } | null {
+  const cos = c.eje[0] * normal[0] + c.eje[1] * normal[1] + c.eje[2] * normal[2];
+  if (Math.abs(cos) < COS_PERPENDICULAR) return null;
+  const d = sub(origen, c.a);
+  const t = (d[0] * normal[0] + d[1] * normal[1] + d[2] * normal[2]) / cos;
+  const p = puntoEnEje(c, t);
+  const q = sub(p, origen);
+  const derecha: Vec3 = [
+    normal[1] * arriba[2] - normal[2] * arriba[1],
+    normal[2] * arriba[0] - normal[0] * arriba[2],
+    normal[0] * arriba[1] - normal[1] * arriba[0],
+  ];
+  return {
+    profundidadMm: t,
+    dx: q[0] * derecha[0] + q[1] * derecha[1] + q[2] * derecha[2],
+    dy: q[0] * arriba[0] + q[1] * arriba[1] + q[2] * arriba[2],
+  };
+}
+
 /** Dos vectores unitarios perpendiculares al eje, para barrer las generatrices. */
 function baseDe(eje: Vec3): [Vec3, Vec3] {
   // Se parte del eje de coordenadas menos alineado con el del cilindro para no degenerar.

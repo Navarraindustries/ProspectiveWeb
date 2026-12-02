@@ -377,6 +377,18 @@ describe("funciones que registra el visor", () => {
     expect(result.current.centerOnLesion).toBeNull();
   });
 
+  it("guarda el puente de «Ver por el eje» sin ejecutarlo al registrarlo", () => {
+    const { result } = renderHook(() => usePlanning(), { wrapper });
+    expect(result.current.verPorElEje).toBeNull();
+    let llamadas = 0;
+    const ver = () => { llamadas++; };
+    act(() => result.current.setVerPorElEje(ver));
+    expect(result.current.verPorElEje).toBe(ver);
+    expect(llamadas).toBe(0);
+    act(() => result.current.setVerPorElEje(null));
+    expect(result.current.verPorElEje).toBeNull();
+  });
+
   it("guarda la captura del caso sin ejecutarla al registrarla", () => {
     // El mismo pie que arriba, y aquí duele más: si React la llamara al
     // registrarla, cada vez que el visor se monta se archivaría una captura

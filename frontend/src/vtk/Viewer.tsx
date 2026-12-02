@@ -34,7 +34,8 @@ import { ObliqueMprView } from "./ObliqueMprView";
 import { cameraHeading, effectiveDirection, mmToVoxel, voxelToMm, type Orientation, type Plane, type Vec3 } from "./geometry";
 import { promote, rotate, setPreset, toggleEqual, togglePane, toggleSolo, visiblePanes, type PaneId, type ViewerLayout } from "./layout";
 import { alMarcarPuerto, esModoDePuerto, textoDeMarcado } from "./puertoModo";
-import { formasDelPuerto, PUERTO_HEX } from "./puerto";
+import { cilindroDe, ejeEnCorte, enTubo, formasDelPuerto, puntoEnEje, PUERTO_HEX } from "./puerto";
+import { HudPuerto } from "./hud/HudPuerto";
 import { escenaDelPuerto } from "./puertoEscena";
 import { ViewerGrid, type PaneContext } from "./ViewerGrid";
 import { layoutActionForKey } from "./layoutShortcuts";
@@ -74,7 +75,7 @@ import { planeOutlines, polygonCentroid, type PlaneOutline } from "./planeOutlin
 import { measureDial } from "./measureDial";
 import { indexFromDrag, planeAxis, planeHandles } from "./planeHandles";
 import { screenToAxis } from "./dragController";
-import { clampOffsetToBox, planeFromNormal, sliceSegment, type FreePlane } from "./freePlane";
+import { clampOffsetToBox, normalOf, originOf, planeFromNormal, sliceSegment, upOf, type FreePlane } from "./freePlane";
 import { approachDirection } from "./approachView";
 import { ANNOTATION_HEX, HUD_HEX, hexToRgb01, type OutlinePlane } from "./planeColors";
 import { candidateOverlay, nearestCandidate } from "./candidateOverlay";
@@ -297,7 +298,7 @@ export function ViewerWorkspace({ step }: { step: string }) {
     clipRehearsal, registerClipParts, clipField, showClipField, setShowClipField,
     mprWl, setMprWl, takeRestoredWl,
     viewerLayout, setViewerLayout, syncViews, setSyncViews, orientationManual, setOrientationManual,
-    setCenterOnLesion, registerSceneFramer, volumeVersion, mipPlane: storeMipPlane, setMipPlane,
+    setCenterOnLesion, setVerPorElEje, registerSceneFramer, volumeVersion, mipPlane: storeMipPlane, setMipPlane,
     volumeMode, volumePreset, setVolumePreset, freePlane, setFreePlane, clipMode, cutFaceVisible, volumeWindows,
     slices3dMeshVisible, setSlices3dMeshVisible, cine, setCine, focusedPane, setFocusedPane,
     imagingStudyId, setCaptureCase, setViewerRecording,
@@ -1767,6 +1768,37 @@ export function ViewerWorkspace({ step }: { step: string }) {
   }, [canCenter, setCenterOnLesion]);
   useEffect(() => () => setCenterOnLesion(null), [setCenterOnLesion]);
 
+  // «Ver por el eje» (puerto tubular): el corte oblicuo perpendicular al eje, con el
+  // foco en el punto del eje a esa profundidad desde A. Como `viewApproach`, pero sin
+  // mover la cámara 3D: el panel lo llama al deslizar y no debe sacudir la escena.
+  const cilindroPuerto = useMemo(() => cilindroDe(puerto), [puerto]);
+  const verPorElEje = (profundidadMm: number) => {
+    if (!cilindroPuerto || !meta) return;
+    setViewMode("oblique");
+    setFreePlane(planeFromNormal(cilindroPuerto.eje));
+    setFocusMm(puntoEnEje(cilindroPuerto, profundidadMm), meta);
+  };
+  const verEjeRef = useRef(verPorElEje);
+  verEjeRef.current = verPorElEje;
+  const canVerEje = !!cilindroPuerto && !!meta;
+  useEffect(() => {
+    setVerPorElEje(canVerEje ? (p) => verEjeRef.current(p) : null);
+  }, [canVerEje, setVerPorElEje]);
+  useEffect(() => () => setVerPorElEje(null), [setVerPorElEje]);
+  // Los círculos se leen del plano que hay, no de lo que pidió el botón: si luego se
+  // mueve el corte con la rueda o se gira, siguen donde el eje lo cruza (o se quitan
+  // si el corte deja de ser perpendicular, o cae fuera del tubo).
+  const circulosDelPuerto = (esc: { pxPorMm: number; centro: { x: number; y: number } }) => {
+    if (!cilindroPuerto || !meta) return null;
+    const e = ejeEnCorte(cilindroPuerto, originOf(freePlane, mprVoxel, meta), normalOf(freePlane), upOf(freePlane));
+    if (!e) return null;
+    return (
+      <HudPuerto pxPorMm={esc.pxPorMm} radioInteriorMm={cilindroPuerto.radioInteriorMm} radioExteriorMm={cilindroPuerto.radioExteriorMm}
+                 centro={{ x: esc.centro.x + e.dx * esc.pxPorMm, y: esc.centro.y - e.dy * esc.pxPorMm }}
+                 visible={enTubo(cilindroPuerto, e.profundidadMm)} />
+    );
+  };
+
   // ── Modo presentación (sesión clínica) ─────────────────────────────── #
   // La celda de la escena a pantalla completa, sin paneles ni HUD de trabajo:
   // escenas con ←/→ (árbol, lesión, abordaje, por dentro), cada una con su
@@ -2398,7 +2430,7 @@ export function ViewerWorkspace({ step }: { step: string }) {
           <Suspense fallback={<ViewerLoading label="Cargando visor…" />}>
             <ObliqueView image={clientVol.image} meta={meta} wc={mprWl?.wc ?? meta.wc} ww={mprWl?.ww ?? meta.ww}
               onWindowLevel={(wc, ww) => setMprWl({ wc, ww })} onWindowLevelReset={() => setMprWl(null)} active={isMain} compact={compact}
-              registerCapture={registerMeshCapture} registerFit={regFit("scene")} overlay={cineBarFor("scene", compact)}
+              registerCapture={registerMeshCapture} registerFit={regFit("scene")} overlay={cineBarFor("scene", compact)} overlayMm={circulosDelPuerto}
               walk={centerline ? { mode: obliqueWalk, index: walkIndex, count: centerline.points.length,
                                    diameterMm: 2 * (centerline.radiiMm[walkIndex] ?? 0) } : null}
               onWalkChange={(w) => {

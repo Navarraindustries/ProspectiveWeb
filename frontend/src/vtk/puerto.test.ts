@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { VolumeMeta } from "../api/types";
 import type { Vec3 } from "./geometry";
-import { PUERTO_VACIO, aNumero, cilindroDe, formasDelPuerto, puntoEnEje, seccionPorCorte, type PuertoLocal } from "./puerto";
+import {
+  PUERTO_VACIO, aNumero, cilindroDe, ejeEnCorte, enTubo, formasDelPuerto, puntoEnEje, pxPorMm, rangoProfundidad, seccionPorCorte, type PuertoLocal,
+} from "./puerto";
 
 const meta = { shape: [80, 80, 80], spacing: [1, 1, 1] } as unknown as VolumeMeta;
 const box = { left: 0, top: 0, w: 79, h: 79 };
@@ -114,6 +116,69 @@ describe("formasDelPuerto", () => {
   });
   it("sin puntos no dibuja nada", () => {
     expect(formasDelPuerto(PUERTO_VACIO, "axial", 20, meta, box)).toEqual([]);
+  });
+});
+
+describe("pxPorMm", () => {
+  it("parallelScale es la mitad de la altura visible: alto en px / (2 × escala)", () => {
+    expect(pxPorMm(50, 400)).toBe(4);
+    expect(pxPorMm(25, 400)).toBe(8);
+  });
+  it("sin altura o sin escala válida no hay escala", () => {
+    expect(pxPorMm(50, 0)).toBe(0);
+    expect(pxPorMm(0, 400)).toBe(0);
+    expect(pxPorMm(Number.NaN, 400)).toBe(0);
+  });
+});
+
+describe("rangoProfundidad y enTubo", () => {
+  const c = cilindroDe(ejemplo)!;   // A→B = 42 mm, C a 18 mm de A
+  it("va de menos la distancia al acople a L + 10 mm; sin acople, de 0", () => {
+    expect(rangoProfundidad(c)).toEqual({ min: -18, max: 52 });
+    expect(rangoProfundidad(cilindroDe({ ...ejemplo, distanciaAcopleMm: null })!)).toEqual({ min: 0, max: 52 });
+  });
+  it("el tubo va de C a B: los 10 mm de más allá de la boca quedan fuera", () => {
+    expect(enTubo(c, -18)).toBe(true);
+    expect(enTubo(c, 0)).toBe(true);
+    expect(enTubo(c, 42)).toBe(true);
+    expect(enTubo(c, -18.5)).toBe(false);
+    expect(enTubo(c, 42.5)).toBe(false);
+    expect(enTubo(c, 52)).toBe(false);
+  });
+  it("sin acople el tubo empieza en A", () => {
+    const sin = cilindroDe({ ...ejemplo, distanciaAcopleMm: null })!;
+    expect(enTubo(sin, 0)).toBe(true);
+    expect(enTubo(sin, -0.5)).toBe(false);
+  });
+});
+
+describe("ejeEnCorte", () => {
+  const c = cilindroDe(ejemplo)!;   // eje +z desde A = (30, 30, 20)
+  const normal: Vec3 = [0, 0, 1], arriba: Vec3 = [0, -1, 0];   // el axial: x a la derecha, y hacia abajo
+  it("con el origen del corte sobre el eje: profundidad y centro en el origen", () => {
+    const r = ejeEnCorte(c, [30, 30, 35], normal, arriba)!;
+    expect(r.profundidadMm).toBeCloseTo(15, 9);
+    expect(r.dx).toBeCloseTo(0, 9);
+    expect(r.dy).toBeCloseTo(0, 9);
+  });
+  it("la profundidad es negativa hacia el acople", () => {
+    expect(ejeEnCorte(c, [30, 30, 10], normal, arriba)!.profundidadMm).toBeCloseTo(-10, 9);
+  });
+  it("con el origen fuera del eje, el eje cae al lado opuesto en pantalla", () => {
+    // El origen está 3 mm a la derecha (+x) y 2 mm abajo (+y) del eje: el eje queda a la izquierda y arriba.
+    const r = ejeEnCorte(c, [33, 32, 20], normal, arriba)!;
+    expect(r.dx).toBeCloseTo(-3, 9);
+    expect(r.dy).toBeCloseTo(2, 9);
+  });
+  it("con la normal opuesta, la derecha de pantalla se invierte", () => {
+    const r = ejeEnCorte(c, [33, 32, 20], [0, 0, -1], arriba)!;
+    expect(r.dx).toBeCloseTo(3, 9);
+    expect(r.profundidadMm).toBeCloseTo(0, 9);
+  });
+  it("un corte inclinado más de unos 5° respecto del perpendicular no da círculos", () => {
+    const k = Math.sin((10 * Math.PI) / 180);
+    expect(ejeEnCorte(c, [30, 30, 20], [k, 0, Math.sqrt(1 - k * k)], arriba)).toBeNull();
+    expect(ejeEnCorte(c, [30, 30, 20], [0, 0, 1], arriba)).not.toBeNull();
   });
 });
 

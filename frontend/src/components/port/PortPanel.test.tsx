@@ -323,6 +323,69 @@ describe("PortPanel: ciclo de vida", () => {
   });
 });
 
+describe("PortPanel: ver por el eje", () => {
+  const conAcople = { origenAcople: "manual", distanciaAcopleMm: 20 } as const;
+  const deslizador = () => screen.getByRole("slider", { name: "Profundidad del corte (mm)" });
+
+  it("sin el puente registrado por el visor el botón está deshabilitado", async () => {
+    api.savePort.mockImplementation(eco());
+    montar(conAcople);
+    await pasar(400);
+    expect(screen.getByRole("button", { name: "Ver por el eje" })).toBeDisabled();
+  });
+
+  it("sin A y B no hay botón ni deslizador", async () => {
+    montar(undefined);
+    await pasar(400);
+    expect(screen.queryByRole("button", { name: "Ver por el eje" })).toBeNull();
+    expect(screen.queryByRole("slider")).toBeNull();
+  });
+
+  it("el deslizador va de −distancia al acople a L + 10 mm, de medio en medio mm", async () => {
+    api.savePort.mockImplementation(eco());
+    montar(conAcople);   // A→B = 42 mm
+    await pasar(400);
+    expect(deslizador()).toHaveAttribute("min", "-20");
+    expect(deslizador()).toHaveAttribute("max", "52");
+    expect(deslizador()).toHaveAttribute("step", "0.5");
+  });
+
+  it("sin acople el deslizador empieza en 0", async () => {
+    montar({ origenAcople: "manual", distanciaAcopleMm: null }, false);
+    await pasar(0);
+    expect(deslizador()).toHaveAttribute("min", "0");
+  });
+
+  it("el botón llama al puente con la profundidad del deslizador", async () => {
+    api.savePort.mockImplementation(eco());
+    montar(conAcople);
+    await pasar(400);
+    const ver = vi.fn();
+    act(() => visto!.setVerPorElEje(ver));
+    fireEvent.change(deslizador(), { target: { value: "12.5" } });
+    expect(ver).toHaveBeenLastCalledWith(12.5);
+    ver.mockClear();
+    fireEvent.click(screen.getByRole("button", { name: "Ver por el eje" }));
+    expect(ver).toHaveBeenCalledTimes(1);
+    expect(ver).toHaveBeenCalledWith(12.5);
+  });
+
+  it("mover el deslizador no guarda nada: la profundidad no es parte del plan", async () => {
+    api.savePort.mockImplementation(eco());
+    montar(conAcople);
+    await pasar(400);
+    act(() => visto!.setVerPorElEje(vi.fn()));
+    api.savePort.mockClear();
+    const antes = visto!.puerto;
+    fireEvent.change(deslizador(), { target: { value: "30" } });
+    fireEvent.change(deslizador(), { target: { value: "-5" } });
+    await pasar(1000);
+    expect(api.savePort).not.toHaveBeenCalled();
+    expect(visto!.puerto).toBe(antes);
+    expect(screen.queryByText("calculando…")).toBeNull();
+  });
+});
+
 describe("PortPanel: estado de la distancia a los vasos", () => {
   it.each([
     ["interseccion", "Intersección", -0.4],

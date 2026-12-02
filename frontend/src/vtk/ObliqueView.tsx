@@ -24,13 +24,14 @@ import { HudReadout } from "./hud/HudReadout";
 import { HudToggleGroup } from "./hud/HudToggleGroup";
 import { captureRenderWindow, type CaptureFn } from "./captureRenderWindow";
 import { unitFor } from "./modality";
+import { pxPorMm } from "./puerto";
 import { WL_TITLE } from "./windowPresets";
 
 const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 type Voxel = { x: number; y: number; z: number };
 const degLabel = (d: number) => { const r = Math.round(d); return `${r < 0 ? "−" : ""}${Math.abs(r)}°`; };
 
-export function ObliqueView({ image, meta, wc, ww, onWindowLevel, onWindowLevelReset, active = false, compact = false, registerCapture, registerFit, overlay, walk, onWalkChange, onStep }: {
+export function ObliqueView({ image, meta, wc, ww, onWindowLevel, onWindowLevelReset, active = false, compact = false, registerCapture, registerFit, overlay, walk, onWalkChange, onStep, overlayMm }: {
   image: vtkImageData; meta: VolumeMeta; wc: number; ww: number; onWindowLevel: (wc: number, ww: number) => void; active?: boolean;
   /** Doble clic en la lectura W/L: vuelve a la ventana del estudio. */
   onWindowLevelReset?: () => void;
@@ -39,6 +40,10 @@ export function ObliqueView({ image, meta, wc, ww, onWindowLevel, onWindowLevelR
   /** Algo que va sobre la imagen (la barra del cine): dentro del área del
    *  corte, para que quede encima de su lectura y no de la fila de deslizadores. */
   overlay?: ReactNode;
+  /** Algo que se dibuja a escala sobre el corte (los círculos del puerto). Recibe los
+   *  píxeles por mm de la cámara y el punto de la pantalla donde cae el foco del
+   *  visor, que es el centro del lienzo: la cámara mira siempre al origen del plano. */
+  overlayMm?: (escala: { pxPorMm: number; centro: { x: number; y: number } }) => ReactNode;
   /** Recorrido del cine: PLANO (desplazamiento) o VASO (puntos de la línea central). null sin línea central. */
   walk?: { mode: "plano" | "vaso"; index: number; count: number; diameterMm: number } | null;
   onWalkChange?: (m: "plano" | "vaso") => void;
@@ -58,7 +63,10 @@ export function ObliqueView({ image, meta, wc, ww, onWindowLevel, onWindowLevelR
   const registerCaptureRef = useRef(registerCapture);
   registerCaptureRef.current = registerCapture;
   const ref = useRef<HTMLDivElement>(null);
-  const scene = useRef<{ grw: vtkGenericRenderWindow; mapper: vtkImageResliceMapper; actor: vtkImageSlice; plane: vtkPlane; fit: () => boolean } | null>(null);
+  const scene = useRef<{ grw: vtkGenericRenderWindow; mapper: vtkImageResliceMapper; actor: vtkImageSlice; plane: vtkPlane; fit: () => boolean; medir: () => void } | null>(null);
+  // Escala del corte en pantalla, para lo que se dibuja en mm. Es estado de React
+  // porque el zoom y el redimensionado ocurren fuera de su ciclo; solo cambia si cambia la medida.
+  const [escala, setEscala] = useState({ pxPorMm: 0, w: 0, h: 0 });
   // «ENCUADRAR»/«AL PUNTO» piden un reencuadre; el contador lo convierte en un cambio.
   const [fitRequest, setFitRequest] = useState(0);
   // Plano y crosshair vigentes, para que el encuadre (y el ResizeObserver y la
@@ -122,14 +130,20 @@ export function ObliqueView({ image, meta, wc, ww, onWindowLevel, onWindowLevelR
       cam.setParallelScale(Math.max(eh / 2, ew / 2 / (w / h)) * 1.02);
       return true;
     };
+    const medir = () => {
+      const w = el.clientWidth, h = el.clientHeight;
+      const k = pxPorMm(cam.getParallelScale(), h);
+      setEscala((e) => (e.pxPorMm === k && e.w === w && e.h === h ? e : { pxPorMm: k, w, h }));
+    };
     const ro = new ResizeObserver(() => {
       grw.resize();
       if (needFit.current && fit()) needFit.current = false;
+      medir();
       grw.getRenderWindow().render();
     });
     ro.observe(el);
     needFit.current = true;
-    scene.current = { grw, mapper, actor, plane, fit };
+    scene.current = { grw, mapper, actor, plane, fit, medir };
     registerCaptureRef.current?.(captureRenderWindow(grw, () => grw.getRenderWindow().render()));
     return () => { registerCaptureRef.current?.(null); ro.disconnect(); scene.current = null; grw.delete(); };
   }, [image]);
@@ -165,6 +179,7 @@ export function ObliqueView({ image, meta, wc, ww, onWindowLevel, onWindowLevelR
     cam.setViewUp(...up);
     if (needFit.current && s.fit()) needFit.current = false;
     renderer.resetCameraClippingRange();
+    s.medir();
     s.grw.getRenderWindow().render();
   }, [freePlane, mprVoxel, meta, image, fitRequest]);
 
@@ -189,6 +204,7 @@ export function ObliqueView({ image, meta, wc, ww, onWindowLevel, onWindowLevelR
         const s = scene.current; if (!s) return;
         const cam = s.grw.getRenderer().getActiveCamera();
         cam.setParallelScale(Math.max(1, cam.getParallelScale() * (e.deltaY > 0 ? 1.1 : 1 / 1.1)));
+        s.medir();
         s.grw.getRenderWindow().render();
         return;
       }
@@ -271,6 +287,7 @@ export function ObliqueView({ image, meta, wc, ww, onWindowLevel, onWindowLevelR
           </button>
         </HudFrame>
         {overlay}
+        {overlayMm?.({ pxPorMm: escala.pxPorMm, centro: { x: escala.w / 2, y: escala.h / 2 } })}
       </div>
       {/* La fila se parte en dos líneas en una celda estrecha: sin ello ELEVACIÓN
           quedaba recortada y solo se podía cambiar con el botón derecho.

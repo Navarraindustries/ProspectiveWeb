@@ -12,7 +12,7 @@ import { api } from "../../api/client";
 import type { PortPlanRequest, PortResultOut, PortState } from "../../api/types";
 import { cifra, cifraCorta } from "../../lib/numero";
 import { usePlanning } from "../../store/planning";
-import { aNumero, puertoDesdePlan, type PuertoLocal } from "../../vtk/puerto";
+import { aNumero, cilindroDe, puertoDesdePlan, rangoProfundidad, type PuertoLocal } from "../../vtk/puerto";
 import { textoDeMarcado } from "../../vtk/puertoModo";
 import { Button } from "../Button";
 import { ConfirmDialog } from "../ConfirmDialog";
@@ -137,6 +137,7 @@ function Resultados({ r }: { r: PortResultOut }) {
 export function PortPanel() {
   const {
     sessionId, segmentation, puerto, setPuerto, puertoEstado, setPuertoEstado, olvidarPuerto, pickMode, setPickMode,
+    verPorElEje,
   } = usePlanning();
   const hayAB = !!puerto.a && !!puerto.b;
 
@@ -151,6 +152,13 @@ export function PortPanel() {
   }));
   const [confirmando, setConfirmando] = useState(false);
   const [fallo, setFallo] = useState<string | null>(null);
+  // Profundidad del corte «Ver por el eje»: estado de la vista, no del plan (no se guarda).
+  const [profundidad, setProfundidad] = useState(0);
+  const cilindro = cilindroDe(puerto);
+  const rango = cilindro ? rangoProfundidad(cilindro) : null;
+  // El rango cambia con A, B y el acople: el valor se acota al leerlo.
+  const profundidadAcotada = rango ? Math.min(rango.max, Math.max(rango.min, profundidad)) : 0;
+  const alProfundidad = (v: number) => { setProfundidad(v); verPorElEje?.(v); };
 
   const ultimo = useRef({ puerto, sessionId });
   ultimo.current = { puerto, sessionId };
@@ -374,6 +382,23 @@ export function PortPanel() {
       {hayAB && calculando && <div style={{ ...mono, fontSize: 12, color: "var(--muted-foreground)" }}>calculando…</div>}
       {resultado && <Resultados r={resultado} />}
       {!segmentation && <div style={{ fontSize: 12, color: "var(--muted-foreground)", lineHeight: 1.5 }}>{SIN_MALLA_TEXTO}</div>}
+
+      {rango && (
+        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, fontSize: 12 }}>
+          <Button variant="outline" size="sm" disabled={!verPorElEje} style={smallBtn}
+                  title="Pone el corte oblicuo perpendicular al eje del puerto"
+                  onClick={() => verPorElEje?.(profundidadAcotada)}>
+            Ver por el eje
+          </Button>
+          <label style={{ display: "inline-flex", alignItems: "center", gap: 6, flex: "1 1 160px" }}>
+            Profundidad
+            <input type="range" aria-label="Profundidad del corte (mm)" min={rango.min} max={rango.max} step={0.5}
+                   value={profundidadAcotada} disabled={!verPorElEje} onChange={(e) => alProfundidad(Number(e.target.value))}
+                   style={{ flex: 1, minWidth: 60 }} />
+            <span style={{ ...mono, minWidth: 56, textAlign: "right" }}>{cifra(profundidadAcotada)} mm</span>
+          </label>
+        </div>
+      )}
 
       <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
         <Button variant="outline" size="sm" disabled={!puertoEstado?.plan} style={smallBtn}

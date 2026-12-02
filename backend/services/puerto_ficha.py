@@ -1,0 +1,223 @@
+"""Ficha dimensional del puerto tubular: una página en PDF, solo cifras.
+
+Es lo que se enseña o se manda a quien deba conocer las dimensiones del puerto
+(un taller, un colega). Por eso no lleva nada del paciente: ni nombre, ni
+historia, ni fecha de nacimiento. El código de caso (`PT-<sesión>-r<revisión>`)
+es el único hilo hacia la copia interna.
+
+Tampoco lleva veredicto: da la separación a los vasos como medida y dice lo que
+esa medida no garantiza. Los números van con coma decimal y una cifra.
+"""
+from __future__ import annotations
+
+import logging
+from datetime import UTC, datetime
+from pathlib import Path
+
+import numpy as np
+
+from services.clip_dossier import _bullets, _styles
+from services.clip_dossier import _table as _tabla_base
+
+logger = logging.getLogger(__name__)
+
+TITULO = "Ficha de puerto tubular · prototipo genérico"
+SIN_DEFINIR = "Sin definir: interfaz del acople, obturador, material y proceso. Sin aprobar."
+CAUTELAS = (
+    "Distancias estimadas sobre imagen previa a la cirugía.",
+    "El cerebro se desplaza al abrir.",
+    "No indica que el corredor sea seguro.",
+    "No es un plano liberado para fabricación.",
+)
+SIN_GEOMETRIA = "geometría de la serie no disponible"
+SIN_ACOPLE = "acople sin definir"
+# La ficha es de una página: más filas que estas empujarían el esquema a la siguiente.
+MAX_ATRAVESADOS = 4
+ESTADOS = {"interseccion": "intersección", "contacto": "contacto", "separacion": "separación"}
+
+
+def codigo_de_caso(session_id: str, revision: int) -> str:
+    return f"PT-{session_id[:8]}-r{revision}"
+
+
+def _n(valor: float) -> str:
+    """Una cifra con coma decimal; sin «-0,0»."""
+    texto = f"{valor:.1f}"
+    if texto == "-0.0":
+        texto = "0.0"
+    return texto.replace(".", ",")
+
+
+def _terna(p) -> str:
+    return "(" + " ; ".join(_n(v) for v in p) + ") mm"
+
+
+def _a_lps(a_paciente: np.ndarray, p) -> tuple[float, float, float]:
+    v = a_paciente @ np.array([p[0], p[1], p[2], 1.0], dtype=np.float64)
+    return float(v[0]), float(v[1]), float(v[2])
+
+
+def datos_de_ficha(session_id: str, revision: int, plan, medidas, vasos,
+                   serie_uid: str, modalidad: str, espaciado,
+                   a_paciente: np.ndarray | None) -> dict:
+    """Todo lo que lleva la ficha, ya medido; `render_ficha` solo lo coloca.
+
+    `a_paciente` es el afín 4×4 de mm de la aplicación a paciente (LPS); sin él
+    la ficha da el marco de la aplicación y dice que no hay geometría de serie."""
+    puntos = []
+    for nombre, p in (("A", plan.a), ("B", plan.b), ("C", medidas.c)):
+        p = tuple(float(v) for v in p) if p is not None else None
+        puntos.append({
+            "nombre": nombre,
+            "app": p,
+            "lps": _a_lps(a_paciente, p) if (p is not None and a_paciente is not None) else None,
+        })
+    return {
+        "codigo": codigo_de_caso(session_id, revision),
+        "fecha": datetime.now(UTC).date().isoformat(),
+        "serie_uid": serie_uid or "no disponible",
+        "modalidad": modalidad or "no disponible",
+        "espaciado": espaciado,
+        "hay_geometria": a_paciente is not None,
+        "puntos": puntos,
+        "profundidad_mm": medidas.profundidad_mm,
+        "acople_a_boca_mm": medidas.acople_a_boca_mm,
+        "distancia_acople_mm": plan.distancia_acople_mm,
+        "diametro_interior_mm": plan.diametro_interior_mm,
+        "pared_mm": plan.pared_mm,
+        "diametro_exterior_mm": medidas.diametro_exterior_mm,
+        "vasos": vasos,
+    }
+
+
+def _table(rows, widths, head=True):
+    """La tabla de la ficha de taller, con menos aire: aquí todo cabe en una página."""
+    from reportlab.platypus import TableStyle
+
+    t = _tabla_base(rows, widths, head)
+    t.setStyle(TableStyle([("TOPPADDING", (0, 0), (-1, -1), 2.5),
+                           ("BOTTOMPADDING", (0, 0), (-1, -1), 2.5)]))
+    return t
+
+
+def _esquema(d: dict):
+    """El eje sobre el que se mide: C (si hay), A y B, con las dos cotas."""
+    from reportlab.graphics.shapes import Drawing, Line, String
+    from reportlab.lib import colors
+    from reportlab.lib.units import mm
+
+    ancho, alto = 170 * mm, 32 * mm
+    dib = Drawing(ancho, alto)
+    profundidad = d["profundidad_mm"]
+    acople = d["distancia_acople_mm"]
+    total = profundidad + (acople or 0.0)
+    margen = 14 * mm
+    util = ancho - 2 * margen
+
+    def x(mm_desde_a: float) -> float:
+        # C a la izquierda (fuera), A en medio, B a la derecha (dentro).
+        return margen + (mm_desde_a + (acople or 0.0)) / total * util
+
+    y_eje = 19 * mm
+    tinta = colors.HexColor("#1f3a5f")
+    gris = colors.HexColor("#6b7280")
+    dib.add(Line(x(-(acople or 0.0)), y_eje, x(profundidad), y_eje, strokeColor=tinta, strokeWidth=2.5))
+    marcas = [("A", 0.0), ("B", profundidad)] + ([("C", -acople)] if acople is not None else [])
+    for nombre, pos in marcas:
+        dib.add(Line(x(pos), y_eje - 3 * mm, x(pos), y_eje + 3 * mm, strokeColor=tinta, strokeWidth=1.2))
+        dib.add(String(x(pos), y_eje + 5 * mm, nombre, fontName="Helvetica-Bold", fontSize=10,
+                       fillColor=tinta, textAnchor="middle"))
+
+    def cota(desde: float, hasta: float, y: float, texto: str) -> None:
+        dib.add(Line(x(desde), y, x(hasta), y, strokeColor=gris, strokeWidth=0.8))
+        for pos in (desde, hasta):
+            dib.add(Line(x(pos), y - 1.5 * mm, x(pos), y + 1.5 * mm, strokeColor=gris, strokeWidth=0.8))
+            dib.add(Line(x(pos), y_eje - 3 * mm, x(pos), y + 1.5 * mm, strokeColor=gris,
+                         strokeWidth=0.3, strokeDashArray=[1, 1]))
+        dib.add(String((x(desde) + x(hasta)) / 2, y - 4 * mm, texto, fontName="Helvetica",
+                       fontSize=8, fillColor=gris, textAnchor="middle"))
+
+    cota(0.0, profundidad, 10 * mm, f"profundidad {_n(profundidad)} mm")
+    if acople is not None:
+        cota(-acople, 0.0, 10 * mm, f"A a C {_n(acople)} mm")
+    return dib
+
+
+def _filas_vasos(vasos) -> tuple[list, list]:
+    """(filas de la separación, filas de los atravesados); la segunda va vacía si no hay."""
+    if not vasos.evaluado:
+        return [["Vasos", f"no evaluado: {vasos.motivo or 'sin datos'}"]], []
+    estado = ESTADOS.get(vasos.estado, vasos.estado)
+    filas = [
+        ["Separación mínima a los vasos", f"{_n(vasos.separacion_min_mm)} mm ({estado})"],
+        ["A esa separación, profundidad desde A", f"{_n(vasos.profundidad_mm)} mm"],
+        ["Resolución de la malla de vasos", f"{_n(vasos.resolucion_malla_mm)} mm"],
+    ]
+    atravesados = [["Vaso atravesado", "Profundidad desde A (mm)", "Calibre (mm)", "Vértices"]]
+    for i, v in enumerate(vasos.atravesados[:MAX_ATRAVESADOS], 1):
+        atravesados.append([str(i), _n(v.profundidad_mm),
+                            _n(v.calibre_mm) if v.calibre_mm is not None else "—", str(v.vertices)])
+    resto = len(vasos.atravesados) - MAX_ATRAVESADOS
+    if resto > 0:
+        atravesados.append([f"y {resto} más", "", "", ""])
+    return filas, atravesados if len(atravesados) > 1 else []
+
+
+def render_ficha(datos: dict, salida: Path) -> Path:
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.units import mm
+    from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer
+
+    st = _styles()
+    st["h"].spaceBefore = 7   # una sola página, también con vasos atravesados
+    st["h"].spaceAfter = 3
+    salida = Path(salida)
+    salida.parent.mkdir(parents=True, exist_ok=True)
+    doc = SimpleDocTemplate(
+        str(salida), pagesize=A4, leftMargin=20 * mm, rightMargin=20 * mm,
+        topMargin=10 * mm, bottomMargin=10 * mm, title=TITULO, author="PROSPECTIVE · SkullApp")
+
+    esp = datos["espaciado"]
+    espaciado = " × ".join(_n(v) for v in esp) + " mm" if esp else "no disponible"
+    story: list = [
+        Paragraph(TITULO, st["title"]),
+        _table([["Dato", "Valor"],
+                ["Código", datos["codigo"]], ["Fecha", datos["fecha"]],
+                ["UID de la serie", datos["serie_uid"]], ["Modalidad", datos["modalidad"]],
+                ["Espaciado (x, y, z)", espaciado]], [45 * mm, 125 * mm]),
+        Paragraph("Puntos del eje", st["h"]),
+    ]
+
+    filas = [["Punto", "Marco de la aplicación", "Paciente (LPS)"]]
+    for p in datos["puntos"]:
+        if p["app"] is None:
+            filas.append([p["nombre"], SIN_ACOPLE, ""])
+            continue
+        lps = _terna(p["lps"]) if p["lps"] is not None else SIN_GEOMETRIA
+        filas.append([p["nombre"], _terna(p["app"]), lps])
+    story.append(_table(filas, [15 * mm, 70 * mm, 85 * mm]))
+
+    medidas = [["Medida", "Valor"],
+               ["Profundidad (A a B)", f"{_n(datos['profundidad_mm'])} mm"],
+               ["Acople a boca (C a B)",
+                f"{_n(datos['acople_a_boca_mm'])} mm" if datos["acople_a_boca_mm"] is not None
+                else SIN_ACOPLE],
+               ["Ø interior", f"{_n(datos['diametro_interior_mm'])} mm"],
+               ["Pared", f"{_n(datos['pared_mm'])} mm"],
+               ["Ø exterior", f"{_n(datos['diametro_exterior_mm'])} mm"]]
+    story += [Paragraph("Medidas", st["h"]), _table(medidas, [70 * mm, 100 * mm])]
+
+    separacion, atravesados = _filas_vasos(datos["vasos"])
+    story += [Paragraph("Distancia a los vasos", st["h"]),
+              _table([["Medida", "Valor"]] + separacion if datos["vasos"].evaluado
+                     else separacion, [70 * mm, 100 * mm], head=datos["vasos"].evaluado)]
+    if atravesados:
+        story += [Spacer(1, 3 * mm), _table(atravesados, [40 * mm, 55 * mm, 40 * mm, 35 * mm])]
+
+    story += [Paragraph("Esquema del eje", st["h"]), _esquema(datos),
+              Spacer(1, 3 * mm), Paragraph(SIN_DEFINIR, st["p"]),
+              Paragraph("Cautelas", st["h"]), _bullets(list(CAUTELAS), st["warn"])]
+
+    doc.build(story)
+    logger.info("Port sheet written — %s (%s)", salida.name, datos["codigo"])
+    return salida

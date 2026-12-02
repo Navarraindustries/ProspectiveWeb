@@ -1,0 +1,216 @@
+"""Ficha dimensional del puerto tubular: una página en PDF, sin datos del paciente.
+
+Se comprueba el texto que sale en el PDF (lo que lee quien la recibe), la
+geometría en LPS, que no haya veredictos y que el endpoint deje su rastro en la
+auditoría: generar la ficha y quitar el plan sí, guardar un plan no.
+"""
+from __future__ import annotations
+
+import json
+import uuid
+
+import numpy as np
+import pymupdf
+import pytest
+from fastapi.testclient import TestClient
+
+from main import app
+from services.audit import ACT_PORT_PLAN_DELETED, ACT_PORT_SHEET_GENERATED, SkullChain
+from services.database import SessionLocal
+from services.db_models import Patient, PlanningSession
+from services.puerto import PlanPuerto, ResultadoVasos, VasoAtravesado, medir
+from services.puerto_ficha import codigo_de_caso, datos_de_ficha, render_ficha
+from services.sessions import create_session, session_subdir
+
+client = TestClient(app, raise_server_exceptions=True)
+
+CAUTELAS = (
+    "Distancias estimadas sobre imagen previa a la cirugía.",
+    "El cerebro se desplaza al abrir.",
+    "No indica que el corredor sea seguro.",
+    "No es un plano liberado para fabricación",
+)
+NO_EVALUADO = ResultadoVasos(evaluado=False, motivo="sin segmentación de vasos")
+SESION = "abcdef1234"
+
+
+def _plan(acople: float | None = 18.0, a=(0.0, 0.0, 42.0)) -> PlanPuerto:
+    return PlanPuerto(a=a, b=(0.0, 0.0, 0.0), distancia_acople_mm=acople)
+
+
+def _datos(plan=None, vasos=NO_EVALUADO, a_paciente=None, revision=1) -> dict:
+    plan = plan or _plan()
+    return datos_de_ficha(SESION, revision, plan, medir(plan), vasos,
+                          serie_uid="1.2.826.0.1.3680043.8.498.1", modalidad="CT",
+                          espaciado=(0.5, 0.5, 1.0), a_paciente=a_paciente)
+
+
+def _texto(datos: dict, tmp_path) -> str:
+    pdf = render_ficha(datos, tmp_path / "ficha.pdf")
+    doc = pymupdf.open(str(pdf))
+    assert doc.page_count == 1
+    return "\n".join(p.get_text() for p in doc)
+
+
+def _sin_espacios(t: str) -> str:
+    return " ".join(t.split())
+
+
+def test_codigo_de_caso():
+    assert codigo_de_caso("abcdef1234", 3) == "PT-abcdef12-r3"
+
+
+def test_la_ficha_lleva_las_medidas(tmp_path):
+    t = _texto(_datos(), tmp_path)
+    for esperado in ("42,0", "60,0", "15,5", "PT-abcdef12-r1",
+                     "Ficha de puerto tubular", "prototipo genérico",
+                     "1.2.826.0.1.3680043.8.498.1", "CT"):
+        assert esperado in t, esperado
+    assert "Sin definir: interfaz del acople, obturador, material y proceso. Sin aprobar." \
+        in _sin_espacios(t)
+
+
+def test_la_ficha_lleva_las_cautelas(tmp_path):
+    t = _sin_espacios(_texto(_datos(), tmp_path))
+    for c in CAUTELAS:
+        assert c in t, c
+
+
+def test_sin_acople(tmp_path):
+    t = _texto(_datos(plan=_plan(acople=None)), tmp_path)
+    assert "acople sin definir" in t
+
+
+def test_con_vasos_lista_los_atravesados(tmp_path):
+    vasos = ResultadoVasos(
+        evaluado=True, separacion_min_mm=-1.5, punto=(0.0, 0.0, 17.0), profundidad_mm=25.0,
+        estado="interseccion", resolucion_malla_mm=0.4,
+        atravesados=(VasoAtravesado(profundidad_mm=25.0, calibre_mm=3.2, vertices=40),))
+    t = _texto(_datos(vasos=vasos), tmp_path)
+    assert "-1,5" in t and "0,4" in t and "25,0" in t and "3,2" in t
+    assert "no evaluado" not in t
+
+
+def test_sin_vasos(tmp_path):
+    t = _texto(_datos(), tmp_path)
+    assert "no evaluado" in t
+    assert "sin segmentación de vasos" in t
+
+
+def test_lps_del_caso_espejo():
+    a = (10.0, 5.0, 42.0)
+    plan = _plan(a=a)
+    directo = _datos(plan, a_paciente=np.eye(4))
+    espejo = _datos(plan, a_paciente=np.diag([-1.0, 1.0, 1.0, 1.0]))
+    lps = {p["nombre"]: p["lps"] for p in directo["puntos"]}
+    lps_espejo = {p["nombre"]: p["lps"] for p in espejo["puntos"]}
+    assert lps["A"][0] == pytest.approx(10.0)
+    assert lps_espejo["A"][0] == pytest.approx(-lps["A"][0])
+    assert lps_espejo["A"][1:] == pytest.approx(lps["A"][1:])
+
+
+def test_lps_aparece_en_el_texto(tmp_path):
+    plan = _plan(a=(10.0, 5.0, 42.0))
+    t = _texto(_datos(plan, a_paciente=np.diag([-1.0, 1.0, 1.0, 1.0])), tmp_path)
+    assert "-10,0" in t
+    assert "geometría de la serie no disponible" not in t
+
+
+def test_sin_geometria_de_serie(tmp_path):
+    t = _texto(_datos(a_paciente=None), tmp_path)
+    assert "geometría de la serie no disponible" in t
+
+
+def test_ningun_veredicto(tmp_path):
+    vasos = ResultadoVasos(
+        evaluado=True, separacion_min_mm=-1.5, punto=(0.0, 0.0, 17.0), profundidad_mm=25.0,
+        estado="interseccion", resolucion_malla_mm=0.4,
+        atravesados=(VasoAtravesado(25.0, 3.2, 40),))
+    for datos in (_datos(), _datos(vasos=vasos, a_paciente=np.eye(4))):
+        t = _sin_espacios(_texto(datos, tmp_path)).lower()
+        # «seguro» solo vive en la cautela que lo niega: fuera de ella no aparece.
+        t = t.replace("no indica que el corredor sea seguro.", "")
+        for palabra in ("viable", "no viable", "revisar", "seguro"):
+            assert palabra not in t, palabra
+
+
+# --- Endpoint --------------------------------------------------------------
+
+A = {"x": 0, "y": 0, "z": 42}
+B = {"x": 0, "y": 0, "z": 0}
+PLAN_API = {"a": A, "b": B, "dock_distance_mm": 18}
+
+
+def _eventos(accion: str, sid: str) -> list[dict]:
+    out = []
+    for b in SkullChain.instance().bloques_de_accion(accion):
+        b["payload"] = json.loads(b["payload_json"])
+        if b["payload"].get("session_id") == sid:
+            out.append(b)
+    return out
+
+
+def test_sin_plan_es_404():
+    sid = create_session()
+    r = client.get(f"/api/port/{sid}/ficha")
+    assert r.status_code == 404
+    assert "puerto" in r.json()["detail"].lower()
+    assert not _eventos(ACT_PORT_SHEET_GENERATED, sid)
+
+
+def test_endpoint_devuelve_el_pdf_y_lo_deja_en_reports():
+    sid = create_session()
+    client.post(f"/api/port/{sid}", json=PLAN_API)
+    r = client.get(f"/api/port/{sid}/ficha")
+    assert r.status_code == 200, r.text
+    assert r.headers["content-type"].startswith("application/pdf")
+    assert r.content[:5] == b"%PDF-"
+    assert (session_subdir(sid, "reports") / "puerto_ficha.pdf").read_bytes() == r.content
+    texto = "\n".join(p.get_text() for p in pymupdf.open(stream=r.content, filetype="pdf"))
+    assert f"PT-{sid[:8]}-r1" in texto
+    # Sin DICOM en la sesión no hay geometría, y la ficha sale igual.
+    assert "geometría de la serie no disponible" in texto
+
+
+def test_endpoint_audita():
+    sid = create_session()
+    assert client.post(f"/api/port/{sid}", json=PLAN_API).status_code == 200
+    assert not _eventos(ACT_PORT_SHEET_GENERATED, sid)
+    assert not _eventos(ACT_PORT_PLAN_DELETED, sid)       # guardar no deja registro
+
+    assert client.get(f"/api/port/{sid}/ficha").status_code == 200
+    ficha = _eventos(ACT_PORT_SHEET_GENERATED, sid)
+    assert len(ficha) == 1
+    assert ficha[0]["username"] == "admin"
+    assert ficha[0]["payload"]["code"] == f"PT-{sid[:8]}-r1"
+
+    assert client.delete(f"/api/port/{sid}").status_code == 200
+    quitado = _eventos(ACT_PORT_PLAN_DELETED, sid)
+    assert len(quitado) == 1 and quitado[0]["username"] == "admin"
+    assert len(_eventos(ACT_PORT_SHEET_GENERATED, sid)) == 1
+
+
+def test_quitar_sin_plan_no_audita():
+    sid = create_session()
+    assert client.delete(f"/api/port/{sid}").status_code == 200
+    assert not _eventos(ACT_PORT_PLAN_DELETED, sid)
+
+
+def test_sin_datos_del_paciente():
+    nombre, apellido = "Zenobia", "Quintanilla-Vallejo"
+    historia, nacimiento = f"HC-{uuid.uuid4().hex[:8]}", "1961-03-17"
+    db = SessionLocal()
+    p = Patient(surname=apellido, given_name=nombre, hospital_id=historia, dob=nacimiento)
+    db.add(p); db.commit()
+    sid = create_session()
+    db.add(PlanningSession(session_id=sid, patient_id=p.id, label=f"{nombre} {apellido}"))
+    db.commit(); db.close()
+
+    client.post(f"/api/port/{sid}", json=PLAN_API)
+    r = client.get(f"/api/port/{sid}/ficha")
+    assert r.status_code == 200, r.text
+    texto = "\n".join(p.get_text() for p in pymupdf.open(stream=r.content, filetype="pdf"))
+    # Control positivo: el extractor sí lee este documento.
+    assert f"PT-{sid[:8]}-r1" in texto
+    for dato in (nombre, apellido, historia, nacimiento, "1961", "17/03"):
+        assert dato not in texto, dato

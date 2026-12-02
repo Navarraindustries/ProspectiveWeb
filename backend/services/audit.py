@@ -95,6 +95,10 @@ ACT_CASE_EDITED = "CASE_EDITED"
 ACT_STUDY_ARCHIVED = "STUDY_ARCHIVED"
 ACT_STUDY_OPENED = "STUDY_OPENED"
 ACT_SESSION_RESTORED = "SESSION_RESTORED"
+# Puerto tubular: la ficha que sale de la aplicación y quitar el plan (que no se
+# deshace). Guardar un plan no deja bloque: el estado de la sesión ya lo guarda.
+ACT_PORT_SHEET_GENERATED = "PORT_SHEET_GENERATED"
+ACT_PORT_PLAN_DELETED = "PORT_PLAN_DELETED"
 
 #: Overridable so a test run cannot append to the real chain. The suite used to
 #: write thousands of blocks into the developer's own audit trail — a

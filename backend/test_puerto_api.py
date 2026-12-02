@@ -119,6 +119,17 @@ class TestGuardar:
         assert _guardar(sid).json()["revision"] == 1
         assert _guardar(sid, inner_diameter_mm=12).json()["revision"] == 2
 
+    def test_la_revision_no_se_reinicia_al_borrar(self):
+        # La ficha lleva la revisión en su código: tras quitar un plan y guardar
+        # otro no puede repetir «r1» para un plan distinto.
+        sid = create_session()
+        primera = _guardar(sid).json()["revision"]
+        borrado = client.delete(f"/api/port/{sid}").json()
+        assert borrado["revision"] == 0                   # sin plan, el GET dice 0
+        segunda = _guardar(sid, inner_diameter_mm=12).json()["revision"]
+        assert segunda > primera
+        assert client.get(f"/api/port/{sid}").json()["revision"] == segunda
+
     def test_plan_invalido_es_422(self):
         sid = create_session()
         r = _guardar(sid, inner_diameter_mm=50)

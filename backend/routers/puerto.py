@@ -4,6 +4,9 @@ POST   /api/port/{session_id}                  guarda el plan y lo mide
 GET    /api/port/{session_id}                  el plan, su resultado y la revisión
 DELETE /api/port/{session_id}                  lo quita
 POST   /api/port/{session_id}/proponer-acople  distancia A→C donde el eje sale del hueso
+GET    /api/port/{session_id}/ficha            ficha dimensional en PDF (reports/puerto_ficha.pdf)
+
+Generar la ficha y quitar el plan dejan bloque en la auditoría; guardar no.
 
 Vive en el estado de la sesión con claves `port.*`, que no están en
 `_PLAN_PREFIXES` del informe: guardar un puerto no desactualiza ningún PDF.
@@ -15,16 +18,42 @@ from __future__ import annotations
 
 import logging
 from datetime import UTC, datetime
+from typing import Annotated
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import FileResponse
+from sqlalchemy.orm import Session
 
 from models.detection import Position3D
-from models.puerto import (DockProposalOut, PortPlanRequest, PortResultOut,
-                           PortState, PortVesselOut)
+from models.puerto import (
+    DockProposalOut,
+    PortPlanRequest,
+    PortResultOut,
+    PortState,
+    PortVesselOut,
+)
 from services import puerto as calculo
-from services.puerto import PlanInvalido, PlanPuerto
+from services.access import session_patient_id
+from services.audit import (
+    ACT_PORT_PLAN_DELETED,
+    ACT_PORT_SHEET_GENERATED,
+    audit_append,
+    audit_patient,
+)
+from services.auth_service import get_current_user
+from services.database import get_db
+from services.db_models import Patient, User
+from services.errores import mensaje_error
+from services.puerto import PlanInvalido, PlanPuerto, ResultadoVasos, VasoAtravesado
+from services.puerto_ficha import datos_de_ficha, render_ficha
 from services.segmentation import read_vtp
-from services.sessions import read_state, session_exists, session_subdir, write_states
+from services.sessions import (
+    read_state,
+    session_dir,
+    session_exists,
+    session_subdir,
+    write_states,
+)
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/port", tags=["port"])
@@ -144,7 +173,10 @@ def clear_port_result(session_id: str) -> None:
 
 
 def clear_port(session_id: str) -> None:
-    write_states(session_id, {PLAN_KEY: "", RESULT_KEY: "", REVISION_KEY: "0", NOTE_KEY: ""})
+    # La revisión NO se reinicia: va en el código de la ficha, y tras quitar un
+    # plan y guardar otro no puede repetirse «r1» para un plan distinto. Sin plan
+    # el GET sigue diciendo 0 (ver `_estado`); el siguiente guardado continúa la cuenta.
+    write_states(session_id, {PLAN_KEY: "", RESULT_KEY: "", NOTE_KEY: ""})
 
 
 @router.post("/{session_id}", response_model=PortState, summary="Guardar el puerto tubular y medirlo")
@@ -180,11 +212,92 @@ def get_port(session_id: str) -> PortState:
     return _estado(session_id)
 
 
+def _auditar(db: Session, user: User | None, session_id: str, accion: str, detalle: dict) -> None:
+    pid = session_patient_id(db, session_id)
+    paciente = db.get(Patient, pid) if pid is not None else None
+    audit_append(accion, {"session_id": session_id, **detalle},
+                 username=getattr(user, "username", "") or "", **audit_patient(paciente))
+
+
 @router.delete("/{session_id}", response_model=PortState, summary="Quitar el puerto tubular")
-def delete_port(session_id: str) -> PortState:
+def delete_port(
+    session_id: str,
+    db: Annotated[Session, Depends(get_db)],
+    current_user: Annotated[User | None, Depends(get_current_user)],
+) -> PortState:
     _comprobar(session_id)
+    habia_plan = read_state(session_id, PLAN_KEY, "") != ""
+    revision = _revision(session_id)
     clear_port(session_id)
+    if habia_plan:
+        _auditar(db, current_user, session_id, ACT_PORT_PLAN_DELETED, {"revision": revision})
     return _estado(session_id)
+
+
+def _geometria_de_serie(session_id: str):
+    """Afín malla→LPS de la serie, o None si no se puede obtener (sin DICOM, sin espaciado)."""
+    try:
+        from services.followup import mesh_to_patient
+        sz = float(read_state(session_id, "dicom.spacing_z", "") or 0)
+        if sz <= 0:
+            return None
+        return mesh_to_patient(session_dir(session_id) / "dicom",
+                               read_state(session_id, "dicom.series_id", ""), sz)
+    except Exception as exc:  # noqa: BLE001 — la ficha sale igual, sin LPS
+        logger.info("Port sheet without series geometry: %s", exc)
+        return None
+
+
+def _vasos_guardados(resultado: PortResultOut | None) -> ResultadoVasos:
+    if resultado is None:
+        return ResultadoVasos(evaluado=False, motivo="la medida se descartó al cambiar la malla")
+    xyz = lambda p: (p.x, p.y, p.z) if p is not None else None
+    return ResultadoVasos(
+        evaluado=resultado.vessels_evaluated, motivo=resultado.vessels_reason,
+        separacion_min_mm=resultado.min_clearance_mm, punto=xyz(resultado.clearance_point),
+        profundidad_mm=resultado.clearance_depth_mm, estado=resultado.clearance_state,
+        resolucion_malla_mm=resultado.mesh_resolution_mm,
+        atravesados=tuple(VasoAtravesado(v.depth_mm, v.calibre_mm, v.vertices)
+                          for v in resultado.crossed))
+
+
+@router.get("/{session_id}/ficha", summary="Ficha dimensional del puerto tubular en PDF")
+def get_ficha(
+    session_id: str,
+    db: Annotated[Session, Depends(get_db)],
+    current_user: Annotated[User | None, Depends(get_current_user)],
+) -> FileResponse:
+    _comprobar(session_id)
+    estado = _estado(session_id)
+    if estado.plan is None:
+        raise HTTPException(status_code=404, detail="No hay un puerto tubular guardado en esta sesión: colócalo antes de generar la ficha.")
+    plan = _plan_puerto(estado.plan)
+    try:
+        medidas = calculo.medir(plan)
+    except PlanInvalido as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    espaciado = tuple(estado.result.voxel_mm) if estado.result and estado.result.voxel_mm else None
+    if espaciado is None:
+        try:
+            espaciado = tuple(float(read_state(session_id, f"dicom.spacing_{k}", "") or 0) for k in "xyz")
+        except ValueError:
+            espaciado = None
+        if espaciado is not None and not all(espaciado):
+            espaciado = None
+    datos = datos_de_ficha(
+        session_id, estado.revision, plan, medidas, _vasos_guardados(estado.result),
+        serie_uid=read_state(session_id, "dicom.series_id", ""),
+        modalidad=read_state(session_id, "dicom.modality", ""),
+        espaciado=espaciado, a_paciente=_geometria_de_serie(session_id))
+    try:
+        salida = render_ficha(datos, session_subdir(session_id, "reports") / "puerto_ficha.pdf")
+    except Exception as exc:
+        logger.exception("Port sheet generation failed")
+        raise HTTPException(status_code=500, detail=mensaje_error("No se pudo generar la ficha del puerto tubular", exc))
+    _auditar(db, current_user, session_id, ACT_PORT_SHEET_GENERATED,
+             {"code": datos["codigo"], "revision": estado.revision})
+    return FileResponse(salida, media_type="application/pdf", filename=f"{datos['codigo']}.pdf")
 
 
 @router.post("/{session_id}/proponer-acople", response_model=DockProposalOut,

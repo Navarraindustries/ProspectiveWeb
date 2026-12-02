@@ -1,0 +1,260 @@
+# -*- coding: utf-8 -*-
+"""API del puerto tubular: guardar el plan en la sesión y medirlo.
+
+El plan (A, B, acople, diámetros) vive en el estado de la sesión; las cuentas
+son las de `services/puerto.py`. Aquí se comprueba lo que añade la ruta: la
+revisión, el guardado, el 422 de los planes imposibles, el reparto de la
+malla y del volumen cuando faltan, y que el acople propuesto sale en mm
+correctos aunque el volumen tenga el espaciado distinto en cada eje.
+"""
+from __future__ import annotations
+
+import json
+import os
+import tempfile
+import uuid
+
+_tmp = tempfile.mkdtemp(prefix="prospective_puerto_")
+os.environ.setdefault("JWT_SECRET", "test-secret-key-do-not-use-in-production")
+
+import numpy as np
+import pytest
+from fastapi.testclient import TestClient
+
+from conftest import anonymous_client
+from main import app
+from services import fantoma_tubos
+from services.auth_service import create_access_token, get_password_hash
+from services.database import Base, SessionLocal, engine
+from services.db_models import User
+from services.segmentation import write_vtp
+from services.sessions import create_session, session_subdir, write_state
+
+Base.metadata.create_all(bind=engine)
+client = TestClient(app, raise_server_exceptions=True)
+
+A = {"x": 0, "y": 0, "z": 42}
+B = {"x": 0, "y": 0, "z": 0}
+
+
+def _plan(**extra) -> dict:
+    return {"a": A, "b": B, **extra}
+
+
+def _guardar(sid: str, **extra):
+    return client.post(f"/api/port/{sid}", json=_plan(**extra))
+
+
+def _guardar_en(sid: str, za: float, zb: float, **extra):
+    return client.post(f"/api/port/{sid}", json={
+        "a": {"x": 60, "y": 60, "z": za}, "b": {"x": 60, "y": 60, "z": zb}, **extra})
+
+
+def _sesion_con_vaso_cruzado() -> str:
+    """Un vaso de 1,5 mm de radio que cruza el eje del puerto a 25 mm de A."""
+    eje = np.column_stack([np.linspace(-20, 20, 81), np.zeros(81), np.full(81, 17.0)])
+    sid = create_session()
+    write_vtp(fantoma_tubos.tubo(eje, 1.5), session_subdir(sid, "meshes") / "vessel_tree.vtp")
+    return sid
+
+
+def _sesion_con_volumen(spacing_zyx, forma, rellenar) -> str:
+    """Escribe la caché del volumen como lo hace `services.mpr` (z, y, x)."""
+    sid = create_session()
+    vol = np.full(forma, -1000.0, dtype=np.float32)
+    rellenar(vol)
+    meshes = session_subdir(sid, "meshes")
+    np.save(meshes / "_volume.npy", vol)
+    (meshes / "_volume_meta.json").write_text(json.dumps({
+        "shape": list(forma), "spacing": list(spacing_zyx), "wc": 40.0, "ww": 400.0,
+        "modality": "CT", "volume_id": "prueba",
+    }))
+    write_state(sid, "dicom.modality", "CT")
+    return sid
+
+
+def _cabeza_anisotropa(vol: np.ndarray) -> None:
+    # Espaciado (z, y, x) = (2, 1, 0.5) mm. Losa de tejido (40 HU) con una capa
+    # de hueso: hueso en z = 28..46 mm, piel hasta 52 mm, aire por encima.
+    vol[8:27, 20:100, 40:200] = 40.0
+    vol[14:24, 20:100, 40:200] = 1000.0
+
+
+def _sesion_anisotropa() -> str:
+    return _sesion_con_volumen((2, 1, 0.5), (60, 120, 240), _cabeza_anisotropa)
+
+
+class TestGuardar:
+    def test_guardar_devuelve_medidas(self):
+        sid = create_session()
+        r = _guardar(sid, dock_distance_mm=18)
+        assert r.status_code == 200, r.text
+        s = r.json()
+        res = s["result"]
+        assert res["depth_mm"] == pytest.approx(42)
+        assert res["dock_to_mouth_mm"] == pytest.approx(60)
+        assert res["outer_diameter_mm"] == pytest.approx(15.5)
+        assert res["c"]["z"] == pytest.approx(60)
+        assert s["revision"] == 1
+        assert s["plan"]["dock_distance_mm"] == 18
+
+    def test_sin_malla_no_evalua_vasos(self):
+        sid = create_session()
+        res = _guardar(sid).json()["result"]
+        assert res["vessels_evaluated"] is False
+        assert "sin segmentación" in res["vessels_reason"]
+        assert res["min_clearance_mm"] is None and res["crossed"] == []
+
+    def test_con_malla_evalua(self):
+        sid = _sesion_con_vaso_cruzado()
+        res = _guardar(sid).json()["result"]
+        assert res["vessels_evaluated"] is True
+        assert res["clearance_state"] == "interseccion"
+        assert len(res["crossed"]) == 1
+        assert res["crossed"][0]["depth_mm"] == pytest.approx(25, abs=1.5)
+
+    def test_revision_solo_sube_si_cambia(self):
+        sid = create_session()
+        assert _guardar(sid).json()["revision"] == 1
+        assert _guardar(sid).json()["revision"] == 1
+        assert _guardar(sid, inner_diameter_mm=12).json()["revision"] == 2
+
+    def test_plan_invalido_es_422(self):
+        sid = create_session()
+        r = _guardar(sid, inner_diameter_mm=50)
+        assert r.status_code == 422
+        assert "entre 5 y 30" in json.dumps(r.json(), ensure_ascii=False)
+        assert client.get(f"/api/port/{sid}").json()["plan"] is None
+
+    @pytest.mark.parametrize("campo", ["a", "b"])
+    @pytest.mark.parametrize("valor", [float("nan"), float("inf")])
+    def test_coordenadas_no_finitas_son_422(self, campo, valor):
+        sid = create_session()
+        cuerpo = json.dumps({**_plan(), campo: {"x": valor, "y": 0, "z": 0}})
+        r = client.post(f"/api/port/{sid}", content=cuerpo,
+                        headers={"Content-Type": "application/json"})
+        assert r.status_code == 422
+        assert client.get(f"/api/port/{sid}").json()["plan"] is None
+
+    def test_sesion_inexistente_es_404(self):
+        assert _guardar("no-existe").status_code == 404
+
+    def test_get_y_delete(self):
+        sid = create_session()
+        vacio = client.get(f"/api/port/{sid}").json()
+        assert vacio["plan"] is None and vacio["revision"] == 0
+        _guardar(sid)
+        got = client.get(f"/api/port/{sid}").json()
+        assert got["plan"] is not None and got["result"]["depth_mm"] == pytest.approx(42)
+        r = client.delete(f"/api/port/{sid}")
+        assert r.status_code == 200
+        assert r.json()["plan"] is None and r.json()["result"] is None
+        assert client.get(f"/api/port/{sid}").json()["plan"] is None
+
+    def test_guardar_no_desactualiza_el_informe(self):
+        from routers.report import plan_signature
+        sid = create_session()
+        antes = plan_signature(sid)
+        _guardar(sid, dock_distance_mm=10)
+        assert plan_signature(sid) == antes
+
+
+class TestDesactualizado:
+    def test_hay_plan_malla_y_no_resultado_es_stale(self):
+        from routers.puerto import clear_port_result
+        sid = _sesion_con_vaso_cruzado()
+        assert _guardar(sid).json()["stale"] is False
+        clear_port_result(sid)
+        s = client.get(f"/api/port/{sid}").json()
+        assert s["stale"] is True and s["result"] is None and s["plan"] is not None
+
+    def test_sin_malla_no_es_stale(self):
+        from routers.puerto import clear_port_result
+        sid = create_session()
+        _guardar(sid)
+        clear_port_result(sid)
+        assert client.get(f"/api/port/{sid}").json()["stale"] is False
+
+    def test_stored_port_devuelve_el_plan_o_none(self):
+        from routers.puerto import clear_port, stored_port
+        sid = create_session()
+        assert stored_port(sid) is None
+        _guardar(sid)
+        assert stored_port(sid)["plan"]["a"]["z"] == 42
+        clear_port(sid)
+        assert stored_port(sid) is None
+
+
+def _medico() -> tuple[int, TestClient]:
+    nombre = f"med-{uuid.uuid4().hex[:8]}"
+    db = SessionLocal()
+    u = User(username=nombre, hashed_password=get_password_hash("x" * 12),
+             role="medico", full_name=nombre)
+    db.add(u); db.commit(); uid = u.id; db.close()
+    c = anonymous_client(app)
+    c.headers["Authorization"] = f"Bearer {create_access_token(subject=nombre)}"
+    return uid, c
+
+
+class TestAcceso:
+    def test_ruta_usa_session_id(self):
+        # La sesión es de otro médico: el control central tiene que cerrarla.
+        dueno_id, _ = _medico()
+        _, ajeno = _medico()
+        sid = create_session(owner_id=dueno_id)
+        assert ajeno.get(f"/api/port/{sid}").status_code in (403, 404)
+        assert ajeno.post(f"/api/port/{sid}", json=_plan()).status_code in (403, 404)
+        assert ajeno.delete(f"/api/port/{sid}").status_code in (403, 404)
+        assert ajeno.post(f"/api/port/{sid}/proponer-acople", json=_plan()).status_code in (403, 404)
+
+
+class TestAcople:
+    def test_acople_hueso_sin_volumen(self):
+        sid = create_session()
+        write_state(sid, "dicom.modality", "CT")
+        s = _guardar(sid, dock_source="hueso").json()
+        assert s["plan"]["dock_distance_mm"] is None
+        assert s["dock_note"] == "no hay volumen cargado"
+        assert s["result"]["c"] is None
+
+    def test_acople_manual_no_lleva_nota(self):
+        sid = create_session()
+        assert _guardar(sid, dock_distance_mm=5).json()["dock_note"] == ""
+
+    def test_proponer_acople_fuera_de_la_cabeza(self):
+        # A en el aire: detrás no hay hueso que encontrar.
+        sid = _sesion_anisotropa()
+        r = client.post(f"/api/port/{sid}/proponer-acople", json={
+            "a": {"x": 60, "y": 60, "z": 100}, "b": {"x": 60, "y": 60, "z": 80}})
+        assert r.status_code == 200, r.text
+        assert r.json()["distance_mm"] is None
+        assert r.json()["reason"]
+
+    def test_proponer_acople_solo_en_tc(self):
+        sid = _sesion_anisotropa()
+        write_state(sid, "dicom.modality", "MR")
+        r = client.post(f"/api/port/{sid}/proponer-acople", json={
+            "a": {"x": 60, "y": 60, "z": 40}, "b": {"x": 60, "y": 60, "z": 20}})
+        assert r.json() == {"distance_mm": None, "reason": "la propuesta solo existe en TC"}
+
+    def test_proponer_acople_en_mm_con_espaciado_anisotropo(self):
+        # El meta del volumen trae el espaciado como (z, y, x); el servicio del
+        # acople lo espera como (x, y, z). Con (2, 1, 0.5) un orden equivocado
+        # lee otros vóxeles y no encuentra este hueso.
+        sid = _sesion_anisotropa()
+        r = client.post(f"/api/port/{sid}/proponer-acople", json={
+            "a": {"x": 60, "y": 60, "z": 40}, "b": {"x": 60, "y": 60, "z": 20}})
+        assert r.status_code == 200, r.text
+        # El último vóxel de hueso llega a z = 47 mm (vóxel de 2 mm): a 6,5 mm de A.
+        assert r.json()["distance_mm"] == pytest.approx(6.5, abs=0.01)
+        assert r.json()["reason"] == ""
+
+    def test_guardar_con_hueso_usa_la_propuesta_y_la_recalcula(self):
+        sid = _sesion_anisotropa()
+        s = _guardar_en(sid, 40, 20, dock_source="hueso").json()
+        assert s["plan"]["dock_distance_mm"] == pytest.approx(6.5, abs=0.01)
+        assert s["dock_note"] == ""
+        # Mover A cambia la propuesta sola: el hueso sigue acabando en z = 47 mm: ahora a 4,5 mm.
+        s2 = _guardar_en(sid, 42, 20, dock_source="hueso").json()
+        assert s2["plan"]["dock_distance_mm"] == pytest.approx(4.5, abs=0.01)
+        assert s2["revision"] == s["revision"] + 1

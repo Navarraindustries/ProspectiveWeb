@@ -914,6 +914,9 @@ export function PlanningProvider({ children }: { children: ReactNode }) {
     setTrajEntry(null);
     setTrajTarget(null);
     setTrajSaved(null);
+    // Los puntos del puerto son de este volumen, igual que la entrada y la diana.
+    setPuerto(PUERTO_VACIO);
+    setPuertoEstado(null);
     // Un PDF de otro volumen no describe nada de lo nuevo.
     setReportUrls(null);
     setMorphoOverlay(false);

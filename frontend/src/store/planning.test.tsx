@@ -5,7 +5,8 @@ import { act, renderHook } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import type { ReactNode } from "react";
 import { PlanningProvider, useCursor, usePlanning, type Vec3 } from "./planning";
-import type { MorphometryResult, SegmentResult, VolumeMeta } from "../api/types";
+import type { MorphometryResult, PortState, SegmentResult, VolumeMeta } from "../api/types";
+import { PUERTO_VACIO } from "../vtk/puerto";
 
 const wrapper = ({ children }: { children: ReactNode }) => (
   <PlanningProvider>{children}</PlanningProvider>
@@ -215,6 +216,23 @@ describe("placed devices", () => {
     act(() => result.current.reset());
 
     expect(result.current.deviceMeshes.clips).toBeNull();
+  });
+});
+
+describe("puerto tubular", () => {
+  const marcado = { ...PUERTO_VACIO, a: [1, 2, 3] as [number, number, number], b: [4, 5, 6] as [number, number, number] };
+  const estado = { marker: "calculo" } as unknown as PortState;
+
+  it.each([["resetDownstream"], ["reset"]] as const)("%s olvida los puntos y el cálculo del puerto", (cual) => {
+    // Son de un volumen: dibujarlos o calcularlos sobre otro caso daría cifras ajenas.
+    const { result } = renderHook(() => usePlanning(), { wrapper });
+    act(() => { result.current.setPuerto(marcado); result.current.setPuertoEstado(estado); });
+    expect(result.current.puerto.a).toEqual([1, 2, 3]);
+
+    act(() => result.current[cual]());
+
+    expect(result.current.puerto).toEqual(PUERTO_VACIO);
+    expect(result.current.puertoEstado).toBeNull();
   });
 });
 

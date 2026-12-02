@@ -325,8 +325,12 @@ async def set_active_series(session_id: str, series_id: str) -> SeriesInfo:
     if otra_serie:
         # La malla, el saco y todo lo medido eran del volumen anterior: se
         # quedaban, y el DICOM SEG y el seguimiento mezclaban dos series.
+        from routers.puerto import clear_port
         from services.invalidacion import olvidar_lo_hecho_sobre_el_volumen
         olvidar_lo_hecho_sobre_el_volumen(session_id)
+        # A y B del puerto tubular eran puntos del volumen anterior; preprocesar,
+        # en cambio, conserva el plan (solo pierde la medida).
+        clear_port(session_id)
 
     # Drop the cached volume (it belongs to the previous series). The memmap
     # keeps the file open on Windows, so clear the caches and collect first.

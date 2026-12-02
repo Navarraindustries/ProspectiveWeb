@@ -73,12 +73,15 @@ def _borrar(meshes: Path, nombres: tuple[str, ...], patrones: tuple[str, ...] = 
 def olvidar_lo_medido_en_la_malla(session_id: str) -> list[str]:
     """Todo lo calculado sobre la malla del vaso. Devuelve los ficheros borrados."""
     from routers.detect import _clear_detection_state
+    from routers.puerto import clear_port_result
     from routers.report import clear_corridor_analysis
 
     meshes = session_subdir(session_id, "meshes")
     # Candidatos, morfometría, saco, decisión, PHASES, ELAPSS y UIATS.
     _clear_detection_state(session_id, meshes, morphometry=True)
     clear_corridor_analysis(session_id)
+    # La medida del puerto tubular era de esta malla; el plan es del cirujano y se queda.
+    clear_port_result(session_id)
     borrados = _borrar(meshes, ARCHIVOS_DE_LA_MALLA, PATRONES_DE_LA_MALLA)
     write_states(session_id, {k: "" for k in CLAVES_DE_LA_MALLA})
     if borrados:

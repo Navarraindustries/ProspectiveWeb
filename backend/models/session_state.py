@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from .clips import PlacedClipsState
 from .dicom import SeriesInfo
+from .puerto import PortState
 from .trajectory import TrajectoryResult
 from .treatment import TreatmentDecisionRequest, TreatmentDecisionResult
 
@@ -168,6 +169,9 @@ class SessionRestoreResult(BaseModel):
     )
     trajectory: TrajectoryResult | None = Field(
         None, description="La trayectoria guardada con su ángulo, profundidad y corredor"
+    )
+    port: PortState | None = Field(
+        None, description="El puerto tubular guardado (plan, revisión y medida); null = no hay"
     )
     placed_clips: PlacedClipsState | None = Field(
         None, description="La lista editable de clips colocados y su verificación"

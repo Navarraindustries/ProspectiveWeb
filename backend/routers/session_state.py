@@ -817,6 +817,7 @@ def _restored_work(session_id: str, ps: "PlanningSession | None", db: Session) -
     """
     from routers.devices import stored_placed_clips
     from routers.mpr import stored_window
+    from routers.puerto import stored_port
     from routers.report import stored_trajectory
     from routers.treatment import stored_decision, stored_inputs
 
@@ -825,6 +826,7 @@ def _restored_work(session_id: str, ps: "PlanningSession | None", db: Session) -
         ("treatment", stored_decision),
         ("treatment_inputs", stored_inputs),
         ("trajectory", stored_trajectory),
+        ("port", stored_port),
         ("placed_clips", stored_placed_clips),
         ("window", stored_window),
         ("report_urls", _restored_report_urls),

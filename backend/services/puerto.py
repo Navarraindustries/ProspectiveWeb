@@ -243,3 +243,80 @@ def _atravesados(malla, pts, tris, aristas, dist, prof, inicio, eje) -> tuple[Va
             vertices=int(len(miembros)),
         ))
     return tuple(sorted(grupos, key=lambda v: v.profundidad_mm))
+
+
+# --- Acople propuesto desde el hueso ----------------------------------------
+
+HUESO_HU = 300.0
+PASO_MM = 0.5
+ALCANCE_MM = 80.0
+AIRE_SEGUIDO_MM = 3.0
+SUELO_CABEZA_HU = -500.0
+
+
+@dataclass(frozen=True)
+class PropuestaAcople:
+    distancia_mm: float | None
+    motivo: str = ""        # por qué no hay propuesta
+
+
+def _umbral_cabeza(volumen: np.ndarray) -> float:
+    """Dónde acaba la cabeza en una TC: a medio camino entre las esquinas (lo de
+    fuera) y el percentil 75 (tejido). Unas esquinas rellenas a −3024 hundirían
+    el corte hasta dentro del aire, de ahí el suelo de −500 HU."""
+    z, y, x = volumen.shape
+    k = max(4, min(z, y, x) // 20)
+    esquinas = [
+        volumen[sz, sy, sx]
+        for sz in (slice(None, k), slice(-k, None))
+        for sy in (slice(None, k), slice(-k, None))
+        for sx in (slice(None, k), slice(-k, None))
+    ]
+    fuera = float(np.median([float(np.median(c)) for c in esquinas]))
+    dentro = float(np.percentile(volumen, 75))
+    return max(SUELO_CABEZA_HU, fuera + 0.15 * (dentro - fuera))
+
+
+def proponer_acople(volumen: np.ndarray | None, espaciado, a: Punto, eje: Punto,
+                    modalidad: str) -> PropuestaAcople:
+    """Distancia A→C a la que el eje, siguiendo `−eje` desde A, sale del hueso.
+
+    Es la del último punto con valor ≥ `HUESO_HU` antes de `AIRE_SEGUIDO_MM`
+    seguidos por debajo del umbral de cabeza: la cara externa del cráneo, donde
+    apoya el acople. `volumen` va indexado (z, y, x) y `espaciado` es (x, y, z)
+    en mm. Solo se propone sobre TC: los valores de otras modalidades no son HU.
+    """
+    if modalidad.upper() not in ("CT", "CTA"):
+        return PropuestaAcople(None, "la propuesta solo existe en TC")
+    if volumen is None:
+        return PropuestaAcople(None, "no hay volumen cargado")
+
+    sp = np.asarray(espaciado, dtype=np.float64)
+    forma = np.asarray(volumen.shape)
+    origen = np.asarray(a, dtype=np.float64)
+    atras = -np.asarray(eje, dtype=np.float64)
+    atras = atras / np.linalg.norm(atras)
+    umbral = _umbral_cabeza(volumen)
+
+    ultimo_hueso: float | None = None
+    aire_mm = 0.0
+    t = 0.0
+    while t <= ALCANCE_MM:
+        idx = np.round(((origen + atras * t) / sp)[::-1]).astype(int)
+        if np.any(idx < 0) or np.any(idx >= forma):
+            return PropuestaAcople(
+                None, "el eje sale de la imagen antes de salir de la cabeza")
+        valor = float(volumen[tuple(idx)])
+        if valor >= HUESO_HU:
+            ultimo_hueso = t
+        if valor < umbral:
+            aire_mm += PASO_MM
+            if aire_mm >= AIRE_SEGUIDO_MM:
+                break
+        else:
+            aire_mm = 0.0
+        t += PASO_MM
+
+    if ultimo_hueso is None:
+        return PropuestaAcople(None, "no se encontró hueso en el eje")
+    return PropuestaAcople(ultimo_hueso)

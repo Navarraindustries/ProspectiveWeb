@@ -32,4 +32,16 @@ describe("HudPuerto", () => {
     const { container } = render(<HudPuerto {...base} />);
     expect((container.firstChild as SVGElement).style.pointerEvents).toBe("none");
   });
+  it("junto a los círculos enseña la profundidad real del corte con un decimal y «mm»", () => {
+    const { container } = render(<HudPuerto {...base} profundidadMm={12.34} />);
+    expect(container.querySelector("text")?.textContent).toBe("12,3 mm");
+  });
+  it("sin profundidad no escribe ninguna cifra", () => {
+    const { container } = render(<HudPuerto {...base} />);
+    expect(container.querySelector("text")).toBeNull();
+  });
+  it("la cifra no aparece si no hay círculos", () => {
+    const { container } = render(<HudPuerto {...base} visible={false} profundidadMm={5} />);
+    expect(container.querySelector("text")).toBeNull();
+  });
 });

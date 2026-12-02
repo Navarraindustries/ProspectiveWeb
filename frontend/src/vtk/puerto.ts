@@ -70,10 +70,18 @@ export function rangoProfundidad(c: CilindroPuerto): { min: number; max: number 
   return { min: c.c ? -dist : 0, max: largo + MARGEN_BOCA_MM };
 }
 
-/** ¿Hay tubo a esa profundidad? Solo entre el inicio (C o A) y la boca B. */
-export function enTubo(c: CilindroPuerto, profundidadMm: number): boolean {
+/** ¿Hay tubo a esa profundidad? Solo entre el inicio (C o A) y la boca B, con una
+ *  tolerancia: el foco se redondea al vóxel, así que el corte que se ve cae hasta
+ *  `toleranciaRedondeoMm` del que pidió el deslizador, también en sus topes (B y C). */
+export function enTubo(c: CilindroPuerto, profundidadMm: number, toleranciaMm = 0): boolean {
   const { min, max } = rangoProfundidad(c);
-  return profundidadMm >= min && profundidadMm <= max - MARGEN_BOCA_MM;
+  return profundidadMm >= min - toleranciaMm && profundidadMm <= max - MARGEN_BOCA_MM + toleranciaMm;
+}
+
+/** Lo máximo que el redondeo del foco al vóxel (`mmToVoxel`, medio vóxel por eje)
+ *  mueve el corte a lo largo del eje: media diagonal del vóxel. */
+export function toleranciaRedondeoMm(meta: VolumeMeta): number {
+  return 0.5 * Math.hypot(meta.spacing[0], meta.spacing[1], meta.spacing[2]);
 }
 
 /** Por debajo de este coseno entre el eje y la normal del corte, la sección ya no es

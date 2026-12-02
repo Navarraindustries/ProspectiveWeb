@@ -34,7 +34,7 @@ import { ObliqueMprView } from "./ObliqueMprView";
 import { cameraHeading, effectiveDirection, mmToVoxel, voxelToMm, type Orientation, type Plane, type Vec3 } from "./geometry";
 import { promote, rotate, setPreset, toggleEqual, togglePane, toggleSolo, visiblePanes, type PaneId, type ViewerLayout } from "./layout";
 import { alMarcarPuerto, esModoDePuerto, textoDeMarcado } from "./puertoModo";
-import { cilindroDe, ejeEnCorte, enTubo, formasDelPuerto, puntoEnEje, PUERTO_HEX } from "./puerto";
+import { cilindroDe, ejeEnCorte, enTubo, formasDelPuerto, puntoEnEje, PUERTO_HEX, toleranciaRedondeoMm } from "./puerto";
 import { HudPuerto } from "./hud/HudPuerto";
 import { escenaDelPuerto } from "./puertoEscena";
 import { ViewerGrid, type PaneContext } from "./ViewerGrid";
@@ -1795,7 +1795,8 @@ export function ViewerWorkspace({ step }: { step: string }) {
     return (
       <HudPuerto pxPorMm={esc.pxPorMm} radioInteriorMm={cilindroPuerto.radioInteriorMm} radioExteriorMm={cilindroPuerto.radioExteriorMm}
                  centro={{ x: esc.centro.x + e.dx * esc.pxPorMm, y: esc.centro.y - e.dy * esc.pxPorMm }}
-                 visible={enTubo(cilindroPuerto, e.profundidadMm)} />
+                 visible={enTubo(cilindroPuerto, e.profundidadMm, toleranciaRedondeoMm(meta))}
+                 profundidadMm={e.profundidadMm} />
     );
   };
 

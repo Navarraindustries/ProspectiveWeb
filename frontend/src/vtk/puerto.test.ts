@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { VolumeMeta } from "../api/types";
-import type { Vec3 } from "./geometry";
+import { mmToVoxel, type Vec3 } from "./geometry";
+import { normalOf, originOf, planeFromNormal, upOf } from "./freePlane";
 import {
-  PUERTO_VACIO, aNumero, cilindroDe, ejeEnCorte, enTubo, formasDelPuerto, puntoEnEje, pxPorMm, rangoProfundidad, seccionPorCorte, type PuertoLocal,
+  PUERTO_VACIO, aNumero, cilindroDe, ejeEnCorte, enTubo, toleranciaRedondeoMm, formasDelPuerto, puntoEnEje, pxPorMm, rangoProfundidad, seccionPorCorte, type PuertoLocal,
 } from "./puerto";
 
 const meta = { shape: [80, 80, 80], spacing: [1, 1, 1] } as unknown as VolumeMeta;
@@ -179,6 +180,48 @@ describe("ejeEnCorte", () => {
     const k = Math.sin((10 * Math.PI) / 180);
     expect(ejeEnCorte(c, [30, 30, 20], [k, 0, Math.sqrt(1 - k * k)], arriba)).toBeNull();
     expect(ejeEnCorte(c, [30, 30, 20], [0, 0, 1], arriba)).not.toBeNull();
+  });
+});
+
+describe("enTubo en los topes, con el foco redondeado al vóxel", () => {
+  // Lo que hace «Ver por el eje»: foco en el punto del eje (redondeado al vóxel por
+  // mmToVoxel) y plano perpendicular al eje; la profundidad real sale de proyectar ese corte.
+  const metaV = { shape: [90, 90, 90], spacing: [1.5, 1.2, 0.9] } as unknown as VolumeMeta;
+  const profundidadReal = (c: NonNullable<ReturnType<typeof cilindroDe>>, pedida: number) => {
+    const plano = planeFromNormal(c.eje);
+    const voxel = mmToVoxel(puntoEnEje(c, pedida), metaV);
+    return ejeEnCorte(c, originOf(plano, voxel, metaV), normalOf(plano), upOf(plano))!.profundidadMm;
+  };
+  // Varios tubos oblicuos: el redondeo cae a un lado u otro según la posición de A.
+  const tubos = [0, 1, 2, 3, 4, 5, 6, 7].map((k) => cilindroDe({
+    ...PUERTO_VACIO, a: [20 + 0.37 * k, 25 + 0.21 * k, 18 + 0.43 * k], b: [38 + 0.11 * k, 44 - 0.29 * k, 51 + 0.17 * k], distanciaAcopleMm: 12,
+  })!);
+
+  it("sin tolerancia el redondeo saca algún tope fuera del tubo (el caso que hay que cubrir)", () => {
+    const fuera = tubos.flatMap((c) => {
+      const { min, max } = rangoProfundidad(c);
+      return [profundidadReal(c, min), profundidadReal(c, max - 10)].map((t) => enTubo(c, t));
+    });
+    expect(fuera).toContain(false);
+  });
+  it("con la tolerancia de redondeo, el corte pedido en C y en B sigue dentro del tubo", () => {
+    const tol = toleranciaRedondeoMm(metaV);
+    for (const c of tubos) {
+      const { min, max } = rangoProfundidad(c);
+      expect(enTubo(c, profundidadReal(c, min), tol)).toBe(true);
+      expect(enTubo(c, profundidadReal(c, max - 10), tol)).toBe(true);
+    }
+  });
+  it("la tolerancia no estira el tubo más de lo que mueve el redondeo", () => {
+    const c = tubos[0];
+    const { min, max } = rangoProfundidad(c);
+    const tol = toleranciaRedondeoMm(metaV);
+    expect(enTubo(c, min - tol - 0.1, tol)).toBe(false);
+    expect(enTubo(c, max - 10 + tol + 0.1, tol)).toBe(false);
+  });
+  it("la tolerancia es medio vóxel en diagonal: al menos medio vóxel del lado mayor", () => {
+    expect(toleranciaRedondeoMm(metaV)).toBeCloseTo(0.5 * Math.hypot(1.5, 1.2, 0.9), 9);
+    expect(toleranciaRedondeoMm(metaV)).toBeGreaterThanOrEqual(0.5 * 1.5);
   });
 });
 

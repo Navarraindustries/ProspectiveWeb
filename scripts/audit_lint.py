@@ -11,7 +11,7 @@ solo una línea en blanco o un encabezado (`#`) cierra la tabla; una línea que
 empieza por «|» (con o sin sangría) y no es una fila bien formada, porque le
 falta el «|» final o va sangrada, es error, y la tabla sigue comprobándose.
 
-Uso: python scripts/audit_lint.py docs/superpowers/audits/<informe>.md [--complete]
+Uso: python scripts/audit_lint.py <ruta del informe>.md [--complete]
   --complete  exige además que estén todas las pantallas del alcance.
 """
 from __future__ import annotations

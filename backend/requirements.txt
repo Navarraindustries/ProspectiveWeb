@@ -10,7 +10,7 @@ python-multipart>=0.0.9         # multipart DICOM file uploads
 numpy>=1.26
 SimpleITK>=2.3                  # DICOM loading, morphological operations
 # !=9.7.0: en esa versión vtkOBBTree.IntersectWithLine no ve ningún cruce y
-# tumba el proceso con mallas grandes (docs/superpowers/audits/2026-10-11-caida-nativa-backend.md).
+# tumba el proceso con mallas grandes (nota interna del 2026-10-11, fuera del repositorio).
 vtk>=9.3,!=9.7.0                # Marching Cubes, mesh smoothing, decimation
 pydicom>=2.4                    # DICOM tag extraction
 highdicom>=0.28                 # DICOM SEG (segmentación sobre las imágenes originales)

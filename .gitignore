@@ -151,6 +151,12 @@ backend/db_backups/
 
 # ── Superpowers scratch (brainstorm mockups, SDD ledgers) ─────────────────── #
 .superpowers/
+# Documentos internos de trabajo (especificaciones, planes e informes de
+# evaluación): el repositorio es público y se guardan fuera de él.
+docs/superpowers/
+docs/Informe-*
+docs/informe-*/
+docs/zenodo-*.csv
 
 PROSPECTIVE-brochure.pdf
 # Worktrees de Claude Code (copias enlazadas del repositorio)

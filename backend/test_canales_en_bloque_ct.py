@@ -1,7 +1,8 @@
 """Calibre y cociente ya no se apagan porque la pieza mayor sea un bloque.
 
 Medido el 2026-10-19 en los 132 estudios de Zenodo cuya malla no pasa la
-prueba de árbol (`docs/Informe-Zenodo-Completa-2026-10-18.md`, §4.1): con los
+prueba de árbol (informe interno de la evaluación con Zenodo del
+2026-10-18, §4.1): con los
 canales encendidos, 13 lesiones de 73 entre los 5 (antes 5) y 79 candidatos en
 hueso de 415 en controles (antes 112). La prueba de árbol de `mesh_components`
 sigue mandando en «quedarse con el árbol», que en un bloque no limpia nada.

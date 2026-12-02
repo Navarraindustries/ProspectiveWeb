@@ -5,7 +5,7 @@ Por qué
 En una angio-TC de cabeza y cuello la malla lleva el árbol del cuello entero,
 y a veces el cayado: 345 mm de alto de mediana en Zenodo (cabeza sola, 141).
 Los aneurismas intracraneales no están ahí. Medido sobre las 122 lesiones
-anotadas de los 172 estudios (`docs/Informe-Zenodo-Completa-2026-10-18.md`,
+anotadas de los 172 estudios (informe interno de la evaluación con Zenodo del 2026-10-18,
 §4.4): todas quedan entre 9 y 121 mm por debajo del techo de la malla (la más
 honda, una carótida petrosa). Los candidatos que el detector daba en los 90
 controles estaban, en cambio, a 284 mm del techo de mediana: 424 de 450 por

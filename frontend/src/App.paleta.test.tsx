@@ -128,6 +128,8 @@ describe("App · vía rápida de urgencia", () => {
     expect(await screen.findByText("urgencia")).toBeTruthy();
     expect(planning.reset).toHaveBeenCalled();
     expect(planning.marcarUrgencia).toHaveBeenCalledTimes(1);
+    // Sin hora: la urgencia se abre al soltar el estudio.
+    expect(planning.marcarUrgencia).toHaveBeenCalledWith(null);
   });
 
   it.each([

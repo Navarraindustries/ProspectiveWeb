@@ -87,6 +87,22 @@ describe("la marca de urgencia", () => {
   });
 });
 
+describe("desmarcarUrgencia", () => {
+  it("quita la marca, la hora y la referencia sin tocar la sesión", () => {
+    // Subir otro estudio en el quirófano: la sesión nueva no es la urgencia.
+    const { result } = renderHook(() => usePlanning(), { wrapper });
+    act(() => {
+      result.current.setSession("u1");
+      result.current.marcarUrgencia("2026-11-30T13:05:00", "ab12cd34");
+    });
+    act(() => result.current.desmarcarUrgencia());
+    expect(result.current.urgencia).toBe(false);
+    expect(result.current.urgenciaAbiertaEn).toBeNull();
+    expect(result.current.urgenciaRef).toBeNull();
+    expect(result.current.sessionId).toBe("u1");
+  });
+});
+
 describe("re-running a step", () => {
   it("clears everything downstream of the segmentation", () => {
     // Detection, morphometry and the plan are all derived from the mesh; keeping

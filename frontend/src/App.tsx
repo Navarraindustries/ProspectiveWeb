@@ -222,11 +222,11 @@ function Router() {
   }, [planning, setScreen]);
 
   // Vía rápida de urgencia: sesión nueva, sin paciente, en su pantalla. La
-  // marca del store es lo que la pantalla de urgencia adopta (y la hora de
-  // apertura, la de su etiqueta y su cabecera).
+  // marca del store es lo que la pantalla de urgencia adopta. Va sin hora: la
+  // de apertura (la de su etiqueta y su cabecera) es la de soltar el estudio.
   const startUrgencia = useCallback(() => {
     planning.reset();
-    planning.marcarUrgencia(new Date().toISOString());
+    planning.marcarUrgencia(null);
     setScreen("urgencia");
   }, [planning, setScreen]);
 

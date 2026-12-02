@@ -107,6 +107,8 @@ describe("UrgenciaPage", () => {
     montar();
     expect(screen.getByText(/Arrastra aquí el estudio/)).toBeTruthy();
     expect(planning.marcarUrgencia).toHaveBeenCalledTimes(1);
+    // Sin hora: la urgencia se abre al soltar el estudio, no al entrar en la pantalla.
+    expect(planning.marcarUrgencia).toHaveBeenCalledWith(null);
   });
 
   it("con una urgencia con tratamiento en el store empieza en el resumen, sin reiniciar el store", () => {

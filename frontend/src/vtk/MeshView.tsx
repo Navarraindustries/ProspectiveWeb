@@ -286,6 +286,11 @@ export type CameraView =
  *  o volando (`volar`), cuando el profesional pide ir a otra vista con un clic. */
 export interface CameraMove { volar?: boolean; /** Duración fija del vuelo (ms); si no, la del esfuerzo. */ ms?: number }
 
+/** Cómo encuadra `frame`. Con `soloZona` el recorte se queda en el cubo
+ *  encuadrado: lo que hay delante y detrás de la zona no se pinta. Es para una
+ *  foto (la del informe corto), no para trabajar: al girar faltaría árbol. */
+export interface EncuadreLesion extends CameraMove { soloZona?: boolean }
+
 /** Llegada de la malla segmentada (meshSweep): una vez por `token`, la capa
  *  de `url` aparece de pies a cabeza con una franja de `color` en el frente. */
 export interface BarridoMalla { token: number; url: string; color: [number, number, number] }
@@ -346,7 +351,7 @@ export interface CameraController {
   /** Lleva el punto focal a `p` conservando distancia y orientación. */
   focus(p: Vec3, move?: CameraMove): void;
   /** Encuadra un cubo de lado 2·radiusMm centrado en `p`. */
-  frame(p: Vec3, radiusMm: number, move?: CameraMove): void;
+  frame(p: Vec3, radiusMm: number, move?: EncuadreLesion): void;
   /** Mira a lo largo de `dir` hacia `focal`, encuadrando un cubo de lado 2·radiusMm (spec §4.2). */
   lookAlong(dir: Vec3, focal: Vec3, radiusMm: number, move?: CameraMove): void;
   /** La cámara tal como está, para devolverla luego (F1-222: la foto del
@@ -1014,6 +1019,11 @@ export function MeshView({
       h.renderer.updateLightsGeometryToFollowCamera();
       h.renderWindow.render();
     };
+    /** Como `rematarComun`, sin tocar el recorte que dejó `colocar`. */
+    const rematarEnZona = (h: Handles) => {
+      h.renderer.updateLightsGeometryToFollowCamera();
+      h.renderWindow.render();
+    };
     const pararVuelo = () => {
       const v = vueloRef.current;
       if (v) { cancelAnimationFrame(v.raf); vueloRef.current = null; }
@@ -1244,11 +1254,13 @@ export function MeshView({
       // «Centrar en la lesión»: además encuadra un cubo de 2·r alrededor.
       // resetCamera(bounds) ajusta también los planos de recorte al cubo: al
       // alejarse o girar, el resto del árbol quedaba cortado. El remate los
-      // recalcula con lo que de verdad hay en escena.
-      frame: (p: Vec3, r: number, move?: CameraMove) => {
+      // recalcula con lo que de verdad hay en escena. Para una foto
+      // (`soloZona`) se dejan en el cubo a propósito: con la cámara dentro
+      // del árbol, los vasos que se cruzan por delante tapaban el saco.
+      frame: (p: Vec3, r: number, move?: EncuadreLesion) => {
         mover((_cam, h) => {
           h.renderer.resetCamera([p[0] - r, p[0] + r, p[1] - r, p[1] + r, p[2] - r, p[2] + r]);
-        }, rematarComun, move);
+        }, move?.soloZona ? rematarEnZona : rematarComun, move);
       },
       // Durante un vuelo, la cámara «tal como está» es a donde llega: quien la
       // guarda para devolverla (la foto del informe) quiere la vista pedida.

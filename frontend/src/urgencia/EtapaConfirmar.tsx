@@ -6,7 +6,7 @@
    derecha, la confirmación (`LesionConfirm`, la misma del paso de
    Detección) y la localización con pastillas. Elegir un candidato no lo
    confirma: eso lo hace el botón de `LesionConfirm`. */
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "../api/client";
 import type { AneurysmCandidate, LesionConfirmation } from "../api/types";
 import { Button } from "../components/Button";
@@ -37,21 +37,37 @@ export function rotuloCandidato(
   return { texto, nombre: c.max_diameter_mm > 0 ? `${nombre} · ${cifra(c.max_diameter_mm, 1)} mm` : nombre };
 }
 
+const CAMBIO_AL_MEDIR = "La confirmación cambió mientras se medía: vuelve a pulsar «Continuar».";
+
+/** El botón del candidato elegido, dentro de la barra. */
+const ELEGIDO = "[aria-pressed=true]";
+
 /** Los candidatos sobre el visor. Eligen como un clic en la malla: los que el
  *  visor deja elegir (los descartados solo si se enseñan en 3D), por su
- *  índice en `allCandidates`. */
+ *  índice en `allCandidates`.
+ *
+ *  Una sola fila: con una docena de candidatos, la barra en varias filas
+ *  tapaba un cuarto del visor. Los que no caben se alcanzan desplazándola, y
+ *  el elegido (también si se eligió en la malla) se lleva a la vista. */
 function CandidatosVisor({ bloqueado }: { bloqueado: boolean }) {
   const { candidates, rejectedCandidates, allCandidates, selectedCandidate, showRejectedIn3d, setSelectedCandidate } = usePlanning();
   const cuantos = showRejectedIn3d ? allCandidates.length : Math.min(candidates.length, allCandidates.length);
+  const barra = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // jsdom y los navegadores antiguos no lo traen.
+    barra.current?.querySelector<HTMLElement>(ELEGIDO)
+      ?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  }, [selectedCandidate, cuantos]);
   if (cuantos === 0) return null;
   return (
     <div
+      ref={barra}
       role="group"
       aria-label="Candidatos del detector"
       data-glass
       style={{
         position: "absolute", left: 12, bottom: 12, maxWidth: "calc(100% - 24px)",
-        display: "flex", flexWrap: "wrap", gap: 8, padding: 8,
+        display: "flex", flexWrap: "nowrap", overflowX: "auto", gap: 6, padding: 6,
         ...glass("viewer"), borderRadius: "var(--radius-xl)",
       }}
     >
@@ -61,12 +77,13 @@ function CandidatosVisor({ bloqueado }: { bloqueado: boolean }) {
         return (
           <Button
             key={c.id}
+            size="sm"
             variant={elegido ? "default" : "outline"}
             aria-pressed={elegido}
             aria-label={nombre}
             disabled={bloqueado}
             onClick={() => { if (!elegido) setSelectedCandidate(i); }}
-            style={{ fontFamily: "var(--font-mono)", fontVariantNumeric: "tabular-nums" }}
+            style={{ fontFamily: "var(--font-mono)", fontVariantNumeric: "tabular-nums", flexShrink: 0, whiteSpace: "nowrap" }}
           >
             {texto}
           </Button>
@@ -115,11 +132,17 @@ export function EtapaConfirmar({ guardar, onConfirmada, onAbrirCompleto }: {
       planning.setSelectedCandidate(idx);
       const m = await api.morphometry(sessionId, idConfirmado);
       if ((vigente.current?.candidate_id ?? null) !== idConfirmado) {
-        setError("La confirmación cambió mientras se medía: vuelve a pulsar «Continuar».");
+        setError(CAMBIO_AL_MEDIR);
         return;
       }
       planning.setMorphometry(m);
       await guardar(2);
+      // Lo mismo si cambió mientras se guardaba: el resumen enseñaría la
+      // medida de un candidato que ya no es el confirmado.
+      if ((vigente.current?.candidate_id ?? null) !== idConfirmado) {
+        setError(CAMBIO_AL_MEDIR);
+        return;
+      }
       onConfirmada();
     } catch (e) {
       setError(e instanceof Error ? e.message : "No se pudo medir la lesión. Vuelve a intentarlo.");

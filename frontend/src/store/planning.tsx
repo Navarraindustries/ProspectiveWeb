@@ -389,6 +389,9 @@ interface PlanningState {
   /** Marca la sesión del store como urgencia abierta en `abiertaEn` (y, al
    *  reabrirla, con la referencia que trae del servidor). */
   marcarUrgencia: (abiertaEn: string | null, ref?: string | null) => void;
+  /** Quita la marca de urgencia sin tocar lo demás: la sesión del store ya no
+   *  es la de la vía rápida (se subió otro estudio en el quirófano). */
+  desmarcarUrgencia: () => void;
   setSeries: (s: SeriesInfo | null) => void;
   setSeriesList: (s: SeriesInfo[]) => void;
   setPreviewBand: (b: [number, number] | null) => void;
@@ -558,6 +561,11 @@ export function PlanningProvider({ children }: { children: ReactNode }) {
     setUrgencia(true);
     setUrgenciaAbiertaEn(abiertaEn);
     setUrgenciaRef(ref || null);
+  }, []);
+  const desmarcarUrgencia = useCallback(() => {
+    setUrgencia(false);
+    setUrgenciaAbiertaEn(null);
+    setUrgenciaRef(null);
   }, []);
   const [series, setSeries] = useState<SeriesInfo | null>(null);
   const [seriesList, setSeriesList] = useState<SeriesInfo[]>([]);
@@ -999,7 +1007,7 @@ export function PlanningProvider({ children }: { children: ReactNode }) {
   return (
     <PlanningContext.Provider
       value={{
-        patient, caseId, caseLabel, imagingStudyId, sessionId, urgencia, urgenciaAbiertaEn, urgenciaRef, marcarUrgencia, series, previewBand, previewMeshUrl, segmentation, candidates, rejectedCandidates, allCandidates,
+        patient, caseId, caseLabel, imagingStudyId, sessionId, urgencia, urgenciaAbiertaEn, urgenciaRef, marcarUrgencia, desmarcarUrgencia, series, previewBand, previewMeshUrl, segmentation, candidates, rejectedCandidates, allCandidates,
         selectedCandidate, morphoInvalidatedNotice, morphometry, aneurysmSite, setAneurysmSite, treatment, deviceMeshes,
         centerlineMesh, centerline, setCenterline, obliqueWalk, setObliqueWalk, recorridoVaso, setRecorridoVaso, segmentando, setSegmentando, centerlineArcMm, stentMap, setStentMap, mprWl, restoreWl, takeRestoredWl, pickMode, clSource, clTarget, stentSac, neckOrigin, neckDome,
         annotations, annotationDraft, selectedAnnotation, annotationsSync, annotationsFlushRef, annotationsLoadedRef, annotationsLoadState, noteFocusRequest, neckRim, scissorsPoints, scissorsPreview, scissorsKeepSide, perforators, visiblePerforators, perforatorZones, clipRehearsal, clipField, showClipField, placedClips, plannedClips, clipPlan, setClipPlan, fieldClips, fieldMeshOnScreen, clipsTabActive, selectedClipKey, clipParts, sacFrame, setSacFrame, cropCenter, lesionMark, setLesionMark, followup, setFollowup, erasePick, boxCut, setBoxCut, cropRadius, cropInvert, trajEntry, trajTarget, trajSaved, setTrajSaved: setTrajSavedConCambios, trajectorySavedAt, setTrajectorySavedAt, pickMiss, setPickMiss, reportUrls, setReportUrls, morphoOverlay, showRejectedIn3d, captureViewport, captureCase, setCaptureCase, viewerRecording, setViewerRecording, centerOnLesion, sceneFramer, dirty,

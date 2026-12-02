@@ -79,7 +79,8 @@ export function UrgenciaPage({ onContinuar, onAbrirCompleto, onSalir }: {
   useEffect(() => {
     if (planning.urgencia) return;
     planning.reset();
-    planning.marcarUrgencia(new Date().toISOString());
+    // Sin hora todavía: la urgencia se abre al soltar el estudio (useUrgencia).
+    planning.marcarUrgencia(null);
     // Solo al entrar.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

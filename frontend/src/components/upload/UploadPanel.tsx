@@ -117,6 +117,9 @@ export function UploadPanel({ onNext }: { onNext: () => void }) {
       if (planning.epocaActual() !== epoca) return;
       setResult(res);
       planning.setSession(res.session_id);
+      // Si se venía de una urgencia («Seguir en planificación completa»), la
+      // sesión nueva no lo es: sin esto la pantalla de urgencia la adoptaba.
+      planning.desmarcarUrgencia();
       // Volumen nuevo, sesión nueva y sin archivo: su lista es la vacía. Va
       // DESPUÉS de setSession, en el mismo render: vaciada antes, el guardado
       // automático mandaba [] a la sesión anterior mientras se subía la nueva.

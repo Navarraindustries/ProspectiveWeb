@@ -100,10 +100,15 @@ export function captureRenderWindow(win: CapturableWindow | (() => CapturableWin
   return capture;
 }
 
+/** Cómo se quiere la foto. `soloZona`: solo lo que rodea a la lesión, sin lo
+ *  que queda delante ni detrás. Con el árbol entero, los vasos que se cruzan
+ *  entre la cámara y el saco lo tapaban (el informe corto de una TC). */
+export interface OpcionesEncuadre { soloZona?: boolean }
+
 /** Encuadra la escena para una foto y devuelve con qué deshacerlo.
  *  Lo registra el visor en el store (`registerSceneFramer`): es el mismo
  *  encuadre que «Centrar en la lesión», sin mover los cortes. */
-export type SceneFramer = () => (() => void) | void;
+export type SceneFramer = (opciones?: OpcionesEncuadre) => (() => void) | void;
 
 const dosFotogramas = () =>
   new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
@@ -120,11 +125,12 @@ export async function captureFramed(
   capture: () => Promise<string | null>,
   frame?: SceneFramer | null,
   nextFrame: () => Promise<void> = dosFotogramas,
+  opciones?: OpcionesEncuadre,
 ): Promise<string | null> {
   let restaurar: (() => void) | void = undefined;
   try {
     if (frame) {
-      restaurar = frame();
+      restaurar = frame(opciones);
       await nextFrame();
     }
     return await capture();

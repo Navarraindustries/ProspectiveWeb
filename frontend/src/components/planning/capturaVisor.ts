@@ -5,7 +5,7 @@
    un extra, nunca tumba el informe). */
 import { captureFramed } from "../../vtk/captureRenderWindow";
 import { diaYHora } from "../../lib/fecha";
-import type { SceneFramer } from "../../vtk/captureRenderWindow";
+import type { OpcionesEncuadre, SceneFramer } from "../../vtk/captureRenderWindow";
 
 /** Lo que el informe corto lleva del navegador: la captura y las dos horas. Las
  *  horas se formatean aquí, con la misma función que la etiqueta, la cabecera y
@@ -16,7 +16,9 @@ export async function extrasInformeCorto(p: {
   urgenciaAbiertaEn: string | null;
 }): Promise<{ screenshotB64: string | null; horaAbierta: string | null; horaGenerada: string | null }> {
   return {
-    screenshotB64: await capturaVisorB64(p.captureViewport, p.sceneFramer),
+    // Una página, una imagen pequeña: solo la zona de la lesión, para que el
+    // saco no quede tapado por los vasos que se cruzan delante.
+    screenshotB64: await capturaVisorB64(p.captureViewport, p.sceneFramer, { soloZona: true }),
     horaAbierta: diaYHora(p.urgenciaAbiertaEn),
     horaGenerada: diaYHora(new Date().toISOString()),
   };
@@ -25,10 +27,11 @@ export async function extrasInformeCorto(p: {
 export async function capturaVisorB64(
   captureViewport: (() => Promise<string | null>) | null,
   sceneFramer: SceneFramer | null,
+  opciones?: OpcionesEncuadre,
 ): Promise<string | null> {
   if (!captureViewport) return null;
   try {
-    const dataUrl = await captureFramed(captureViewport, sceneFramer);
+    const dataUrl = await captureFramed(captureViewport, sceneFramer, undefined, opciones);
     if (dataUrl && dataUrl.startsWith("data:image")) return dataUrl.split(",")[1] ?? null;
   } catch { /* la captura es opcional */ }
   return null;

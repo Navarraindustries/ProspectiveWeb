@@ -166,6 +166,22 @@ describe("EtapaConfirmar", () => {
     expect(planning.setMorphometry).not.toHaveBeenCalled();
     expect(trabajo.guardar).not.toHaveBeenCalled();
   });
+  it("si la confirmación cambia mientras se guarda, tampoco avanza", async () => {
+    // La medida ya llegó y es del candidato de antes: con otra confirmación
+    // (desde el visor) durante el guardado, el resumen enseñaría la de otro.
+    planning.aneurysmSite = "AComA";
+    let guardado!: () => void;
+    trabajo.guardar.mockReturnValue(new Promise<void>((r) => { guardado = r; }));
+    const onConfirmada = vi.fn();
+    montar({ onConfirmada });
+    fireEvent.click(screen.getByText("conf-2"));
+    fireEvent.click(continuar());
+    await waitFor(() => expect(trabajo.guardar).toHaveBeenCalled());
+    confirmarFuera!({ source: "candidate", candidate_id: "cand-001" });
+    await act(async () => { guardado(); });
+    await waitFor(() => expect(screen.getByText(/La confirmación cambió mientras se medía/)).toBeTruthy());
+    expect(onConfirmada).not.toHaveBeenCalled();
+  });
   it("los candidatos van como botones sobre el visor, «n · Ø mm», con el elegido resaltado", () => {
     montar();
     const grupo = screen.getByRole("group", { name: "Candidatos del detector" });
@@ -174,6 +190,30 @@ describe("EtapaConfirmar", () => {
     expect(botones.map((b) => b.getAttribute("aria-pressed"))).toEqual(["true", "false"]);
     // Los descartados, como en el visor, solo si se enseñan en el 3D.
     expect(grupo.textContent).not.toContain("D1");
+  });
+  it("la barra de candidatos es una sola fila que se desplaza: con muchos no tapa el visor", () => {
+    montar();
+    const grupo = screen.getByRole("group", { name: "Candidatos del detector" });
+    expect(grupo.style.flexWrap).toBe("nowrap");
+    expect(grupo.style.overflowX).toBe("auto");
+    // Botones pequeños, que no se encogen ni parten el texto al faltar sitio.
+    const botones = Array.from(grupo.querySelectorAll("button"));
+    expect(botones.every((b) => b.dataset.size === "sm")).toBe(true);
+    expect(botones.every((b) => b.style.flexShrink === "0" && b.style.whiteSpace === "nowrap")).toBe(true);
+  });
+  it("el candidato elegido se lleva a la vista dentro de la barra", () => {
+    const alaVista = vi.fn();
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = alaVista;
+    try {
+      planning.selectedCandidate = 1;
+      montar();
+      expect(alaVista).toHaveBeenCalledWith({ block: "nearest", inline: "nearest" });
+      expect((alaVista.mock.contexts[0] as HTMLElement).textContent).toBe("2 · 4,1 mm");
+    } finally {
+      Element.prototype.scrollIntoView = original;
+      planning.selectedCandidate = 0;
+    }
   });
   it("con los descartados a la vista, también ellos", () => {
     planning.showRejectedIn3d = true;

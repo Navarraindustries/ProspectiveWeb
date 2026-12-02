@@ -317,7 +317,7 @@ describe("PantallaUnica", () => {
       "Ø máx7,2 ± 0,5 mm", "Cuello3,1 ± 0,5 mm", "DNR1,90 ± 0,40", "AR2,10 ± 0,40",
     ]);
   });
-  it("sin cuello válido: el cuello dice que no se midió, DNR y AR que no hay cuello, y los tres cómo medirlo (como el PDF)", () => {
+  it("sin cuello válido: los tres dicen «No medido»; el cuello, cómo medirlo, y DNR y AR, que lo necesitan (como el PDF)", () => {
     const antes = planning.morphometry;
     planning.morphometry = { ...antes, neck_valid: false };
     try {
@@ -325,7 +325,7 @@ describe("PantallaUnica", () => {
       const tarjetas = Array.from(container.querySelectorAll("[data-tarjeta]")).map((t) => t.textContent);
       expect(tarjetas).toEqual([
         "Ø máx7,2 ± 0,5 mm", "CuelloNo medidoMárcalo en el flujo completo",
-        "DNRSin cuelloMárcalo en el flujo completo", "ARSin cuelloMárcalo en el flujo completo",
+        "DNRNo medidoNecesita el cuello", "ARNo medidoNecesita el cuello",
       ]);
     } finally {
       planning.morphometry = antes;
@@ -338,9 +338,9 @@ describe("PantallaUnica", () => {
     expect(recomendacion()?.textContent).toContain("Tratamiento endovascular");
   });
   it("con datos que faltan, la recomendación lo avisa con lo que da el motor", async () => {
-    api.treatmentDecision.mockResolvedValue({ ...RESULTADO, missing_inputs: ["cuello o relación domo-cuello"] });
+    api.treatmentDecision.mockResolvedValue({ ...RESULTADO, missing_inputs: ["cuello", "relación domo-cuello"] });
     montar();
-    expect(await screen.findByText("Con datos incompletos: falta cuello o relación domo-cuello.")).toBeTruthy();
+    expect(await screen.findByText("Con datos incompletos: faltan cuello y relación domo-cuello.")).toBeTruthy();
   });
   it("sin datos que falten, no hay aviso", async () => {
     const { container } = montar();

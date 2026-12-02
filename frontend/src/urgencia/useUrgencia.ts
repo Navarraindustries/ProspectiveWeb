@@ -85,7 +85,9 @@ export function useUrgencia(): {
   }, []);
 
   // La hora de apertura viaja en cada guardado; el servidor se queda con la del
-  // primero. Con una ref, para que los guardados programados lleven la vigente.
+  // primero. Con una ref, para que los guardados programados lleven la vigente,
+  // y porque `empezar` la fija y la usa en la misma llamada, antes de que el
+  // store la devuelva en otro render.
   const abiertaEn = useRef(planning.urgenciaAbiertaEn);
   abiertaEn.current = planning.urgenciaAbiertaEn;
 
@@ -104,13 +106,13 @@ export function useUrgencia(): {
   const guardar = useCallback(async (n: number, extra?: ExtraGuardado) => {
     const sid = planning.sessionId ?? sidRef.current;
     if (!sid) return;
-    await guardarSesion(sid, n, etiquetaUrgencia(planning.urgenciaAbiertaEn), extra);
+    await guardarSesion(sid, n, etiquetaUrgencia(abiertaEn.current), extra);
   }, [planning, guardarSesion]);
 
   const programarGuardado = useCallback((n: number) => {
     const sid = planning.sessionId ?? sidRef.current;
     if (!sid) return;
-    const label = etiquetaUrgencia(planning.urgenciaAbiertaEn);
+    const label = etiquetaUrgencia(abiertaEn.current);
     if (programado.current) clearTimeout(programado.current.timer);
     const hacer = () => {
       programado.current = null;
@@ -122,7 +124,7 @@ export function useUrgencia(): {
 
   const encadenar = useCallback(async (sid: string, serie: SeriesInfo, epoca: number, conMalla: boolean) => {
     const viva = () => montado.current && planning.epocaActual() === epoca;
-    const label = etiquetaUrgencia(planning.urgenciaAbiertaEn);
+    const label = etiquetaUrgencia(abiertaEn.current);
     setError(null);
     let segmentando = false;
     try {
@@ -195,6 +197,13 @@ export function useUrgencia(): {
     setError(null);
     setSubida(null);
     setPaso("subiendo");
+    // La urgencia se abre al soltar el estudio, no al entrar en la pantalla
+    // (recargarla, o tenerla abierta un rato antes, adelantaba la hora). Una
+    // que ya la tiene (reabierta, o un segundo intento) la conserva.
+    if (!abiertaEn.current) {
+      abiertaEn.current = new Date().toISOString();
+      planning.marcarUrgencia(abiertaEn.current, planning.urgenciaRef);
+    }
     // Como en el panel de subida: un estudio nuevo invalida todo lo anterior.
     planning.resetDownstream();
     planning.setSegmentation(null);

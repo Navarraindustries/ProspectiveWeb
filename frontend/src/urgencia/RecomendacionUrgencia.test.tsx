@@ -12,8 +12,8 @@ describe("textoDatosIncompletos", () => {
   });
   it("une lo que falta como se dice en castellano", () => {
     expect(textoDatosIncompletos(["localización"])).toBe("Con datos incompletos: falta localización.");
-    expect(textoDatosIncompletos(["localización", "cuello o relación domo-cuello"]))
-      .toBe("Con datos incompletos: faltan localización y cuello o relación domo-cuello.");
+    expect(textoDatosIncompletos(["localización", "cuello", "relación domo-cuello"]))
+      .toBe("Con datos incompletos: faltan localización, cuello y relación domo-cuello.");
     expect(textoDatosIncompletos(["diámetro máximo", "localización", "edad del paciente"]))
       .toBe("Con datos incompletos: faltan diámetro máximo, localización y edad del paciente.");
   });
@@ -33,8 +33,8 @@ describe("RecomendacionUrgencia", () => {
     expect(screen.getByRole("region", { name: "Recomendación" }).textContent).toContain("ACM · no roto");
   });
   it("el aviso de datos incompletos sale con missing_inputs", () => {
-    render(<RecomendacionUrgencia t={{ ...T, missing_inputs: ["localización", "cuello o relación domo-cuello"] }} sitio="AComA" roto />);
-    expect(screen.getByText("Con datos incompletos: faltan localización y cuello o relación domo-cuello.")).toBeTruthy();
+    render(<RecomendacionUrgencia t={{ ...T, missing_inputs: ["localización", "cuello", "relación domo-cuello"] }} sitio="AComA" roto />);
+    expect(screen.getByText("Con datos incompletos: faltan localización, cuello y relación domo-cuello.")).toBeTruthy();
   });
   it("y no sale sin ellos", () => {
     const { container } = render(<RecomendacionUrgencia t={T} sitio="AComA" roto />);

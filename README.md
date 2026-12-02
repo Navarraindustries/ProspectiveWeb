@@ -798,6 +798,22 @@ Los cálculos son los del flujo completo: no hay fórmulas ni umbrales propios.
     ref …», sin la etiqueta de urgencia ni la hora de apertura.
   - Descartar una urgencia que se tiene abierta cierra esa copia viva con el
     descarte (`DELETE /api/sessions/saved/{id}`, `vivas_cerradas`).
+- **Retoques tras la prueba con un estudio real:**
+  - La hora de apertura es la de **soltar el estudio**, no la de entrar en la
+    pantalla: hasta entonces la cabecera no enseña hora ni reloj.
+  - Lo que no se midió dice «No medido»: el cuello, «Márcalo en el flujo
+    completo»; el DNR y el AR, «Necesita el cuello» (antes «Sin cuello»).
+  - El motivo de «roto» solo cita la circulación anterior si la localización
+    elegida está en ella; sin localizar dice «si es abordable por ambas vías».
+    Cambia el texto del motor (también en el informe completo), no su peso.
+  - Un motivo ya no repite su etiqueta, y lo que falta se nombra pieza a pieza
+    («localización, cuello y relación domo-cuello»).
+  - La imagen del informe corto enseña solo la zona de la lesión: lo que queda
+    delante y detrás no se pinta, para que los vasos que se cruzan no tapen el
+    saco. La del informe completo no cambia.
+  - Los candidatos sobre el visor van en una sola fila que se desplaza.
+  - Subir otro estudio en el quirófano después de una urgencia quita la marca
+    de urgencia del store: la sesión nueva es una sesión normal.
 
 Session files are served statically under `/data/sessions/` so vtk.js can fetch
 mesh URLs directly — behind a middleware that requires the same token as the API,

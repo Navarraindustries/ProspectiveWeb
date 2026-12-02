@@ -95,6 +95,24 @@ describe("subir otro estudio en la misma sesión (FE-7, FE-4)", () => {
     expect(visto?.imagingStudyId).toBeNull();
   });
 
+  it("tras una urgencia, el estudio que se sube aquí ya no es la urgencia", async () => {
+    // «Seguir en planificación completa» deja la marca en el store; con otro
+    // estudio subido en el quirófano, la pantalla de urgencia adoptaba la
+    // sesión nueva como suya (y la guardaba como urgencia).
+    function Semilla({ children }: { children: ReactNode }) {
+      const p = usePlanning();
+      useEffect(() => { p.setSession("s1"); p.marcarUrgencia("2026-11-30T13:05:00", "ab12cd34"); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+      useEffect(() => { visto = p; });
+      return p.sessionId ? <>{children}</> : null;
+    }
+    render(<PlanningProvider><Semilla><UploadPanel onNext={() => {}} /></Semilla></PlanningProvider>);
+    await waitFor(() => expect(visto?.urgencia).toBe(true));
+    await soltar();
+    await waitFor(() => expect(visto?.sessionId).toBe("s2"));
+    expect(visto?.urgencia).toBe(false);
+    expect(visto?.urgenciaAbiertaEn).toBeNull();
+  });
+
   it("una subida que termina cuando ya se abrió otra sesión no la pisa", async () => {
     let soltarSubida!: (v: unknown) => void;
     upload.mockReset().mockImplementation(() => new Promise((r) => { soltarSubida = r; }));

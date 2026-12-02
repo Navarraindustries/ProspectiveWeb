@@ -261,9 +261,10 @@ class PropuestaAcople:
 
 
 def _umbral_cabeza(volumen: np.ndarray) -> float:
-    """Dónde acaba la cabeza en una TC: a medio camino entre las esquinas (lo de
-    fuera) y el percentil 75 (tejido). Unas esquinas rellenas a −3024 hundirían
-    el corte hasta dentro del aire, de ahí el suelo de −500 HU."""
+    """Dónde acaba la cabeza en una TC: la mediana de las esquinas (lo de fuera),
+    con un suelo de −500 HU. En una TC las esquinas son aire (−1000) o relleno
+    (hasta −3024), y ambos hundirían el corte dentro del aire; el suelo lo deja
+    entre el aire y el tejido blando. No hace falta mirar el centro."""
     z, y, x = volumen.shape
     k = max(4, min(z, y, x) // 20)
     esquinas = [
@@ -273,8 +274,7 @@ def _umbral_cabeza(volumen: np.ndarray) -> float:
         for sx in (slice(None, k), slice(-k, None))
     ]
     fuera = float(np.median([float(np.median(c)) for c in esquinas]))
-    dentro = float(np.percentile(volumen, 75))
-    return max(SUELO_CABEZA_HU, fuera + 0.15 * (dentro - fuera))
+    return max(SUELO_CABEZA_HU, fuera)
 
 
 def proponer_acople(volumen: np.ndarray | None, espaciado, a: Punto, eje: Punto,
@@ -300,6 +300,7 @@ def proponer_acople(volumen: np.ndarray | None, espaciado, a: Punto, eje: Punto,
 
     ultimo_hueso: float | None = None
     aire_mm = 0.0
+    salio = False
     t = 0.0
     while t <= ALCANCE_MM:
         idx = np.round(((origen + atras * t) / sp)[::-1]).astype(int)
@@ -312,11 +313,15 @@ def proponer_acople(volumen: np.ndarray | None, espaciado, a: Punto, eje: Punto,
         if valor < umbral:
             aire_mm += PASO_MM
             if aire_mm >= AIRE_SEGUIDO_MM:
+                salio = True
                 break
         else:
             aire_mm = 0.0
         t += PASO_MM
 
+    if not salio:
+        # Sin salida detrás, no se sabe que el hueso visto sea la cara externa.
+        return PropuestaAcople(None, f"el eje no sale de la cabeza en {ALCANCE_MM:g} mm")
     if ultimo_hueso is None:
         return PropuestaAcople(None, "no se encontró hueso en el eje")
     return PropuestaAcople(ultimo_hueso)

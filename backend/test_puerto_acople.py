@@ -17,9 +17,11 @@ def _volumen(con_casca: bool = True, esquinas: float | None = None) -> np.ndarra
     if con_casca:
         v[(r >= 45) & (r <= 50)] = 1000.0
     if esquinas is not None:
-        for sz in (slice(0, 4), slice(-4, None)):
-            for sy in (slice(0, 4), slice(-4, None)):
-                for sx in (slice(0, 4), slice(-4, None)):
+        # Cubos de 8 > k (= 6 en 120³): la mediana de cada esquina analizada es
+        # el relleno y no el aire de alrededor.
+        for sz in (slice(0, 8), slice(-8, None)):
+            for sy in (slice(0, 8), slice(-8, None)):
+                for sx in (slice(0, 8), slice(-8, None)):
                     v[sz, sy, sx] = esquinas
     return v
 
@@ -91,3 +93,16 @@ def test_a_fuera_de_la_cabeza():
     p = proponer_acople(_volumen(), ESP, a_fuera, EJE_X, "CT")
     assert p.distancia_mm is None
     assert p.motivo
+
+
+def test_el_eje_no_sale_de_la_cabeza_en_el_alcance():
+    # Tubo de tejido a lo largo de x con una lámina de hueso por medio: se ve
+    # hueso, pero detrás no hay salida en 80 mm, así que no se sabe que sea la
+    # cara externa.
+    v = np.full((30, 30, 200), -1000.0)
+    z, y, _ = np.indices(v.shape)
+    v[np.hypot(z - 15, y - 15) <= 8] = 40.0
+    tubo = np.hypot(z - 15, y - 15) <= 8
+    v[:, :, 40:45] = np.where(tubo[:, :, 40:45], 1000.0, v[:, :, 40:45])
+    p = proponer_acople(v, ESP, (20.0, 15.0, 15.0), EJE_X, "CT")
+    assert p == PropuestaAcople(None, "el eje no sale de la cabeza en 80 mm")

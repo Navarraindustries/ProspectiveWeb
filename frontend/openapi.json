@@ -4502,6 +4502,31 @@
     "title": "DicomSegResult",
     "type": "object"
    },
+   "DockProposalOut": {
+    "properties": {
+     "distance_mm": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Distance Mm"
+     },
+     "reason": {
+      "title": "Reason",
+      "type": "string"
+     }
+    },
+    "required": [
+     "distance_mm",
+     "reason"
+    ],
+    "title": "DockProposalOut",
+    "type": "object"
+   },
    "ElapssRequest": {
     "properties": {
      "age_years": {
@@ -9491,6 +9516,262 @@
     "title": "PlanResult",
     "type": "object"
    },
+   "PortPlanRequest": {
+    "properties": {
+     "a": {
+      "$ref": "#/components/schemas/Position3D"
+     },
+     "b": {
+      "$ref": "#/components/schemas/Position3D"
+     },
+     "dock_distance_mm": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Dock Distance Mm"
+     },
+     "dock_source": {
+      "default": "manual",
+      "enum": [
+       "manual",
+       "hueso"
+      ],
+      "title": "Dock Source",
+      "type": "string"
+     },
+     "inner_diameter_mm": {
+      "default": 13.5,
+      "title": "Inner Diameter Mm",
+      "type": "number"
+     },
+     "wall_mm": {
+      "default": 1.0,
+      "title": "Wall Mm",
+      "type": "number"
+     }
+    },
+    "required": [
+     "a",
+     "b"
+    ],
+    "title": "PortPlanRequest",
+    "type": "object"
+   },
+   "PortResultOut": {
+    "properties": {
+     "axis": {
+      "$ref": "#/components/schemas/Position3D"
+     },
+     "c": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Position3D"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "clearance_depth_mm": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Clearance Depth Mm"
+     },
+     "clearance_point": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Position3D"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "clearance_state": {
+      "title": "Clearance State",
+      "type": "string"
+     },
+     "computed_at": {
+      "title": "Computed At",
+      "type": "string"
+     },
+     "crossed": {
+      "items": {
+       "$ref": "#/components/schemas/PortVesselOut"
+      },
+      "title": "Crossed",
+      "type": "array"
+     },
+     "depth_mm": {
+      "title": "Depth Mm",
+      "type": "number"
+     },
+     "dock_to_mouth_mm": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Dock To Mouth Mm"
+     },
+     "mesh_resolution_mm": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Mesh Resolution Mm"
+     },
+     "min_clearance_mm": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Min Clearance Mm"
+     },
+     "outer_diameter_mm": {
+      "title": "Outer Diameter Mm",
+      "type": "number"
+     },
+     "vessels_evaluated": {
+      "title": "Vessels Evaluated",
+      "type": "boolean"
+     },
+     "vessels_reason": {
+      "title": "Vessels Reason",
+      "type": "string"
+     },
+     "voxel_mm": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "number"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Voxel Mm"
+     }
+    },
+    "required": [
+     "depth_mm",
+     "dock_to_mouth_mm",
+     "outer_diameter_mm",
+     "axis",
+     "c",
+     "vessels_evaluated",
+     "vessels_reason",
+     "min_clearance_mm",
+     "clearance_point",
+     "clearance_depth_mm",
+     "clearance_state",
+     "mesh_resolution_mm",
+     "crossed",
+     "voxel_mm",
+     "computed_at"
+    ],
+    "title": "PortResultOut",
+    "type": "object"
+   },
+   "PortState": {
+    "properties": {
+     "dock_note": {
+      "title": "Dock Note",
+      "type": "string"
+     },
+     "plan": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PortPlanRequest"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "result": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PortResultOut"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "revision": {
+      "title": "Revision",
+      "type": "integer"
+     },
+     "stale": {
+      "title": "Stale",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "plan",
+     "revision",
+     "result",
+     "stale",
+     "dock_note"
+    ],
+    "title": "PortState",
+    "type": "object"
+   },
+   "PortVesselOut": {
+    "properties": {
+     "calibre_mm": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Calibre Mm"
+     },
+     "depth_mm": {
+      "title": "Depth Mm",
+      "type": "number"
+     },
+     "vertices": {
+      "title": "Vertices",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "depth_mm",
+     "calibre_mm",
+     "vertices"
+    ],
+    "title": "PortVesselOut",
+    "type": "object"
+   },
    "Position3D": {
     "properties": {
      "x": {
@@ -11247,6 +11528,17 @@
        }
       ],
       "description": "La lista editable de clips colocados y su verificación"
+     },
+     "port": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PortState"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "El puerto tubular guardado (plan, revisión y medida); null = no hay"
      },
      "ref": {
       "default": "",
@@ -20955,6 +21247,255 @@
     "summary": "Compute stent deployment plan",
     "tags": [
      "planning"
+    ]
+   }
+  },
+  "/api/port/{session_id}": {
+   "delete": {
+    "operationId": "delete_port_api_port__session_id__delete",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PortState"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Quitar el puerto tubular",
+    "tags": [
+     "port"
+    ]
+   },
+   "get": {
+    "operationId": "get_port_api_port__session_id__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PortState"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "El puerto tubular guardado",
+    "tags": [
+     "port"
+    ]
+   },
+   "post": {
+    "operationId": "set_port_api_port__session_id__post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/PortPlanRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PortState"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Guardar el puerto tubular y medirlo",
+    "tags": [
+     "port"
+    ]
+   }
+  },
+  "/api/port/{session_id}/ficha": {
+   "get": {
+    "operationId": "get_ficha_api_port__session_id__ficha_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Ficha dimensional del puerto tubular en PDF",
+    "tags": [
+     "port"
+    ]
+   }
+  },
+  "/api/port/{session_id}/proponer-acople": {
+   "post": {
+    "operationId": "proponer_acople_api_port__session_id__proponer_acople_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/PortPlanRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/DockProposalOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Distancia A→C donde el eje sale del hueso",
+    "tags": [
+     "port"
     ]
    }
   },

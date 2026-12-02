@@ -2343,6 +2343,59 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/port/{session_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** El puerto tubular guardado */
+        get: operations["get_port_api_port__session_id__get"];
+        put?: never;
+        /** Guardar el puerto tubular y medirlo */
+        post: operations["set_port_api_port__session_id__post"];
+        /** Quitar el puerto tubular */
+        delete: operations["delete_port_api_port__session_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/port/{session_id}/ficha": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Ficha dimensional del puerto tubular en PDF */
+        get: operations["get_ficha_api_port__session_id__ficha_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/port/{session_id}/proponer-acople": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Distancia A→C donde el eje sale del hueso */
+        post: operations["proponer_acople_api_port__session_id__proponer_acople_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/preprocess/{session_id}": {
         parameters: {
             query?: never;
@@ -6175,6 +6228,13 @@ export interface components {
             /** Warnings */
             warnings?: string[];
         };
+        /** DockProposalOut */
+        DockProposalOut: {
+            /** Distance Mm */
+            distance_mm: number | null;
+            /** Reason */
+            reason: string;
+        };
         /** ElapssRequest */
         ElapssRequest: {
             /**
@@ -9236,6 +9296,79 @@ export interface components {
              */
             warning?: string | null;
         };
+        /** PortPlanRequest */
+        PortPlanRequest: {
+            a: components["schemas"]["Position3D"];
+            b: components["schemas"]["Position3D"];
+            /** Dock Distance Mm */
+            dock_distance_mm?: number | null;
+            /**
+             * Dock Source
+             * @default manual
+             * @enum {string}
+             */
+            dock_source: "manual" | "hueso";
+            /**
+             * Inner Diameter Mm
+             * @default 13.5
+             */
+            inner_diameter_mm: number;
+            /**
+             * Wall Mm
+             * @default 1
+             */
+            wall_mm: number;
+        };
+        /** PortResultOut */
+        PortResultOut: {
+            axis: components["schemas"]["Position3D"];
+            c: components["schemas"]["Position3D"] | null;
+            /** Clearance Depth Mm */
+            clearance_depth_mm: number | null;
+            clearance_point: components["schemas"]["Position3D"] | null;
+            /** Clearance State */
+            clearance_state: string;
+            /** Computed At */
+            computed_at: string;
+            /** Crossed */
+            crossed: components["schemas"]["PortVesselOut"][];
+            /** Depth Mm */
+            depth_mm: number;
+            /** Dock To Mouth Mm */
+            dock_to_mouth_mm: number | null;
+            /** Mesh Resolution Mm */
+            mesh_resolution_mm: number | null;
+            /** Min Clearance Mm */
+            min_clearance_mm: number | null;
+            /** Outer Diameter Mm */
+            outer_diameter_mm: number;
+            /** Vessels Evaluated */
+            vessels_evaluated: boolean;
+            /** Vessels Reason */
+            vessels_reason: string;
+            /** Voxel Mm */
+            voxel_mm: number[] | null;
+        };
+        /** PortState */
+        PortState: {
+            /** Dock Note */
+            dock_note: string;
+            plan: components["schemas"]["PortPlanRequest"] | null;
+            result: components["schemas"]["PortResultOut"] | null;
+            /** Revision */
+            revision: number;
+            /** Stale */
+            stale: boolean;
+        };
+        /** PortVesselOut */
+        PortVesselOut: {
+            /** Calibre Mm */
+            calibre_mm: number | null;
+            /** Depth Mm */
+            depth_mm: number;
+            /** Vertices */
+            vertices: number;
+        };
         /** Position3D */
         Position3D: {
             /**
@@ -10484,6 +10617,8 @@ export interface components {
             patient_id?: number | null;
             /** @description La lista editable de clips colocados y su verificación */
             placed_clips?: components["schemas"]["PlacedClipsState"] | null;
+            /** @description El puerto tubular guardado (plan, revisión y medida); null = no hay */
+            port?: components["schemas"]["PortState"] | null;
             /**
              * Ref
              * @description La referencia de la sesión (`urgencia.ref`, la apunta el primer guardado de una urgencia y no cambia al reabrir); sin ella, los 8 primeros caracteres del id de su fila guardada (o de la sesión, si no tiene). La del informe corto.
@@ -16335,6 +16470,169 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PlanResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_port_api_port__session_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortState"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_port_api_port__session_id__post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PortPlanRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortState"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_port_api_port__session_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortState"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_ficha_api_port__session_id__ficha_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    proponer_acople_api_port__session_id__proponer_acople_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PortPlanRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DockProposalOut"];
                 };
             };
             /** @description Validation Error */

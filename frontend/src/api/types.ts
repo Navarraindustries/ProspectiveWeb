@@ -930,6 +930,60 @@ export interface TrajectoryResult {
   stale?: boolean;
 }
 
+/* ── Puerto tubular: cilindro recto entre una entrada A y una boca B ──── */
+export interface PortPlanRequest {
+  /** Entrada. */
+  a: Position3D;
+  /** Centro de la boca. */
+  b: Position3D;
+  /** Distancia A→C sobre el eje, en mm; null = sin acople. */
+  dock_distance_mm?: number | null;
+  dock_source?: "manual" | "hueso";
+  inner_diameter_mm?: number;
+  wall_mm?: number;
+}
+
+export interface PortVesselOut {
+  /** Desde A; negativa entre C y A. */
+  depth_mm: number;
+  calibre_mm: number | null;
+  vertices: number;
+}
+
+export interface PortResultOut {
+  depth_mm: number;
+  dock_to_mouth_mm: number | null;
+  outer_diameter_mm: number;
+  axis: Position3D;
+  c: Position3D | null;
+  vessels_evaluated: boolean;
+  vessels_reason: string;
+  min_clearance_mm: number | null;
+  clearance_point: Position3D | null;
+  clearance_depth_mm: number | null;
+  clearance_state: string;
+  mesh_resolution_mm: number | null;
+  crossed: PortVesselOut[];
+  /** (x, y, z) del volumen, si lo hay. */
+  voxel_mm: number[] | null;
+  computed_at: string;
+}
+
+export interface PortState {
+  plan: PortPlanRequest | null;
+  revision: number;
+  result: PortResultOut | null;
+  /** Hay plan, no hay resultado y sí malla. */
+  stale: boolean;
+  /** Por qué no hay acople propuesto, si se pidió. */
+  dock_note: string;
+}
+
+export interface DockProposalOut {
+  distance_mm: number | null;
+  reason: string;
+}
+
 /* ── DICOM volume preprocessing ────────────────────────────────────────── */
 export interface PreprocessRequest {
   /** Corrección N4 del campo de sesgo (P9): solo angio-RM; el servidor la omite en otras. */
@@ -2038,6 +2092,7 @@ export interface SessionRestoreResult {
   treatment?: TreatmentDecisionResult | null;
   treatment_inputs?: TreatmentDecisionRequest | null;
   trajectory?: TrajectoryResult | null;
+  port?: PortState | null;
   placed_clips?: PlacedClipsState | null;
   /** Ventana y nivel de los cortes; null = la del DICOM. */
   window?: { wc: number; ww: number } | null;

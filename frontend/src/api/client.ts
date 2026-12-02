@@ -124,6 +124,9 @@ import type {
   SuggestedBand,
   SuggestCorridorsRequest,
   SuggestCorridorsResult,
+  PortPlanRequest,
+  PortState,
+  DockProposalOut,
   TrajectoryRequest,
   TrajectoryResult,
   TreatmentDecisionRequest,
@@ -776,6 +779,19 @@ export const api = {
     get<TrajectoryResult | null>(`/api/trajectory/${sessionId}`),
   clearTrajectory: (sessionId: string) =>
     request<void>(`/api/trajectory/${sessionId}`, { method: "DELETE" }),
+  /* puerto tubular */
+  /** Guarda el plan y lo mide. La señal deja descartar una medida que ya no
+   *  vale cuando el usuario sigue moviendo A o B. */
+  savePort: (sessionId: string, req: PortPlanRequest, signal?: AbortSignal) =>
+    request<PortState>(`/api/port/${sessionId}`, { method: "POST", body: JSON.stringify(req), signal }),
+  getPort: (sessionId: string) => get<PortState>(`/api/port/${sessionId}`),
+  clearPort: (sessionId: string) =>
+    request<PortState>(`/api/port/${sessionId}`, { method: "DELETE" }),
+  /** A qué distancia de A poner el acople, según el plan que se manda. */
+  proposePortDock: (sessionId: string, req: PortPlanRequest) =>
+    post<DockProposalOut>(`/api/port/${sessionId}/proponer-acople`, req),
+  /** La ficha en PDF, para abrirla en otra pestaña. */
+  portSheetUrl: (sessionId: string) => `/api/port/${sessionId}/ficha`,
   /** Las anotaciones de la sesión, ya con los puntos como tuplas del visor. */
   getAnnotations: async (sessionId: string): Promise<Annotation[]> =>
     (await get<AnnotationsResult>(`/api/annotations/${sessionId}`)).annotations.map(fromWire),

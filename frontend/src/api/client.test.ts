@@ -345,3 +345,40 @@ describe("servidor caído · revisión", () => {
     expect(err.data).toEqual({ message: "Credenciales incorrectas", remaining_attempts: 1 });
   });
 });
+
+describe("puerto tubular", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  const plan = { a: { x: 1, y: 2, z: 3 }, b: { x: 4, y: 5, z: 6 } };
+  const estado = { plan: null, revision: 0, result: null, stale: false, dock_note: "" };
+
+  it("cada método llama a su ruta con su verbo", async () => {
+    const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async () => jsonResponse(estado));
+    await api.savePort("s1", plan);
+    await api.getPort("s1");
+    await api.clearPort("s1");
+    await api.proposePortDock("s1", plan);
+    const llamadas = spy.mock.calls.map((c) => [String(c[0]), (c[1]?.method ?? "GET").toUpperCase()]);
+    expect(llamadas).toEqual([
+      ["/api/port/s1", "POST"],
+      ["/api/port/s1", "GET"],
+      ["/api/port/s1", "DELETE"],
+      ["/api/port/s1/proponer-acople", "POST"],
+    ]);
+    expect(JSON.parse(String(spy.mock.calls[0][1]?.body))).toEqual(plan);
+  });
+
+  it("savePort deja cancelar la petición con una señal", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation((_u, init) => new Promise((_res, rej) => {
+      init?.signal?.addEventListener("abort", () => rej(new DOMException("x", "AbortError")));
+    }));
+    const ctrl = new AbortController();
+    const p = api.savePort("s1", plan, ctrl.signal);
+    ctrl.abort();
+    await expect(p).rejects.toMatchObject({ name: "AbortError" });
+  });
+
+  it("la URL de la ficha acaba en /ficha", () => {
+    expect(api.portSheetUrl("s1")).toMatch(/\/api\/port\/s1\/ficha$/);
+  });
+});

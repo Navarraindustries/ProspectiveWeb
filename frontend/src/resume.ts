@@ -7,7 +7,8 @@
 
 import { api, ApiError } from "./api/client";
 import { restoredSegmentation } from "./api/restoredSegmentation";
-import type { AneurysmDetectionResult, MorphometryResult, SessionRestoreResult } from "./api/types";
+import { ANEURYSM_LOCATIONS, LEGACY_BASILAR } from "./api/types";
+import type { AneurysmDetectionResult, AneurysmLocation, MorphometryResult, SessionRestoreResult } from "./api/types";
 import { fromStoredClip, toPlacement } from "./components/planning/placedClips";
 import { STEPS, clampStep } from "./pipeline/steps";
 import { clampTilt } from "./vtk/clipPose";
@@ -25,6 +26,12 @@ async function detection(sessionId: string): Promise<AneurysmDetectionResult> {
     if (err instanceof ApiError && err.status === 404) return api.detect(sessionId);
     throw err;
   }
+}
+
+/** A qué pantalla vuelve una sesión restaurada: una urgencia que no llegó al
+ *  informe (paso 5, el de exportar) sigue en su pantalla única; el resto, en el quirófano. */
+export function pantallaTrasRestaurar(r: Pick<SessionRestoreResult, "urgencia" | "current_step">): "urgencia" | "workspace" {
+  return r.urgencia && r.current_step < 5 ? "urgencia" : "workspace";
 }
 
 /** Rellena el store con la sesión restaurada. Devuelve el paso en el que abrir,
@@ -48,6 +55,18 @@ export async function rehydrateSession(
   planning.setCase(r.study_id, r.study_label);
   planning.setImagingStudyId(r.imaging_study_id);
   planning.setSession(r.session_id);
+  // Una urgencia lo dice en el store: la pantalla de urgencia solo adopta la
+  // sesión del store si la lleva, y pone en la cabecera cuándo se abrió.
+  // La hora es la de apertura (la misma de la etiqueta y de la lista); en una
+  // urgencia antigua el servidor ya devuelve la del primer guardado.
+  // Y su referencia, la que apuntó el primer guardado: «Abrir» da otro id a la
+  // sesión viva, pero la cabecera, la lista y el informe corto dicen la misma.
+  if (r.urgencia) planning.marcarUrgencia(r.abierta_en ?? r.created_at ?? null, r.ref ?? null);
+  // La localización también vuelve cuando es «Desconocida» (la medida la da como
+  // null) o cuando aún no se midió: sin esto el selector arrancaba vacío.
+  if (r.site && (ANEURYSM_LOCATIONS as readonly string[]).concat(LEGACY_BASILAR).includes(r.site)) {
+    planning.setAneurysmSite(r.site as AneurysmLocation);
+  }
   // The volume came back with the snapshot; mirror its series so step 1
   // shows the study instead of an empty drop zone.
   planning.setSeries(r.series);

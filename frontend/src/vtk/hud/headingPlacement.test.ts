@@ -21,3 +21,15 @@ describe("headingPlacement", () => {
     expect(headingPlacement(450, TL, ["3D"])).toBeNull();
   });
 });
+
+describe("headingPlacement sin medida", () => {
+  // La celda sin ancho (oculta o aún sin layout) llega como Infinity: el 20 %
+  // de Infinity ponía `left: Infinity` en el estilo de la cinta.
+  it("con ancho infinito se aparta solo de las lecturas y da valores finitos", () => {
+    const p = headingPlacement(Number.POSITIVE_INFINITY, TL, ["3D"])!;
+    expect(p).not.toBeNull();
+    expect(Number.isFinite(p.left)).toBe(true);
+    expect(Number.isFinite(p.right)).toBe(true);
+    expect(p.left).toBeCloseTo(14 + 25 * 6.72 + 16);
+  });
+});

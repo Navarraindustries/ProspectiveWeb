@@ -19,6 +19,7 @@ const planning = {
   // Como el store real: cada reset abre otra época.
   epoca: 0,
   reset: vi.fn(() => { planning.epoca += 1; }),
+  marcarUrgencia: vi.fn(),
   epocaActual: () => planning.epoca,
 };
 let paletteProps: Record<string, unknown> = {};
@@ -46,6 +47,16 @@ vi.mock("./pages/Workspace", async () => {
   };
 });
 vi.mock("./pages/Patients", () => ({ Patients: () => <p>pacientes</p> }));
+vi.mock("./urgencia/UrgenciaPage", () => ({
+  UrgenciaPage: ({ onContinuar, onAbrirCompleto }: { onContinuar: () => void; onAbrirCompleto: (p: number) => void }) => (
+    <>
+      <p>urgencia</p>
+      <button onClick={() => onAbrirCompleto(1)}>abrir-1</button>
+      <button onClick={() => onAbrirCompleto(2)}>abrir-2</button>
+      <button onClick={onContinuar}>seguir</button>
+    </>
+  ),
+}));
 vi.mock("./pages/Studies", () => ({ Studies: () => null }));
 vi.mock("./pages/ClipOrders", () => ({ ClipOrdersPage: () => null }));
 vi.mock("./pages/Workshops", () => ({ WorkshopsPage: () => null }));
@@ -106,6 +117,30 @@ describe("App · paleta en el pipeline", () => {
     expect(await screen.findByText("pacientes")).toBeTruthy();
     expect(pruebaRapida()?.disabled).toBeFalsy();
     expect(paletteProps.reanudarBloqueado).toBeUndefined();
+  });
+});
+
+describe("App · vía rápida de urgencia", () => {
+  it("«Urgencia» de la paleta abre una urgencia con el store limpio y marcado", async () => {
+    montar("/app/pacientes");
+    expect(await screen.findByText("pacientes")).toBeTruthy();
+    act(() => getCommands().find((c) => c.id === "urgencia")!.run());
+    expect(await screen.findByText("urgencia")).toBeTruthy();
+    expect(planning.reset).toHaveBeenCalled();
+    expect(planning.marcarUrgencia).toHaveBeenCalledTimes(1);
+    // Sin hora: la urgencia se abre al soltar el estudio.
+    expect(planning.marcarUrgencia).toHaveBeenCalledWith(null);
+  });
+
+  it.each([
+    ["abrir-1", "1"],
+    ["abrir-2", "2"],
+    ["seguir", "5"],
+  ])("«%s» abre el quirófano en el paso %s", async (boton, paso) => {
+    montar("/app/urgencia");
+    act(() => { screen.getByText(boton).click(); });
+    expect(await screen.findByText("pipeline")).toBeTruthy();
+    expect(screen.getByTestId("paso-inicial").textContent).toBe(paso);
   });
 });
 

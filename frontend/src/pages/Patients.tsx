@@ -26,6 +26,7 @@ import { filtraPestana, hayCompartidos, recuentoPacientes, ultimaActividad, type
 import { PageBody } from "../components/shell/PageBody";
 import { useOnboarding } from "../onboarding/OnboardingProvider";
 import { TarjetaEjemplo } from "../onboarding/TarjetaEjemplo";
+import { ListaUrgencias } from "../components/patients/ListaUrgencias";
 import { TarjetasPacientes } from "../onboarding/TarjetasPacientes";
 
 /** El aviso tras crear: el siguiente paso, para no tener que buscarlo (F2-22). */
@@ -45,12 +46,19 @@ export function Patients({
   onResume,
   onPlanCase,
   onStartWithoutPatient,
+  onUrgencia,
+  onUrgenciaDescartada,
 }: {
-  onResume: (sessionId: string, patient: PatientSummary) => void | Promise<unknown>;
+  /** Sin paciente (urgencia sin asignar) llega `null`. */
+  onResume: (sessionId: string, patient: PatientSummary | null) => void | Promise<unknown>;
   /** Enter the pipeline for a clinical case (patient + case known upfront). */
   onPlanCase: (study: StudySummary, patient: PatientSummary) => void;
   /** Al pipeline sin paciente ni caso; se adjuntan después. */
   onStartWithoutPatient?: () => void;
+  /** A la vía rápida de urgencia. */
+  onUrgencia?: () => void;
+  /** Se descartó una urgencia sin asignar desde su lista. */
+  onUrgenciaDescartada?: (sessionId: string, vivasCerradas: string[]) => void;
 }) {
   const [patients, setPatients] = useState<PatientSummary[]>([]);
   const [loading, setLoading] = useState(true);
@@ -165,7 +173,12 @@ export function Patients({
       // F2-20, F2-21: «Usuarios», «Cuentas pendientes» y «Estudios» están en el
       // panel lateral; aquí quedan solo las acciones clínicas, la prueba rápida la última.
       acciones={[
-        { id: "nuevo-paciente", label: "Nuevo paciente", icon: "PLUS", principal: true, abreDialogo: true, onClick: openCreate, tour: "acciones-crear" },
+        ...(onUrgencia ? [{
+          id: "urgencia", label: "Urgencia", icon: "STATUS_WARN" as const, principal: true,
+          title: "Vía rápida: sube el DICOM y obtén una recomendación en una pantalla, sin paciente.",
+          onClick: onUrgencia,
+        }] : []),
+        { id: "nuevo-paciente", label: "Nuevo paciente", icon: "PLUS", abreDialogo: true, onClick: openCreate, tour: "acciones-crear" },
         { id: "nuevo-caso", label: "Nuevo caso", icon: "FOLDER", abreDialogo: true, onClick: () => setCaseSheet(true), tour: "acciones-crear" },
         ...(onStartWithoutPatient ? [{
           id: "prueba-rapida", label: "Prueba rápida sin paciente", icon: "STEP_SEGMENT" as const,
@@ -176,6 +189,8 @@ export function Patients({
     >
 
       <PageBody className="fade-rise">
+          <ListaUrgencias onAbrir={(sid) => void onResume(sid, null)}
+                         onDescartada={onUrgenciaDescartada} />
           <TarjetasPacientes />
 
           {avisos.length > 0 && (

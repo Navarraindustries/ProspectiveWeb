@@ -52,7 +52,7 @@ export function siteChangeNotice(r: Pick<ClinicalSiteResult, "cleared" | "recalc
 /** Las opciones del selector. F1-174: la basilar antigua ya no se ofrece,
  *  pero si una sesión guardada la trae se enseña —como sin precisar y junto a
  *  las tres nuevas— en vez de que el selector salte a otra en silencio. */
-function siteOptions(current: string | null | undefined) {
+export function siteOptions(current: string | null | undefined) {
   const opts = ANEURYSM_LOCATIONS.map((o) => ({ value: o as string, label: o as string }));
   if (current !== LEGACY_BASILAR) return opts;
   const at = opts.findIndex((o) => o.value === "Punta basilar");

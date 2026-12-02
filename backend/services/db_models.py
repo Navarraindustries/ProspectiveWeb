@@ -268,6 +268,9 @@ class PlanningSession(Base):
     # True cuando alguien puso el nombre a mano (renombrar): «Guardar progreso»
     # ya no lo pisa con la etiqueta automática «<nombre> · <paso>».
     label_custom = Column(Boolean, nullable=False, default=False, server_default=false())
+    # La sesión se abrió por la vía rápida de urgencia. La pone el guardado y
+    # nunca se quita: «Reanudar» sabe dónde abrirla y se listan las urgencias.
+    urgencia     = Column(Boolean, nullable=False, default=False, server_default=false())
     current_step = Column(Integer, nullable=False, default=0)
 
     # Morphometry snapshot for longitudinal comparison

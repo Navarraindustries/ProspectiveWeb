@@ -8,6 +8,7 @@ import type { SeriesInfo, StudySummary, UploadResult } from "../../api/types";
 import { Badge } from "../Badge";
 import { Button } from "../Button";
 import { CalidadEstudio, etiquetaCalidad } from "./CalidadEstudio";
+import { entradasDelArrastre, ficherosDeEntradas } from "./leerCarpeta";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { Icon } from "../Icon";
 import { Metric } from "../Metric";
@@ -16,35 +17,6 @@ import { ProgressBar } from "../ProgressBar";
 import { PanelFooter } from "../PanelFooter";
 import { usePlanning } from "../../store/planning";
 import { cifra } from "../../lib/numero";
-
-/* Recorre recursivamente las entradas de un drop (FileSystemEntry API) para
-   que arrastrar una CARPETA suba todos los .dcm de dentro — el navegador no
-   expande directorios por sí solo. */
-function walkEntry(entry: FileSystemEntry, out: File[]): Promise<void> {
-  return new Promise((resolve) => {
-    if (entry.isFile) {
-      (entry as FileSystemFileEntry).file(
-        (f) => { out.push(f); resolve(); },
-        () => resolve()
-      );
-    } else if (entry.isDirectory) {
-      const reader = (entry as FileSystemDirectoryEntry).createReader();
-      const readBatch = () => {
-        reader.readEntries(
-          async (batch) => {
-            if (batch.length === 0) { resolve(); return; }
-            for (const e of batch) await walkEntry(e, out);
-            readBatch(); // readEntries devuelve lotes de ≤100
-          },
-          () => resolve()
-        );
-      };
-      readBatch();
-    } else {
-      resolve();
-    }
-  });
-}
 
 /* F1-127: lo que distingue dos adquisiciones del mismo protocolo es cuándo se
    hicieron; el backend manda ISO (YYYY-MM-DD, HH:MM) y aquí se lee en español. */
@@ -145,6 +117,9 @@ export function UploadPanel({ onNext }: { onNext: () => void }) {
       if (planning.epocaActual() !== epoca) return;
       setResult(res);
       planning.setSession(res.session_id);
+      // Si se venía de una urgencia («Seguir en planificación completa»), la
+      // sesión nueva no lo es: sin esto la pantalla de urgencia la adoptaba.
+      planning.desmarcarUrgencia();
       // Volumen nuevo, sesión nueva y sin archivo: su lista es la vacía. Va
       // DESPUÉS de setSession, en el mismo render: vaciada antes, el guardado
       // automático mandaba [] a la sesión anterior mientras se subía la nueva.
@@ -229,16 +204,9 @@ export function UploadPanel({ onNext }: { onNext: () => void }) {
   const onDrop = (e: React.DragEvent) => {
     e.preventDefault();
     setDragOver(false);
-    // webkitGetAsEntry debe llamarse síncronamente dentro del handler
-    const entries = Array.from(e.dataTransfer.items ?? [])
-      .map((i) => i.webkitGetAsEntry?.())
-      .filter((x): x is FileSystemEntry => x != null);
-    if (entries.length > 0) {
-      void (async () => {
-        const files: File[] = [];
-        for (const entry of entries) await walkEntry(entry, files);
-        requestUpload(files);
-      })();
+    const entries = entradasDelArrastre(e.dataTransfer);
+    if (entries) {
+      void ficherosDeEntradas(entries).then(requestUpload);
     } else {
       requestUpload(Array.from(e.dataTransfer.files));
     }

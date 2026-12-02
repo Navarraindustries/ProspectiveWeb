@@ -68,6 +68,12 @@ describe("captureFramed", () => {
     expect(orden).toEqual(["encuadrar", "fotograma", "capturar", "restaurar"]);
   });
 
+  it("pasa al encuadrador cómo se quiere la foto (solo la zona de la lesión)", async () => {
+    const encuadrar = vi.fn(() => undefined);
+    await captureFramed(async () => "data:x", encuadrar, async () => {}, { soloZona: true });
+    expect(encuadrar).toHaveBeenCalledWith({ soloZona: true });
+  });
+
   it("devuelve la cámara aunque la captura falle", async () => {
     const restaurar = vi.fn();
     await expect(captureFramed(

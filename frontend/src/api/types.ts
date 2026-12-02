@@ -523,6 +523,8 @@ export interface PatientSessionInfo {
   case_id: number | null;
   /** Estudio de imagen analizado (null si la sesión no tiene estudio archivado). */
   imaging_study_id: number | null;
+  /** Viene de la vía rápida de urgencia (sigue marcada tras adjuntarla a un paciente). */
+  urgencia?: boolean;
 }
 
 /** Una sesión guardada tal como la devuelve renombrarla (PATCH /api/sessions/saved/{id}). */
@@ -536,6 +538,25 @@ export interface SessionListItem {
   updated_at: string;
   file_size_kb: number;
   size_bytes: number;
+  /** Sesión abierta por la vía rápida de urgencia. */
+  urgencia?: boolean;
+}
+
+/** Una urgencia sin paciente (GET /api/sessions/urgencias). */
+export interface UrgenciaItem {
+  session_id: string;
+  created_at: string;
+  /** Cuándo se abrió la urgencia; sin ella, `created_at`. Sin zona, en UTC. */
+  abierta_en: string;
+  /** Qué falta: segmentar, confirmar la lesión, o nada (hay recomendación). */
+  estado: "sin_segmentar" | "sin_confirmar" | "lista";
+  /** Nivel del semáforo de calidad del estudio; null si no consta. */
+  calidad: string | null;
+  max_diameter_mm: number | null;
+  /** Etiqueta de la vía recomendada, sin cifras. */
+  recomendacion: string | null;
+  /** La referencia del informe corto (`urgencia.ref`); sin ella, el id de la fila. */
+  ref: string;
 }
 
 /** Nuevo nombre de una sesión guardada (1–256 caracteres, sin espacios en los extremos). */
@@ -1385,6 +1406,10 @@ export interface TreatmentDecisionResult {
   /** Null si no está roto: el modelo se derivó sólo sobre hemorragias, así que
       sobre un incidental no dice nada — y eso no es un hueco. */
   jsdb: Jsdb | null;
+  /** La vía recomendada con palabras, sin cifras. */
+  etiqueta: string;
+  /** Los motivos, sin cifras de riesgo: una sola regla en el servidor, también para el informe corto. */
+  motivos: string[];
   recommendation: string;
   recommendation_key: "clip" | "endo" | "mdt" | "surveillance";
   confidence: "Alta" | "Moderada" | "Baja";
@@ -1917,6 +1942,23 @@ export interface ReportRequest {
   capture_ids?: number[];
 }
 
+/** POST /api/report/short: el informe de una página de la vía rápida. */
+/** Lo que cierra el borrado de una guardada. */
+export interface SavedSessionDeleted {
+  /** Ids de las sesiones abiertas que se cerraron con ella (urgencia propia sin paciente). */
+  vivas_cerradas: string[];
+}
+
+export interface ShortReportRequest {
+  session_id: string;
+  /** La hora de apertura como la ve la persona («30/11 23:48»), formateada por el navegador. */
+  hora_abierta?: string | null;
+  /** La hora de generar el informe, formateada igual. */
+  hora_generada?: string | null;
+  /** Captura PNG del visor en base64 (sin el prefijo data:), como la del informe completo. */
+  screenshot_png_b64?: string | null;
+}
+
 export interface ReportResult {
   pdf_url: string | null;
   dicom_sr_url: string | null;
@@ -1944,6 +1986,10 @@ export interface SessionSaveRequest {
   /** Tras «Reanudar», guardar sobre la sesión de la que salió en vez de
    *  añadir otra fila a «Sesiones guardadas» (por defecto, sí). */
   overwrite_origin?: boolean;
+  /** Marca la sesión como urgencia; solo se pone, nunca se quita. */
+  urgencia?: boolean;
+  /** Cuándo se abrió la urgencia (ISO). El primer guardado la apunta y no se pisa. */
+  urgencia_abierta_en?: string | null;
 }
 
 export interface SessionSaveResult {
@@ -1978,6 +2024,16 @@ export interface SessionRestoreResult {
   threshold_lower?: number | null;
   centerline_mesh_url: string;      // "" when the session had no centreline
   centerline_arc_mm: number;
+  /** La sesión guardada es una urgencia (vía rápida). */
+  urgencia?: boolean;
+  /** Cuándo se guardó por primera vez (una urgencia: cuándo se abrió). Sin zona, en UTC. */
+  created_at?: string | null;
+  /** Cuándo se abrió la urgencia; en una anterior a guardarla, `created_at`. Sin zona, en UTC. */
+  abierta_en?: string | null;
+  /** La referencia del informe corto (`urgencia.ref`, no cambia al reabrir); sin ella, el id de la fila. */
+  ref?: string;
+  /** La localización elegida, también «Desconocida / No especificada»; null si no hay. */
+  site?: string | null;
   /* Lo hecho después de detectar (familia S); null = no se hizo. */
   treatment?: TreatmentDecisionResult | null;
   treatment_inputs?: TreatmentDecisionRequest | null;

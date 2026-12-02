@@ -12,6 +12,7 @@ import type { PatientSessionInfo, StudyCard, StudySummary } from "../../api/type
 import { useEnCurso } from "../../hooks/useEnCurso";
 import { useTableta } from "../../hooks/useEstrecho";
 import { fechaDia } from "../../lib/fecha";
+import { Badge } from "../Badge";
 import { Button } from "../Button";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { Icon } from "../Icon";
@@ -189,6 +190,7 @@ export function ColumnaEstudios({
                     <span className="fc-fila-titulo">{img.description || img.modality || "Estudio de imagen"}</span>
                     {detalle && <span className="fc-fila-meta fc-fila-mono">{detalle}</span>}
                     <span className="fc-fila-meta">
+                      {sesiones.some((s) => s.imaging_study_id === img.id && s.urgencia) && <><Badge variant="warning">Urgencia</Badge>{" "}</>}
                       {sesionesTexto(n)}
                       {n > 0 && <> <Icon name="CHEVRON_RIGHT" size={12} /></>}
                     </span>

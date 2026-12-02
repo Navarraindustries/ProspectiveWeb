@@ -20,7 +20,8 @@ class ApiError extends Error {
 vi.mock("./api/client", () => ({ api, ApiError }));
 
 const { PlanningProvider, usePlanning } = await import("./store/planning");
-const { rehydrateSession } = await import("./resume");
+const { rehydrateSession, pantallaTrasRestaurar } = await import("./resume");
+const { stepDone } = await import("./pipeline/stepGate");
 
 const SID = "nueva-0001";
 const cand = (id: string) => ({
@@ -100,6 +101,21 @@ describe("Reanudar rellena el store con lo guardado", () => {
     expect(p.reportUrls?.pdf_url).toContain("vieja_report.pdf");
     // F1-250: nada de esto es un cambio sin guardar.
     expect(p.dirty).toBe(false);
+  });
+
+  it("la decisión sobrevive a recargar con el candidato elegido distinto del primero (Decisión sigue marcada)", async () => {
+    // Recarga del navegador: reopen devuelve la sesión viva en el paso de
+    // Decisión. Elegir un candidato que no es el 0 vacía medida y decisión en
+    // el store; la decisión se aplica después y tiene que quedar.
+    api.morphometry.mockResolvedValue({ ...morpho, candidate_id: "cand-002" });
+    const { result } = montar();
+    await act(async () => { await rehydrateSession(result.current, restored({ current_step: 4 })); });
+    const p = result.current;
+    expect(p.selectedCandidate).toBe(1);
+    expect(p.morphometry).not.toBeNull();
+    expect(p.treatment?.recommendation_key).toBe("clip");
+    expect(p.treatmentInputs?.has_comorbidities).toBe(true);
+    expect(stepDone(4, p)).toBe(true);
   });
 
   it("una lista de clips sin verificación vuelve editable, sin plan ni malla (F1b-5)", async () => {
@@ -204,5 +220,89 @@ describe("Reanudar rellena el store con lo guardado", () => {
     act(() => result.current.setSegmentation({ ...result.current.segmentation!, mesh_url: "/otra.vtp?v=9" }));
     expect(result.current.trajSaved?.stale).toBe(true);
     expect(result.current.trajSaved?.corridor).toBeNull();
+  });
+});
+
+describe("a qué pantalla vuelve una sesión restaurada", () => {
+  it("restaurar una urgencia la marca en el store, con la hora en que se abrió", async () => {
+    const { result } = montar();
+    await act(async () => {
+      await rehydrateSession(result.current, restored({ urgencia: true, current_step: 4, created_at: "2026-11-30T13:05:00" }));
+    });
+    expect(result.current.urgencia).toBe(true);
+    expect(result.current.urgenciaAbiertaEn).toBe("2026-11-30T13:05:00");
+  });
+  it("la hora es la de apertura, no la del primer guardado", async () => {
+    const { result } = montar();
+    await act(async () => {
+      await rehydrateSession(result.current, restored({
+        urgencia: true, current_step: 4,
+        created_at: "2026-11-30T22:52:00", abierta_en: "2026-11-30T22:48:00",
+      }));
+    });
+    expect(result.current.urgenciaAbiertaEn).toBe("2026-11-30T22:48:00");
+  });
+  it("restaurar una urgencia trae su referencia (la del informe corto)", async () => {
+    const { result } = montar();
+    await act(async () => {
+      await rehydrateSession(result.current, restored({ urgencia: true, current_step: 4, ref: "ab12cd34" }));
+    });
+    expect(result.current.urgenciaRef).toBe("ab12cd34");
+  });
+  it("sin hora de apertura (respuesta antigua) usa created_at", async () => {
+    const { result } = montar();
+    await act(async () => {
+      await rehydrateSession(result.current, restored({ urgencia: true, current_step: 4, created_at: "2026-11-30T22:52:00" }));
+    });
+    expect(result.current.urgenciaAbiertaEn).toBe("2026-11-30T22:52:00");
+  });
+  it("restaurar una sesión normal no la marca como urgencia", async () => {
+    const { result } = montar();
+    await act(async () => { await rehydrateSession(result.current, restored({ urgencia: false })); });
+    expect(result.current.urgencia).toBe(false);
+  });
+  it("una urgencia antes del informe vuelve a su pantalla única", () => {
+    expect(pantallaTrasRestaurar(restored({ urgencia: true, current_step: 4 }))).toBe("urgencia");
+  });
+  it("una urgencia con el informe hecho (paso 5) va al quirófano", () => {
+    expect(pantallaTrasRestaurar(restored({ urgencia: true, current_step: 5 }))).toBe("workspace");
+  });
+  it("una sesión normal va al quirófano", () => {
+    expect(pantallaTrasRestaurar(restored({ current_step: 2 }))).toBe("workspace");
+  });
+});
+
+describe("la localización elegida vuelve con la sesión", () => {
+  it("«Desconocida / No especificada» vuelve aunque aún no se pidiera la medida", async () => {
+    const { result } = montar();
+    await act(async () => {
+      await rehydrateSession(result.current, restored({
+        urgencia: true, current_step: 1, site: "Desconocida / No especificada", treatment: null, treatment_inputs: null,
+      }));
+    });
+    expect(result.current.aneurysmSite).toBe("Desconocida / No especificada");
+    expect(result.current.dirty).toBe(false);
+  });
+  it("«Desconocida» sobrevive a la medida, que la da como null", async () => {
+    api.morphometry.mockResolvedValue({ ...morpho, site: null });
+    const { result } = montar();
+    await act(async () => {
+      await rehydrateSession(result.current, restored({ current_step: 4, site: "Desconocida / No especificada" }));
+    });
+    expect(result.current.aneurysmSite).toBe("Desconocida / No especificada");
+  });
+  it("una localización real vuelve", async () => {
+    const { result } = montar();
+    await act(async () => {
+      await rehydrateSession(result.current, restored({
+        current_step: 1, site: "ACM — Arteria Cerebral Media", treatment: null, treatment_inputs: null,
+      }));
+    });
+    expect(result.current.aneurysmSite).toBe("ACM — Arteria Cerebral Media");
+  });
+  it("sin localización elegida, el store queda sin ella", async () => {
+    const { result } = montar();
+    await act(async () => { await rehydrateSession(result.current, restored({ current_step: 1, site: null })); });
+    expect(result.current.aneurysmSite).toBeNull();
   });
 });

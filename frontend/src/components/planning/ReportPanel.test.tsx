@@ -15,6 +15,7 @@ vi.mock("../../api/client", () => ({
       n_frames: 287, voxel_volumes_mm3: {}, mesh_volumes_mm3: {},
       warnings: ["Sin saco aislado: el SEG solo lleva el vaso."],
     }),
+    currentLesion: vi.fn().mockResolvedValue(null), shortReport: vi.fn(),
     exportStl: vi.fn(), report: vi.fn(), dicomSr: vi.fn(), saveSession: vi.fn(),
     listCaptures: vi.fn().mockResolvedValue([]), captureObjectUrl: vi.fn(),
     placedDevices: vi.fn().mockResolvedValue({ remaining: [], mesh_urls: {}, strategy: null, placed_counts: {} }),
@@ -385,5 +386,90 @@ describe("vista previa del PDF", () => {
     montarConPdf(null);
     await screen.findByText("Generar informe PDF");
     expect(document.querySelector('object[type="application/pdf"]')).toBeNull();
+  });
+});
+
+describe("informe corto", () => {
+  const decision = { recommendation: "CLIPAJE", recommendation_key: "clip", confidence: "Moderada", factors: [], clip_factors: [], endo_factors: [], missing_inputs: [], notes: [] } as never;
+  const confirmada = { id: 1, source: "candidate", candidate_id: "cand-001" } as never;
+  function montarCorto(conDecision: boolean) {
+    function Seed({ children }: { children: ReactNode }) {
+      const p = usePlanning();
+      useEffect(() => { if (!p.sessionId) { p.setSession("s1"); if (conDecision) p.setTreatment(decision); } }, [p]);
+      return p.sessionId ? <>{children}</> : null;
+    }
+    return render(<PlanningProvider><Seed><ReportPanel onFinish={() => {}} /></Seed></PlanningProvider>);
+  }
+
+  it("sin lesión confirmada está apagado y dice por qué", async () => {
+    vi.mocked(api.currentLesion).mockResolvedValue(null);
+    montarCorto(true);
+    const b = await screen.findByRole("button", { name: "Informe corto" });
+    await waitFor(() => expect(api.currentLesion).toHaveBeenCalled());
+    expect(b).toBeDisabled();
+    expect(b).toHaveAttribute("title", expect.stringMatching(/Confirma la lesión/));
+  });
+
+  it("con lesión pero sin decisión está apagado y dice por qué", async () => {
+    vi.mocked(api.currentLesion).mockResolvedValue(confirmada);
+    montarCorto(false);
+    const b = await screen.findByRole("button", { name: "Informe corto" });
+    await waitFor(() => expect(api.currentLesion).toHaveBeenCalled());
+    expect(b).toBeDisabled();
+    expect(b).toHaveAttribute("title", expect.stringMatching(/decisión terapéutica/));
+  });
+
+  it("manda la captura del visor, encuadrada como la del informe completo", async () => {
+    const orden: string[] = [];
+    function Seed({ children }: { children: ReactNode }) {
+      const p = usePlanning();
+      useEffect(() => {
+        if (!p.sessionId) {
+          p.setSession("s1"); p.setTreatment(decision);
+          p.setCaptureViewport(async () => { orden.push("capturar"); return "data:image/png;base64,QUJD"; });
+          p.registerSceneFramer(() => { orden.push("encuadrar"); return () => { orden.push("restaurar"); }; });
+        }
+      }, [p]);
+      return p.sessionId ? <>{children}</> : null;
+    }
+    vi.mocked(api.currentLesion).mockResolvedValue(confirmada);
+    vi.mocked(api.shortReport).mockResolvedValue({ pdf_url: "/data/s1/corto.pdf" } as never);
+    const abrir = vi.spyOn(window, "open").mockReturnValue({ location: { href: "" }, close: vi.fn() } as never);
+    render(<PlanningProvider><Seed><ReportPanel onFinish={() => {}} /></Seed></PlanningProvider>);
+    const b = await screen.findByRole("button", { name: "Informe corto" });
+    await waitFor(() => expect(b).toBeEnabled());
+    fireEvent.click(b);
+    await waitFor(() => expect(api.shortReport).toHaveBeenCalledWith("s1", expect.objectContaining({ screenshotB64: "QUJD" })));
+    expect(orden).toEqual(["encuadrar", "capturar", "restaurar"]);
+    abrir.mockRestore();
+  });
+
+  it("con lesión y decisión pide el informe corto y abre el PDF", async () => {
+    vi.mocked(api.currentLesion).mockResolvedValue(confirmada);
+    vi.mocked(api.shortReport).mockResolvedValue({ pdf_url: "/data/s1/corto.pdf" } as never);
+    const pestana = { location: { href: "" }, close: vi.fn() };
+    const abrir = vi.spyOn(window, "open").mockReturnValue(pestana as never);
+    montarCorto(true);
+    const b = await screen.findByRole("button", { name: "Informe corto" });
+    await waitFor(() => expect(b).toBeEnabled());
+    fireEvent.click(b);
+    await waitFor(() => expect(api.shortReport).toHaveBeenCalledWith("s1", expect.anything()));
+    expect(abrir).toHaveBeenCalledWith("", "_blank");
+    await waitFor(() => expect(pestana.location.href).toBe("/data/s1/corto.pdf"));
+    abrir.mockRestore();
+  });
+
+  it("si falla, cierra la pestaña y enseña el error", async () => {
+    vi.mocked(api.currentLesion).mockResolvedValue(confirmada);
+    vi.mocked(api.shortReport).mockRejectedValue(new Error("Falta la lesión"));
+    const pestana = { location: { href: "" }, close: vi.fn() };
+    const abrir = vi.spyOn(window, "open").mockReturnValue(pestana as never);
+    montarCorto(true);
+    const b = await screen.findByRole("button", { name: "Informe corto" });
+    await waitFor(() => expect(b).toBeEnabled());
+    fireEvent.click(b);
+    expect(await screen.findByText("Falta la lesión")).toBeInTheDocument();
+    expect(pestana.close).toHaveBeenCalled();
+    abrir.mockRestore();
   });
 });

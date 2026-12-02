@@ -42,6 +42,7 @@
 - [Environment Variables](#environment-variables)
 - [Data Model](#data-model)
 - [Session Lifecycle](#session-lifecycle)
+- [Vía rápida de urgencia](#vía-rápida-de-urgencia)
 - [Undoing Work](#undoing-work)
 - [Choosing a Clip](#choosing-a-clip)
 - [Navegación y orientación del visor](#navegación-y-orientación-del-visor)
@@ -116,6 +117,7 @@ Al 20 de noviembre de 2026.
 | Línea central | Curvatura y torsión medias del vaso portador sobre la línea suavizada; un fantoma sintético de tubos vigila la extracción como prueba de regresión |
 | Informe | Dice el tamaño de vóxel con el que se tomó cada medida; ningún índice sin validar se presenta como predicción |
 | Detector | Máscara de cerebro opcional que quita los candidatos lejos del cerebro; curva FROC y especificidad por paciente sobre el banco de estudios |
+| Vía rápida de urgencia | Pantalla única en `/app/urgencia` (subir, confirmar la lesión y su localización, resumen con recomendación y motivos, informe corto) sin identificar al paciente; ver [Vía rápida de urgencia](#vía-rápida-de-urgencia) |
 | Angio-RM | Corrección N4 del campo de la antena en el Preprocesado (marcada por defecto en una RM); al segmentar, los vasos se localizan a 1 mm y la malla sale a resolución nativa. Probado con volúmenes sintéticos; falta la prueba con angio-RM reales |
 
 ### En desarrollo
@@ -736,6 +738,82 @@ POST /api/report                       → PDF assembled from session state
 POST /api/studies/cases/{case}/archive → DICOM into durable storage
 POST /api/sessions/save                → resumable snapshot + DB link
 ```
+
+---
+
+## Vía rápida de urgencia
+
+Entrada para cuando no hay tiempo de montar el flujo completo: **«⚡ Urgencia»**
+en Pacientes (la primera y destacada) o el comando «Urgencia» de la paleta. Abre
+`/app/urgencia`, una sola página con tres etapas:
+
+1. **Subir.** Al soltar el estudio, la segmentación y la detección arrancan solas.
+   Si otra segmentación tubular está en marcha se muestra «En cola». Mientras se
+   espera se rellena el formulario clínico. Si la segmentación o la detección
+   fallan, o no hay candidatos: «Reintentar» (sobre el mismo estudio, sin volver
+   a subirlo) y «Abrir en planificación completa» (en Segmentación sin malla, en
+   Detección con ella). Una urgencia reabierta sin candidatos ofrece «Continuar
+   con este estudio».
+2. **Confirmar.** Hay que confirmar la lesión y marcar su localización; sin ambas
+   no se muestra ningún resultado.
+3. **Resumen.** Una pantalla con las medidas y su margen de error, la
+   recomendación (etiqueta) con sus motivos, **sin cifras de riesgo ni
+   puntuaciones del motor**, y la decisión del equipo opcional. Desde aquí:
+   «Asignar paciente», «Informe corto PDF» (una página) y «Seguir en
+   planificación completa».
+
+Los cálculos son los del flujo completo: no hay fórmulas ni umbrales propios.
+
+- **Sin paciente identificado.** La sesión se guarda sola tras subir, con la
+  malla, con los candidatos, al confirmar y tras cada cambio del resumen
+  (recomendación nueva o decisión del equipo, con una espera corta y nunca dos
+  guardados a la vez), marcada con `planning_sessions.urgencia` (migración 0009)
+  y con la etiqueta «Urgencia dd/mm hh:mm» si nadie le puso otra.
+- **«Urgencias sin asignar»** (Pacientes): las lista `GET /api/sessions/urgencias`
+  con Abrir y Descartar. Solo las ven quien las abrió y los administradores. Una
+  sesión guardada sin paciente solo la reanuda, renombra o borra su autor o un
+  administrador (sin autor apuntado, solo un administrador), y nadie la reclama
+  por tocarla primero; si la abre un administrador, sigue siendo de su autor.
+- **Asignar paciente** la comparte con quien la abrió (queda en la auditoría).
+- En la ficha del paciente la sesión lleva la etiqueta «Urgencia»; «Reanudar»
+  abre la vista de urgencia mientras `current_step` < 5.
+- `TreatmentDecisionResult` añade `etiqueta` y `motivos`; `PatientSessionInfo`
+  añade `urgencia`; `SessionRestoreResult` añade `urgencia` y `created_at` (la
+  hora de apertura que enseña la cabecera del resumen).
+- El informe corto responde 409 si la medida guardada es de otro candidato que
+  el confirmado.
+- **Retoques de la pasada visual** (lo que cambia para quien la usa):
+  - La subida tiene «Elegir carpeta» junto a «Elegir archivos», y admite soltar
+    carpetas enteras.
+  - Una barra de etapas (Subida, Segmentación, Detección, Confirmar, Resumen) con
+    su línea de estado y su barra de progreso, y en la cabecera el reloj con la
+    hora de apertura.
+  - Si el motor calculó sin algún dato, la recomendación lo avisa («Con datos
+    incompletos: faltan localización y cuello…») con lo que le faltó.
+  - El informe corto lleva la referencia de la urgencia, la imagen del visor y
+    la hora de apertura. La referencia (`urgencia.ref`) la apunta el primer
+    guardado y viaja en el snapshot: reabrir y guardar no la cambia, y la
+    enseñan también la cabecera y la lista (`SessionRestoreResult.ref`,
+    `UrgenciaItem.ref`). El informe corto de una sesión normal dice «Sesión ·
+    ref …», sin la etiqueta de urgencia ni la hora de apertura.
+  - Descartar una urgencia que se tiene abierta cierra esa copia viva con el
+    descarte (`DELETE /api/sessions/saved/{id}`, `vivas_cerradas`).
+- **Retoques tras la prueba con un estudio real:**
+  - La hora de apertura es la de **soltar el estudio**, no la de entrar en la
+    pantalla: hasta entonces la cabecera no enseña hora ni reloj.
+  - Lo que no se midió dice «No medido»: el cuello, «Márcalo en el flujo
+    completo»; el DNR y el AR, «Necesita el cuello» (antes «Sin cuello»).
+  - El motivo de «roto» solo cita la circulación anterior si la localización
+    elegida está en ella; sin localizar dice «si es abordable por ambas vías».
+    Cambia el texto del motor (también en el informe completo), no su peso.
+  - Un motivo ya no repite su etiqueta, y lo que falta se nombra pieza a pieza
+    («localización, cuello y relación domo-cuello»).
+  - La imagen del informe corto enseña solo la zona de la lesión: lo que queda
+    delante y detrás no se pinta, para que los vasos que se cruzan no tapen el
+    saco. La del informe completo no cambia.
+  - Los candidatos sobre el visor van en una sola fila que se desplaza.
+  - Subir otro estudio en el quirófano después de una urgencia quita la marca
+    de urgencia del store: la sesión nueva es una sesión normal.
 
 Session files are served statically under `/data/sessions/` so vtk.js can fetch
 mesh URLs directly — behind a middleware that requires the same token as the API,
@@ -2750,7 +2828,11 @@ and patient. From the patient sheet and the sessions list:
 - **Delete** (`DELETE /api/sessions/saved/{id}`) removes the snapshot, its
   database row and its repoint marker. Both actions belong to whoever created
   the patient or an administrator; an account the patient is shared with can see
-  and resume the session but not rename or delete it.
+  and resume the session but not rename or delete it. It answers 200 with
+  `vivas_cerradas`: for an urgency without a patient whose open copies all
+  belong to the requester, those live copies are closed together with the
+  discard, and the field lists which ones (empty otherwise; the 409 rule below
+  still applies to any other case).
 - **Size.** Each row reports the space it takes on disk (`size_bytes`), so it is
   clear what deleting frees.
 - **The 409 rule.** A saved session that an open session was resumed from cannot
@@ -2890,6 +2972,7 @@ answer 429 until the oldest expires (`services/login_throttle.py`).
 | `GET` | `/api/slice-oblique/{sid}` | Oblique reslice PNG |
 | `POST` | `/api/sessions/save` · `/{sid}/restore` | Durable snapshot · rehydrate |
 | `GET` | `/api/sessions` | List saved sessions |
+| `GET` | `/api/sessions/urgencias` | Urgencias sin asignar (solo quien las abrió y administradores) |
 | `PATCH` `DELETE` | `/api/sessions/saved/{id}` | Rename · delete a saved session (creator or admin); delete is 409 while an open session came from it |
 
 ### Processing pipeline
@@ -3011,6 +3094,7 @@ of leaving it in the state.
 | Method | Endpoint | Description |
 |---|---|---|
 | `POST` | `/api/report` | PDF surgical planning report |
+| `POST` | `/api/report/short` | Informe corto de una página para la vía de urgencia (etiqueta y motivos, sin cifras de riesgo) |
 | `POST` | `/api/report/dicom-sr` | DICOM Structured Report (TID 1500) |
 | `POST` | `/api/export/stl` | Binary STL export |
 | `POST` | `/api/export/glb/{sid}` | Scene as glTF 2.0 binary: one coloured object per mesh, metres, centred |

@@ -183,6 +183,7 @@ class PatientSessionInfo(BaseModel):
     size_bytes: int = 0
     case_id: int | None = None
     imaging_study_id: int | None = None
+    urgencia: bool = Field(False, description="La sesión viene de la vía rápida de urgencia (sigue marcada tras adjuntarla a un paciente)")
 
 
 class PlanningSessionSummary(BaseModel):

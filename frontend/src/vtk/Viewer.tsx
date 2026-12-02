@@ -1876,15 +1876,15 @@ export function ViewerWorkspace({ step }: { step: string }) {
   // pero solo de la cámara 3D (los cortes no se mueven) y con la cámara de
   // antes guardada, para devolver al profesional la vista que tenía.
   const framerRef = useRef<SceneFramer>(() => undefined);
-  framerRef.current = () => {
+  framerRef.current = (opciones) => {
     if (!lesion || !camera) return;
     const antes = camera.getState();
-    camera.frame(lesion, lesionFrameRadiusMm(lesionDiam));
+    camera.frame(lesion, lesionFrameRadiusMm(lesionDiam), { soloZona: opciones?.soloZona });
     return () => { if (antes) camera.setState(antes); };
   };
   const canFrame = !!lesion && !!camera;
   useEffect(() => {
-    registerSceneFramer(canFrame ? () => framerRef.current() : null);
+    registerSceneFramer(canFrame ? (opciones) => framerRef.current(opciones) : null);
   }, [canFrame, registerSceneFramer]);
   useEffect(() => () => registerSceneFramer(null), [registerSceneFramer]);
 

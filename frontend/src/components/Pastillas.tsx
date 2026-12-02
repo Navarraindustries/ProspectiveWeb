@@ -6,6 +6,11 @@ export interface OpcionPastilla {
   id: string;
   label: string;
   cuenta?: number;
+  /** Tono de la pastilla pulsada: por defecto el primario; «destructive» para
+   *  la opción que es una alarma clínica (el aneurisma roto de la urgencia). */
+  tono?: "destructive";
+  /** Texto de ayuda del botón: la etiqueta entera cuando `label` es un rótulo acortado. */
+  title?: string;
 }
 
 export function Pastillas({
@@ -25,11 +30,16 @@ export function Pastillas({
     <div role="group" aria-label={rotulo} className="pastillas" style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
       {opciones.map((o) => {
         const activa = o.id === valor;
+        // Nombres de token enteros (no compuestos): tokens.test los busca así.
+        const [fondo, texto] = o.tono === "destructive"
+          ? ["var(--destructive)", "var(--destructive-foreground)"]
+          : ["var(--primary)", "var(--primary-foreground)"];
         return (
           <button
             key={o.id}
             type="button"
             aria-pressed={activa}
+            title={o.title}
             data-glass={activa ? undefined : ""}
             onClick={() => onCambiar(o.id)}
             style={{
@@ -45,7 +55,7 @@ export function Pastillas({
               fontSize: 13,
               fontWeight: activa ? 600 : 500,
               ...(activa
-                ? { background: "var(--primary)", border: "1px solid var(--primary)", color: "var(--primary-foreground)" }
+                ? { background: fondo, border: `1px solid ${fondo}`, color: texto }
                 : { ...glass("flat"), color: "var(--foreground)" }),
             }}
           >

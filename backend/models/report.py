@@ -53,6 +53,32 @@ class ReportRequest(BaseModel):
     )
 
 
+class ShortReportRequest(BaseModel):
+    """POST /api/report/short: el informe de una página de la vía rápida."""
+
+    session_id: str
+    hora_abierta: str | None = Field(
+        None, max_length=32,
+        description=(
+            "La hora de apertura de la urgencia tal como la ve la persona (\"30/11 23:48\"): "
+            "el navegador la formatea con la misma función que la etiqueta y la lista, porque "
+            "el servidor no conoce su zona. Sin ella, la hora local del servidor."
+        ),
+    )
+    hora_generada: str | None = Field(
+        None, max_length=32,
+        description="La hora de generar el informe, formateada por el navegador como `hora_abierta`.",
+    )
+    screenshot_png_b64: str | None = Field(
+        None,
+        description=(
+            "Captura PNG del visor en base64, la misma que admite el informe completo. "
+            "Si llega y se lee, se pinta como mucho a media página; si no se lee, el "
+            "informe sale sin imagen."
+        ),
+    )
+
+
 class ReportResult(BaseModel):
     """URLs and metadata of the generated export files."""
 

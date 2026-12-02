@@ -13,6 +13,7 @@ const patientSessions = vi.fn();
 const patientStudies = vi.fn();
 const deletePatient = vi.fn();
 const createPatient = vi.fn();
+const urgencias = vi.fn();
 const listClipOrders = vi.fn();
 const user = { id: 1, role: "medico" as string };
 
@@ -35,6 +36,8 @@ vi.mock("../api/client", () => {
       deletePatient: (id: number) => deletePatient(id),
       createPatient: (body: unknown) => createPatient(body),
       listClipOrders: (opts: unknown) => listClipOrders(opts),
+      urgencias: () => urgencias(),
+      deleteSavedSession: () => Promise.resolve(),
     },
   };
 });
@@ -86,12 +89,13 @@ import type { PatientSummary } from "../api/types";
 const noop = () => {};
 const onResume = vi.fn();
 const onPlanCase = vi.fn();
+const onUrgencia = vi.fn();
 const RutaActual = () => <output data-testid="ruta">{useLocation().pathname}</output>;
 const renderAt = (url: string) =>
   render(
     <MemoryRouter initialEntries={[url]}>
       <Patients onResume={onResume} onPlanCase={onPlanCase}
-                onStartWithoutPatient={noop} />
+                onStartWithoutPatient={noop} onUrgencia={onUrgencia} />
       <RutaActual />
     </MemoryRouter>,
   );
@@ -117,6 +121,8 @@ beforeEach(() => {
   go.mockReset();
   onResume.mockReset();
   onPlanCase.mockReset();
+  onUrgencia.mockReset();
+  urgencias.mockReset().mockResolvedValue([]);
   user.id = 1;
   user.role = "medico";
 });
@@ -333,16 +339,31 @@ describe("la lista de pacientes (F2)", () => {
       .toBe("Sube un DICOM y planifica ya. Si no lo adjuntas después a un paciente y un caso, se borra al caducar la sesión.");
   });
 
-  it("las acciones de arriba: «Nuevo paciente», «Nuevo caso» y, la última, «Prueba rápida sin paciente»", async () => {
+  it("las acciones de arriba: «Urgencia» la primera y principal, y «Prueba rápida sin paciente» la última", async () => {
     renderAt("/app/pacientes");
     await screen.findByText(/^Ningún paciente · /);
     const header = screen.getByRole("banner");
     const nombres = within(header).getAllByRole("button").map((b) => b.textContent);
-    expect(nombres).toEqual(["Nuevo paciente", "Nuevo caso", "Prueba rápida sin paciente"]);
-    // Peso: el primario es «Nuevo paciente»; «Nuevo caso» y la prueba rápida, contorno.
+    expect(nombres).toEqual(["Urgencia", "Nuevo paciente", "Nuevo caso", "Prueba rápida sin paciente"]);
+    // Peso: el primario es «Urgencia»; las demás, contorno.
     const botones = within(header).getAllByRole("button");
-    expect(botones.map((b) => b.getAttribute("data-variant"))).toEqual(["default", "outline", "outline"]);
+    expect(botones.map((b) => b.getAttribute("data-variant"))).toEqual(["default", "outline", "outline", "outline"]);
     expect(within(header).queryByText("Empezar sin paciente")).toBeNull();
+  });
+
+  it("«Urgencia» abre la vía rápida", async () => {
+    renderAt("/app/pacientes");
+    await screen.findByText(/^Ningún paciente · /);
+    fireEvent.click(within(screen.getByRole("banner")).getByRole("button", { name: "Urgencia" }));
+    expect(onUrgencia).toHaveBeenCalledTimes(1);
+  });
+
+  it("las urgencias sin asignar salen sobre las tarjetas y «Abrir» reanuda sin paciente", async () => {
+    urgencias.mockResolvedValue([{ session_id: "u-9", created_at: "2026-11-30T09:05:00", estado: "sin_confirmar", calidad: null, max_diameter_mm: null, recomendacion: null }]);
+    renderAt("/app/pacientes");
+    expect(await screen.findByText("Sin confirmar")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Abrir" }));
+    expect(onResume).toHaveBeenCalledWith("u-9", null);
   });
 
   it("la búsqueda filtra por nombre y por HC sin distinguir mayúsculas", async () => {

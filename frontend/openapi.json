@@ -8664,6 +8664,12 @@
       "format": "date-time",
       "title": "Updated At",
       "type": "string"
+     },
+     "urgencia": {
+      "default": false,
+      "description": "La sesión viene de la vía rápida de urgencia (sigue marcada tras adjuntarla a un paciente)",
+      "title": "Urgencia",
+      "type": "boolean"
      }
     },
     "required": [
@@ -10457,6 +10463,21 @@
     "title": "ResetPasswordRequest",
     "type": "object"
    },
+   "SavedSessionDeleted": {
+    "description": "Lo que cierra el borrado de una guardada.",
+    "properties": {
+     "vivas_cerradas": {
+      "description": "Ids de las sesiones abiertas que se cerraron con ella (urgencia propia sin paciente)",
+      "items": {
+       "type": "string"
+      },
+      "title": "Vivas Cerradas",
+      "type": "array"
+     }
+    },
+    "title": "SavedSessionDeleted",
+    "type": "object"
+   },
    "SavedSessionRenameIn": {
     "description": "Nuevo nombre de una sesión guardada.",
     "properties": {
@@ -11059,6 +11080,11 @@
       "format": "date-time",
       "title": "Updated At",
       "type": "string"
+     },
+     "urgencia": {
+      "default": false,
+      "title": "Urgencia",
+      "type": "boolean"
      }
     },
     "required": [
@@ -11076,6 +11102,19 @@
    "SessionRestoreResult": {
     "description": "Result of loading a saved session.",
     "properties": {
+     "abierta_en": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Cuándo se abrió la urgencia (`urgencia.abierta_en`); en una anterior a guardarla, `created_at`. Sin zona, en UTC. null si no es una urgencia con fila.",
+      "title": "Abierta En"
+     },
      "centerline_arc_mm": {
       "default": 0.0,
       "description": "Total arc length of the restored centreline (mm)",
@@ -11087,6 +11126,19 @@
       "description": "URL of the restored centreline (empty if the session had none). Without it the centreline-guided stent stays unavailable even though its geometry came back with the snapshot.",
       "title": "Centerline Mesh Url",
       "type": "string"
+     },
+     "created_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Cuándo se guardó por primera vez la sesión (en una urgencia, cuándo se abrió: se guarda nada más subir el estudio). Sin zona, en UTC. null si la sesión no tiene fila guardada.",
+      "title": "Created At"
      },
      "current_step": {
       "description": "Step the session was saved at",
@@ -11196,6 +11248,12 @@
       ],
       "description": "La lista editable de clips colocados y su verificación"
      },
+     "ref": {
+      "default": "",
+      "description": "La referencia de la sesión (`urgencia.ref`, la apunta el primer guardado de una urgencia y no cambia al reabrir); sin ella, los 8 primeros caracteres del id de su fila guardada (o de la sesión, si no tiene). La del informe corto.",
+      "title": "Ref",
+      "type": "string"
+     },
      "report_urls": {
       "anyOf": [
        {
@@ -11227,6 +11285,18 @@
       "description": "New session_id for this restored session",
       "title": "Session Id",
       "type": "string"
+     },
+     "site": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "La localización elegida (`clinical.site`), también «Desconocida / No especificada»; null si no se eligió ninguna. Se devuelve tal cual porque la morfometría la da como null cuando es desconocida.",
+      "title": "Site"
      },
      "study_id": {
       "anyOf": [
@@ -11290,6 +11360,12 @@
        }
       ],
       "description": "Las entradas clínicas con que se pidió (con el session_id nuevo)"
+     },
+     "urgencia": {
+      "default": false,
+      "description": "La sesión guardada es una urgencia (vía rápida)",
+      "title": "Urgencia",
+      "type": "boolean"
      },
      "window": {
       "anyOf": [
@@ -11378,6 +11454,25 @@
       ],
       "description": "Clinical case this session belongs to",
       "title": "Study Id"
+     },
+     "urgencia": {
+      "default": false,
+      "description": "La sesión viene de la vía rápida de urgencia. Marca la fila y nunca la quita: omitirla en un guardado posterior no la desmarca.",
+      "title": "Urgencia",
+      "type": "boolean"
+     },
+     "urgencia_abierta_en": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Cuándo se abrió la urgencia (la hora del navegador al empezar). El primer guardado la escribe en el estado de la sesión y nunca se pisa: la etiqueta, la cabecera, la lista y el informe corto dicen todos la misma hora.",
+      "title": "Urgencia Abierta En"
      }
     },
     "required": [
@@ -11450,6 +11545,58 @@
      "volume_mm3"
     ],
     "title": "ShapeSuggestion",
+    "type": "object"
+   },
+   "ShortReportRequest": {
+    "description": "POST /api/report/short: el informe de una página de la vía rápida.",
+    "properties": {
+     "hora_abierta": {
+      "anyOf": [
+       {
+        "maxLength": 32,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "La hora de apertura de la urgencia tal como la ve la persona (\"30/11 23:48\"): el navegador la formatea con la misma función que la etiqueta y la lista, porque el servidor no conoce su zona. Sin ella, la hora local del servidor.",
+      "title": "Hora Abierta"
+     },
+     "hora_generada": {
+      "anyOf": [
+       {
+        "maxLength": 32,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "La hora de generar el informe, formateada por el navegador como `hora_abierta`.",
+      "title": "Hora Generada"
+     },
+     "screenshot_png_b64": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Captura PNG del visor en base64, la misma que admite el informe completo. Si llega y se lee, se pinta como mucho a media página; si no se lee, el informe sale sin imagen.",
+      "title": "Screenshot Png B64"
+     },
+     "session_id": {
+      "title": "Session Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "session_id"
+    ],
+    "title": "ShortReportRequest",
     "type": "object"
    },
    "SignupResponse": {
@@ -12545,6 +12692,12 @@
       ],
       "description": "How the endovascular option looks here — technique, expected durability and caveats. Computed even when the recommendation is clipping: a multidisciplinary discussion compares both options, not just the winning one."
      },
+     "etiqueta": {
+      "default": "",
+      "description": "La vía recomendada con palabras, sin cifras (ETIQUETA_RECOMENDACION). Se calcula siempre a partir de `recommendation_key`.",
+      "title": "Etiqueta",
+      "type": "string"
+     },
      "factors": {
       "description": "All factors that contributed to the score, for display",
       "items": {
@@ -12570,6 +12723,14 @@
        "type": "string"
       },
       "title": "Missing Inputs",
+      "type": "array"
+     },
+     "motivos": {
+      "description": "Los motivos de la recomendación, sin cifras de riesgo ni puntuaciones: una sola regla para la pantalla de urgencia y el informe corto (services.treatment.motivos_de). Se calculan siempre; lo que llegue se ignora.",
+      "items": {
+       "type": "string"
+      },
+      "title": "Motivos",
       "type": "array"
      },
      "notes": {
@@ -12857,6 +13018,85 @@
      "total_files"
     ],
     "title": "UploadResult",
+    "type": "object"
+   },
+   "UrgenciaItem": {
+    "description": "Una urgencia sin paciente de quien la abrió (o de todos, para un administrador).",
+    "properties": {
+     "abierta_en": {
+      "description": "Cuándo se abrió la urgencia; sin ella, created_at",
+      "format": "date-time",
+      "title": "Abierta En",
+      "type": "string"
+     },
+     "calidad": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Nivel del semáforo de calidad del estudio; null si no consta",
+      "title": "Calidad"
+     },
+     "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+     },
+     "estado": {
+      "description": "Qué falta: segmentar, confirmar la lesión, o nada (hay recomendación)",
+      "enum": [
+       "sin_segmentar",
+       "sin_confirmar",
+       "lista"
+      ],
+      "title": "Estado",
+      "type": "string"
+     },
+     "max_diameter_mm": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Max Diameter Mm"
+     },
+     "recomendacion": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Etiqueta de la vía recomendada, sin cifras",
+      "title": "Recomendacion"
+     },
+     "ref": {
+      "default": "",
+      "description": "La referencia del informe corto (`urgencia.ref`); sin ella, el id de la fila",
+      "title": "Ref",
+      "type": "string"
+     },
+     "session_id": {
+      "title": "Session Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "session_id",
+     "created_at",
+     "abierta_en",
+     "estado"
+    ],
+    "title": "UrgenciaItem",
     "type": "object"
    },
    "UserAdminInfo": {
@@ -21099,6 +21339,53 @@
     ]
    }
   },
+  "/api/report/short": {
+   "post": {
+    "description": "Una página A4: paciente, estudio, lesión confirmada, cuatro medidas con su margen, datos clínicos y la recomendación con sus motivos. Sin cifras de riesgo. 409 si falta la lesión confirmada o la recomendación.",
+    "operationId": "generate_short_report_api_report_short_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ShortReportRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ReportResult"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Informe corto de una página (vía rápida de urgencia)",
+    "tags": [
+     "report"
+    ]
+   }
+  },
   "/api/segment": {
    "post": {
     "description": "Loads the DICOM volume from disk, applies the requested lower/upper thresholds, and runs the full VTK Marching-Cubes pipeline (smoothing + decimation + normals). Returns the mesh URL (.vtp) ready for vtk.js rendering.\n\n**Processing time:** 5–60 s depending on volume size and smoothing level. Use the WebSocket `/ws/progress/{session_id}` endpoint to stream progress updates.",
@@ -21452,7 +21739,7 @@
   },
   "/api/sessions/saved/{session_id}": {
    "delete": {
-    "description": "Removes the saved snapshot, its repoint marker and its database row.",
+    "description": "Removes the saved snapshot, its repoint marker and its database row. Una urgencia sin paciente cuyas sesiones abiertas son todas de quien la descarta las cierra también: `vivas_cerradas` dice cuáles.",
     "operationId": "delete_saved_api_sessions_saved__session_id__delete",
     "parameters": [
      {
@@ -21466,7 +21753,14 @@
      }
     ],
     "responses": {
-     "204": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SavedSessionDeleted"
+        }
+       }
+      },
       "description": "Successful Response"
      },
      "422": {
@@ -21541,6 +21835,37 @@
      }
     ],
     "summary": "Rename a saved session",
+    "tags": [
+     "sessions"
+    ]
+   }
+  },
+  "/api/sessions/urgencias": {
+   "get": {
+    "description": "Las sesiones abiertas por la vía rápida de urgencia que aún no tienen paciente, de quien las abrió (un administrador ve todas), la más reciente primero. Declarada antes de las rutas `/{session_id}`.",
+    "operationId": "list_urgencias_api_sessions_urgencias_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/UrgenciaItem"
+         },
+         "title": "Response List Urgencias Api Sessions Urgencias Get",
+         "type": "array"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Urgencias sin asignar",
     "tags": [
      "sessions"
     ]

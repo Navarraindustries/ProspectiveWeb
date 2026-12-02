@@ -6,6 +6,7 @@
 import type { PatientSessionInfo, StudyCard } from "../../api/types";
 import { fechaHora } from "../../lib/fecha";
 import { STEP_LABELS, clampStep } from "../../pipeline/steps";
+import { Badge } from "../Badge";
 import { MorphoRiskBadge } from "../morphometry/MorphoRiskBadge";
 import { BotonReanudar, MiniaturaEstudio } from "./ColumnaEstudios";
 import { etiquetaGuardada } from "./ColumnaSesiones";
@@ -45,6 +46,7 @@ export function VistaPrevia({
         )}
         <span className="fc-fila-meta fc-fila-mono">{`Guardada ${fechaHora(sesion.updated_at)}`}</span>
       </div>
+      {sesion.urgencia && <div><Badge variant="warning">Urgencia</Badge></div>}
       {sesion.rupture_risk_label && (
         <div><MorphoRiskBadge label={sesion.rupture_risk_label} /></div>
       )}

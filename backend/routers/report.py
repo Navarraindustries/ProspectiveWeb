@@ -5,6 +5,7 @@ POST /api/export/stl  — export merged VTP meshes as STL (VTK)
 """
 from __future__ import annotations
 
+import base64
 import asyncio
 import logging
 import time
@@ -16,7 +17,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
-from models import ReportRequest, ReportResult, ExportRequest
+from models import ReportRequest, ReportResult, ExportRequest, ShortReportRequest
 from models.report import DicomSegResult, GlbExportResult
 from models.detection import Position3D
 from models.trajectory import (CorridorAssessmentOut, ProposedCorridorOut,
@@ -221,6 +222,60 @@ async def generate_report(
         stl_url      = None,
         generated_at = datetime.now(timezone.utc).isoformat(),
         page_count   = page_count,
+    )
+
+
+# ── POST /report/short ───────────────────────────────────────────────────────── #
+
+@router.post(
+    "/report/short",
+    response_model=ReportResult,
+    summary="Informe corto de una página (vía rápida de urgencia)",
+    description=(
+        "Una página A4: paciente, estudio, lesión confirmada, cuatro medidas con "
+        "su margen, datos clínicos y la recomendación con sus motivos. Sin cifras "
+        "de riesgo. 409 si falta la lesión confirmada o la recomendación."
+    ),
+)
+async def generate_short_report(
+    req: ShortReportRequest,
+    db: Annotated[Session, Depends(get_db)],
+    current_user: Annotated[User | None, Depends(get_current_user)],
+) -> ReportResult:
+    from services.informe_corto import datos_informe_corto, pdf_informe_corto
+
+    if not session_exists(req.session_id):
+        raise HTTPException(
+            status_code=404,
+            detail=f"Sesión '{req.session_id}' no encontrada: puede haber caducado; vuelve a cargar el estudio",
+        )
+    # Como en el informe completo: una captura ilegible se descarta sin tumbar nada.
+    imagen: bytes | None = None
+    if req.screenshot_png_b64:
+        try:
+            imagen = base64.b64decode(req.screenshot_png_b64)
+        except Exception:  # noqa: BLE001
+            logger.warning("Informe corto: screenshot_png_b64 ilegible, se genera sin imagen")
+    try:
+        datos = datos_informe_corto(req.session_id, db, imagen, req.hora_abierta, req.hora_generada)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    out_dir = session_subdir(req.session_id, "reports")
+    out_path = out_dir / f"{req.session_id}_short.pdf"
+    try:
+        await asyncio.get_event_loop().run_in_executor(_executor, pdf_informe_corto, datos, out_path)
+    except Exception as exc:
+        logger.exception("Informe corto fallido en la sesión %s", req.session_id)
+        raise HTTPException(status_code=500, detail=mensaje_error("No se pudo generar el informe corto", exc)) from exc
+
+    from services.audit import audit_append, ACT_REPORT_GENERATED
+    audit_append(ACT_REPORT_GENERATED, {"session_id": req.session_id, "pages": 1, "short": True},
+                 username=current_user.username if current_user else "",
+                 **_paciente_auditoria(db, req.session_id, ""))
+    return ReportResult(
+        pdf_url=_versioned(f"/data/sessions/{req.session_id}/reports/{req.session_id}_short.pdf"),
+        generated_at=datetime.now(timezone.utc).isoformat(),
+        page_count=1,
     )
 
 

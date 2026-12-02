@@ -133,19 +133,33 @@ def can_access_session(db: Session, user: Optional[User], session_id: str) -> bo
       ficheros descargados y en los registros.
     - Sin paciente ni dueño (sesiones abiertas antes de guardar el dueño):
       queda para el primero que la usa, para no cortar el trabajo en curso.
+      Solo se reclama una sesión viva: una que existe solo como copia guardada
+      no se la queda quien la toque por otra ruta; la abre un administrador.
     """
     if is_admin(user):
         return True
     ps = session_row(db, session_id)
     if ps is not None and ps.patient_id is not None:
         return can_access_patient(db, user, ps.patient_id)
-    from services.sessions import has_saved_session, session_exists, session_owner, set_session_owner
+    from services.sessions import session_exists, session_owner, set_session_owner
     dueno = session_owner(session_id)
     if dueno is not None:
         return dueno == user.id
-    if session_exists(session_id) or has_saved_session(session_id):
+    if session_exists(session_id):
         set_session_owner(session_id, user.id)
     return True
+
+
+def can_open_unassigned(user: Optional[User], session_id: str) -> bool:
+    """Reanudar una sesión guardada sin paciente: quien la abrió o un administrador.
+
+    A diferencia de `can_access_session`, sin dueño no se la queda el primero:
+    solo un administrador la abre."""
+    from services.sessions import session_owner
+    if is_admin(user):
+        return True
+    dueno = session_owner(session_id)
+    return user is not None and dueno is not None and dueno == user.id
 
 
 def require_session(db: Session, user: Optional[User], session_id: str) -> None:

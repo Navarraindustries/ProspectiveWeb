@@ -11,7 +11,7 @@
 
 import { tramoDePaso } from "../../lib/pacientes";
 import { useEffect, useRef, useState } from "react";
-import type { PointerEvent as ReactPointerEvent } from "react";
+import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react";
 import { Icon } from "../Icon";
 import { AnimatePresence, fundido, fundidoTransition, motion, useReducedMotion } from "../../motion";
 import { openCommandPalette } from "../../lib/commands";
@@ -48,6 +48,34 @@ export const BURBUJA_MS = 3000;
 /** Evento de ventana (detail = índice del paso) para enseñar el motivo de un
  *  paso bloqueado desde fuera del dock: la tecla 1–8 del espacio de trabajo. */
 export const STEP_MOTIVO_EVENT = "stepdock:motivo";
+
+/** Estado visual de un paso. «fallo» no sale en el dock: lo usa la barra de
+ *  etapas de la urgencia (una etapa de la cadena que no salió). */
+export type AspectoPaso = "activo" | "hecho" | "pendiente" | "bloqueado" | "fallo";
+
+/** El círculo de un paso: lo comparten el dock y la barra de etapas de la
+ *  urgencia, para que un paso hecho, en curso o pendiente se vea igual en los
+ *  dos. `acento` es el aro del paso activo (el color de su tramo del flujo). */
+export function estiloPaso(estado: AspectoPaso, { lado, acento, cifraActiva = 18 }: {
+  lado: number;
+  acento: string;
+  /** Tamaño de la cifra del paso activo; los demás van a 14. */
+  cifraActiva?: number;
+}): CSSProperties {
+  const activo = estado === "activo";
+  return {
+    width: lado, height: lado, borderRadius: "50%", flexShrink: 0,
+    display: "flex", alignItems: "center", justifyContent: "center",
+    border: activo ? `2px solid ${acento}` : estado === "fallo" ? "1px solid var(--destructive)" : "1px solid var(--glass-border)",
+    fontFamily: "var(--font-mono)", fontSize: activo ? cifraActiva : 14, fontWeight: 600,
+    opacity: estado === "bloqueado" ? 0.6 : 1,   // UX-13: al 40 %, 2,7:1
+    background: activo ? "var(--glass-solid)"
+      : estado === "hecho" ? "var(--success-bg)"
+      : estado === "fallo" ? "var(--destructive-bg)"
+      : "var(--glass-hover)",
+    color: estado === "hecho" ? "var(--success)" : estado === "fallo" ? "var(--destructive-text)" : "var(--foreground)",
+  };
+}
 
 /** La burbuja del modo táctil: el motivo de un bloqueo o el aviso de un paso. */
 interface Burbuja {
@@ -309,13 +337,8 @@ export function StepDock({ steps, activeIndex, missingFor, doneFor, avisoFor, on
               transition={{ duration: 0.12, ease: "easeOut" }}
               style={{
                 position: "relative",
-                width: lado, height: lado, borderRadius: "50%", flexShrink: 0,
-                display: "flex", alignItems: "center", justifyContent: "center",
-                border: active ? `2px solid var(--tramo-${tramoDePaso(i + 1)})` : "1px solid var(--glass-border)",
-                fontFamily: "var(--font-mono)", fontSize: active ? 18 : 14, fontWeight: 600,
-                cursor: locked ? "not-allowed" : "pointer", opacity: locked ? 0.6 : 1,   // UX-13: al 40 %, 2,7:1
-                background: active ? "var(--glass-solid)" : done ? "var(--success-bg)" : "var(--glass-hover)",
-                color: done && !active ? "var(--success)" : "var(--foreground)",
+                ...estiloPaso(estado, { lado, acento: `var(--tramo-${tramoDePaso(i + 1)})` }),
+                cursor: locked ? "not-allowed" : "pointer",
               }}
             >
               {/* En táctil el hecho conserva su número (sin tooltip, el ✓ solo

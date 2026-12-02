@@ -28,9 +28,11 @@ import { isHuModality } from "../../vtk/modality";
 import type { CeilingCompareResult } from "../../api/types";
 import { cifra } from "../../lib/numero";
 
-/* Fallback si aún no hay volumen para calcular la banda adaptativa. */
-export const SEG_LOWER_DEFAULT = 150;
-export const SEG_UPPER_DEFAULT = 500;
+import { SEG_LOWER_DEFAULT, SEG_UPPER_DEFAULT, segmentRequestPorDefecto } from "./segDefaults";
+
+/* Los valores por defecto viven en segDefaults; se re-exportan para no romper
+   las importaciones existentes. */
+export { SEG_LOWER_DEFAULT, SEG_UPPER_DEFAULT };
 
 /* Vista previa en dos etapas. Los submuestreos y las esperas salen de medir el
    coste real sobre un volumen 384³ — ver el efecto que las usa. */
@@ -45,8 +47,10 @@ export function SegmentPanel({ onNext }: { onNext: () => void }) {
 
   // La unidad solo existe en TC; en el resto el umbral es intensidad cruda.
   const isHu = isHuModality(series?.modality);
-  const [lower, setLower] = useState(SEG_LOWER_DEFAULT);
-  const [upper, setUpper] = useState(SEG_UPPER_DEFAULT);
+  // Estado inicial de la misma función que usa la vía rápida (sin banda: reserva).
+  const inicial = segmentRequestPorDefecto("", "", null);
+  const [lower, setLower] = useState(inicial.lower);
+  const [upper, setUpper] = useState(inicial.upper);
   // Sin techo: el backend lo desactiva cuando upper <= lower.
   const [sinTecho, setSinTecho] = useState(false);
   // Techo que aplicará el método tubular (0 = ninguno), decidido por el
@@ -59,21 +63,21 @@ export function SegmentPanel({ onNext }: { onNext: () => void }) {
   // app lo prueba de las dos formas y enseña las dos listas.
   const [comparando, setComparando] = useState(false);
   const [comparacion, setComparacion] = useState<CeilingCompareResult | null>(null);
-  const [smoothing, setSmoothing] = useState(3);
-  const [cleanup, setCleanup] = useState(7);   // level 7 → top-N isolation, mesh limpia
+  const [smoothing, setSmoothing] = useState(inicial.smoothing);
+  const [cleanup, setCleanup] = useState(inicial.cleanup);   // level 7 → top-N isolation, mesh limpia
   // Tubular por defecto: el umbral clásico deja láminas de hueso y cáscaras
   // huecas que la detección luego toma por sacos.
-  const [method, setMethod] = useState<SegmentMethod>("tubular");
-  const [reclaimMm, setReclaimMm] = useState(3);
+  const [method, setMethod] = useState<SegmentMethod>(inicial.method);
+  const [reclaimMm, setReclaimMm] = useState(inicial.reclaim_mm);
   // Desmarcada por defecto: media resolución rompe los vasos finos. Antes el
   // panel mandaba `full_resolution: false` y el backend, que lo traduce a
   // `half_resolution = true`, segmentaba el tubular a media resolución sin que
   // nadie lo pidiera.
-  const [halfRes, setHalfRes] = useState(false);
+  const [halfRes, setHalfRes] = useState(inicial.half_resolution ?? false);
   // Marcada por defecto: en angiografía el componente mayor ES el árbol y el
   // resto es hueso, medido en los dos estudios XA del proyecto. En angio-TC el
   // backend se niega y lo explica, así que dejarla puesta no rompe nada.
-  const [mainTree, setMainTree] = useState(true);
+  const [mainTree, setMainTree] = useState(inicial.main_tree_only ?? true);
   const [busy, setBusy] = useState(false);
   const [discarding, setDiscarding] = useState(false);
   // F1-11, F1-141: re-segmentar y «Descartar malla» se llevaban al primer clic

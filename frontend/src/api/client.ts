@@ -101,11 +101,14 @@ import type {
   ProgressState,
   ReportRequest,
   ReportResult,
+  SavedSessionDeleted,
+  ShortReportRequest,
   SegmentRequest,
   SegmentResult,
   SeriesInfo,
   SessionRestoreResult,
   SessionListItem,
+  UrgenciaItem,
   SavedSessionRenameIn,
   UserBrief,
   SessionSaveRequest,
@@ -1009,6 +1012,18 @@ export const api = {
 
   /* report & export */
   report: (req: ReportRequest) => post<ReportResult>("/api/report", req),
+  /** `extra`: la captura del visor (como la del informe completo) y las horas que
+   *  ve la persona, formateadas por el navegador (el servidor no conoce su zona). */
+  shortReport: (
+    sessionId: string,
+    extra?: { screenshotB64?: string | null; horaAbierta?: string | null; horaGenerada?: string | null },
+  ) =>
+    post<ReportResult>("/api/report/short", {
+      session_id: sessionId,
+      ...(extra?.screenshotB64 ? { screenshot_png_b64: extra.screenshotB64 } : {}),
+      ...(extra?.horaAbierta ? { hora_abierta: extra.horaAbierta } : {}),
+      ...(extra?.horaGenerada ? { hora_generada: extra.horaGenerada } : {}),
+    } satisfies ShortReportRequest),
   dicomSr: (req: ReportRequest) => post<ReportResult>("/api/report/dicom-sr", req),
   exportStl: (req: ExportRequest) => post<ReportResult>("/api/export/stl", req),
   /** La escena con un objeto por malla y su color, en metros: para verla o
@@ -1018,6 +1033,8 @@ export const api = {
   exportDicomSeg: (sessionId: string) => post<DicomSegResult>(`/api/export/dicom-seg/${sessionId}`),
 
   /* sessions */
+  /** Las urgencias sin paciente de quien las abrió (un administrador ve todas). */
+  urgencias: () => get<UrgenciaItem[]>("/api/sessions/urgencias"),
   saveSession: (req: SessionSaveRequest) =>
     post<SessionSaveResult>("/api/sessions/save", req),
   /** Con límite de tiempo: un servidor caído dejaba «Restaurando sesión…»
@@ -1030,9 +1047,10 @@ export const api = {
   /** Cambia el nombre de una sesión guardada (spec §6.2). */
   renameSavedSession: (sessionId: string, label: string) =>
     request<SessionListItem>(`/api/sessions/saved/${encodeURIComponent(sessionId)}`, { method: "PATCH", body: JSON.stringify({ label } satisfies SavedSessionRenameIn), headers: { "Content-Type": "application/json" } }),
-  /** Borra la copia guardada; 409 si es el origen de la sesión abierta de quien borra. */
+  /** Borra la copia guardada; 409 si es el origen de una sesión abierta que no es de quien borra.
+   *  Una urgencia sin paciente cierra con ella las sesiones abiertas propias: las devuelve. */
   deleteSavedSession: (sessionId: string) =>
-    request<void>(`/api/sessions/saved/${encodeURIComponent(sessionId)}`, { method: "DELETE" }),
+    request<SavedSessionDeleted>(`/api/sessions/saved/${encodeURIComponent(sessionId)}`, { method: "DELETE" }),
   /** Switch which DICOM series of the study the session works on. */
   setActiveSeries: (sessionId: string, seriesId: string) =>
     post<SeriesInfo>(`/api/upload/${sessionId}/series/${encodeURIComponent(seriesId)}`),

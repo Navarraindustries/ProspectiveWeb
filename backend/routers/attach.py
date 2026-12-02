@@ -26,14 +26,14 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from models.patient import PatientSummary
-from services.audit import ACT_SESSION_ATTACHED, audit_append, audit_patient
+from services.audit import ACT_PATIENT_SHARED, ACT_SESSION_ATTACHED, audit_append, audit_patient
 from services.auth_service import get_current_user
 from services.database import get_db
-from services.db_models import (ImagingStudy, LesionConfirmation, Patient,
+from services.db_models import (ImagingStudy, LesionConfirmation, Patient, PatientShare,
                                 PlanningSession, Study, User)
 from services.access import (can_access_patient, can_share_patient, own_patient_ids, require_patient,
                              session_row)
-from services.sessions import read_state, session_exists, session_lineage, session_subdir
+from services.sessions import read_state, session_exists, session_lineage, session_owner, session_subdir
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/sessions", tags=["sessions"])
@@ -336,8 +336,23 @@ async def attach_session(
                  LesionConfirmation.imaging_study_id.is_(None))
          .update({"imaging_study_id": img.id, "case_id": case.id, "patient_id": patient.id},
                  synchronize_session=False))
+    # Si la asigna otra persona, quienes abrieron la sesión (ella o las guardadas
+    # de las que viene: al reanudar, el dueño de la viva es quien reanuda) siguen
+    # viendo al paciente.
+    # Solo cuentas que siguen existiendo: el dueño apuntado en la carpeta puede
+    # ser una cuenta ya borrada, y compartir con ella rompía la clave foránea (500).
+    duenos = {d for i in session_lineage(session_id)
+              if (d := session_owner(i)) is not None and db.get(User, d) is not None}
+    nuevos = sorted(d for d in duenos
+                    if current_user is not None and d != current_user.id
+                    and not db.query(PatientShare).filter_by(patient_id=patient.id, user_id=d).first())
+    for d in nuevos:
+        db.add(PatientShare(patient_id=patient.id, user_id=d, shared_by=current_user.id))
     db.commit()
     db.refresh(patient)
+    if nuevos:
+        audit_append(ACT_PATIENT_SHARED, {"patient_id": patient.id, "user_ids": nuevos},
+                     username=current_user.username, **audit_patient(patient))
 
     audit_append(ACT_SESSION_ATTACHED, {
         "session_id": session_id, "patient": patient.id, "case": case.id,

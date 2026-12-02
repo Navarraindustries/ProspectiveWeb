@@ -15,6 +15,7 @@ const studyThumbnailObjectUrl = vi.fn();
 vi.mock("../api/client", () => ({
   api: {
     listPatients: () => listPatients(),
+    urgencias: () => Promise.resolve([]),
     listClipOrders: (o: unknown) => listClipOrders(o),
     patientsActivity: () => Promise.resolve([]),
     listPending: () => Promise.resolve([]),

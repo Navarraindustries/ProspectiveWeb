@@ -2473,6 +2473,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/report/short": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Informe corto de una página (vía rápida de urgencia)
+         * @description Una página A4: paciente, estudio, lesión confirmada, cuatro medidas con su margen, datos clínicos y la recomendación con sus motivos. Sin cifras de riesgo. 409 si falta la lesión confirmada o la recomendación.
+         */
+        post: operations["generate_short_report_api_report_short_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/segment": {
         parameters: {
             query?: never;
@@ -2633,13 +2653,33 @@ export interface paths {
         post?: never;
         /**
          * Delete a saved session
-         * @description Removes the saved snapshot, its repoint marker and its database row.
+         * @description Removes the saved snapshot, its repoint marker and its database row. Una urgencia sin paciente cuyas sesiones abiertas son todas de quien la descarta las cierra también: `vivas_cerradas` dice cuáles.
          */
         delete: operations["delete_saved_api_sessions_saved__session_id__delete"];
         options?: never;
         head?: never;
         /** Rename a saved session */
         patch: operations["rename_saved_session_api_sessions_saved__session_id__patch"];
+        trace?: never;
+    };
+    "/api/sessions/urgencias": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Urgencias sin asignar
+         * @description Las sesiones abiertas por la vía rápida de urgencia que aún no tienen paciente, de quien las abrió (un administrador ve todas), la más reciente primero. Declarada antes de las rutas `/{session_id}`.
+         */
+        get: operations["list_urgencias_api_sessions_urgencias_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/sessions/{session_id}/attach": {
@@ -8628,6 +8668,12 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+            /**
+             * Urgencia
+             * @description La sesión viene de la vía rápida de urgencia (sigue marcada tras adjuntarla a un paciente)
+             * @default false
+             */
+            urgencia: boolean;
         };
         /**
          * PatientShareOut
@@ -9877,6 +9923,17 @@ export interface components {
             new_password: string;
         };
         /**
+         * SavedSessionDeleted
+         * @description Lo que cierra el borrado de una guardada.
+         */
+        SavedSessionDeleted: {
+            /**
+             * Vivas Cerradas
+             * @description Ids de las sesiones abiertas que se cerraron con ella (urgencia propia sin paciente)
+             */
+            vivas_cerradas?: string[];
+        };
+        /**
          * SavedSessionRenameIn
          * @description Nuevo nombre de una sesión guardada.
          */
@@ -10319,12 +10376,22 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+            /**
+             * Urgencia
+             * @default false
+             */
+            urgencia: boolean;
         };
         /**
          * SessionRestoreResult
          * @description Result of loading a saved session.
          */
         SessionRestoreResult: {
+            /**
+             * Abierta En
+             * @description Cuándo se abrió la urgencia (`urgencia.abierta_en`); en una anterior a guardarla, `created_at`. Sin zona, en UTC. null si no es una urgencia con fila.
+             */
+            abierta_en?: string | null;
             /**
              * Centerline Arc Mm
              * @description Total arc length of the restored centreline (mm)
@@ -10337,6 +10404,11 @@ export interface components {
              * @default
              */
             centerline_mesh_url: string;
+            /**
+             * Created At
+             * @description Cuándo se guardó por primera vez la sesión (en una urgencia, cuándo se abrió: se guarda nada más subir el estudio). Sin zona, en UTC. null si la sesión no tiene fila guardada.
+             */
+            created_at?: string | null;
             /**
              * Current Step
              * @description Step the session was saved at
@@ -10412,6 +10484,12 @@ export interface components {
             patient_id?: number | null;
             /** @description La lista editable de clips colocados y su verificación */
             placed_clips?: components["schemas"]["PlacedClipsState"] | null;
+            /**
+             * Ref
+             * @description La referencia de la sesión (`urgencia.ref`, la apunta el primer guardado de una urgencia y no cambia al reabrir); sin ella, los 8 primeros caracteres del id de su fila guardada (o de la sesión, si no tiene). La del informe corto.
+             * @default
+             */
+            ref: string;
             /** @description Enlaces al PDF y al SR ya generados, si siguen en disco */
             report_urls?: components["schemas"]["ReportUrls"] | null;
             /**
@@ -10426,6 +10504,11 @@ export interface components {
              * @description New session_id for this restored session
              */
             session_id: string;
+            /**
+             * Site
+             * @description La localización elegida (`clinical.site`), también «Desconocida / No especificada»; null si no se eligió ninguna. Se devuelve tal cual porque la morfometría la da como null cuando es desconocida.
+             */
+            site?: string | null;
             /**
              * Study Id
              * @description Clinical case this session belongs to
@@ -10448,6 +10531,12 @@ export interface components {
             treatment?: components["schemas"]["TreatmentDecisionResult"] | null;
             /** @description Las entradas clínicas con que se pidió (con el session_id nuevo) */
             treatment_inputs?: components["schemas"]["TreatmentDecisionRequest"] | null;
+            /**
+             * Urgencia
+             * @description La sesión guardada es una urgencia (vía rápida)
+             * @default false
+             */
+            urgencia: boolean;
             /** @description Ventana y nivel de los cortes; null = la del DICOM */
             window?: components["schemas"]["ViewerWindow"] | null;
         };
@@ -10491,6 +10580,17 @@ export interface components {
              * @description Clinical case this session belongs to
              */
             study_id?: number | null;
+            /**
+             * Urgencia
+             * @description La sesión viene de la vía rápida de urgencia. Marca la fila y nunca la quita: omitirla en un guardado posterior no la desmarca.
+             * @default false
+             */
+            urgencia: boolean;
+            /**
+             * Urgencia Abierta En
+             * @description Cuándo se abrió la urgencia (la hora del navegador al empezar). El primer guardado la escribe en el estado de la sesión y nunca se pisa: la etiqueta, la cabecera, la lista y el informe corto dicen todos la misma hora.
+             */
+            urgencia_abierta_en?: string | null;
         };
         /**
          * SessionSaveResult
@@ -10530,6 +10630,29 @@ export interface components {
             volume_mm3: number;
             /** Why */
             why: string;
+        };
+        /**
+         * ShortReportRequest
+         * @description POST /api/report/short: el informe de una página de la vía rápida.
+         */
+        ShortReportRequest: {
+            /**
+             * Hora Abierta
+             * @description La hora de apertura de la urgencia tal como la ve la persona ("30/11 23:48"): el navegador la formatea con la misma función que la etiqueta y la lista, porque el servidor no conoce su zona. Sin ella, la hora local del servidor.
+             */
+            hora_abierta?: string | null;
+            /**
+             * Hora Generada
+             * @description La hora de generar el informe, formateada por el navegador como `hora_abierta`.
+             */
+            hora_generada?: string | null;
+            /**
+             * Screenshot Png B64
+             * @description Captura PNG del visor en base64, la misma que admite el informe completo. Si llega y se lee, se pinta como mucho a media página; si no se lee, el informe sale sin imagen.
+             */
+            screenshot_png_b64?: string | null;
+            /** Session Id */
+            session_id: string;
         };
         /** SignupResponse */
         SignupResponse: {
@@ -11233,6 +11356,12 @@ export interface components {
             /** @description How the endovascular option looks here — technique, expected durability and caveats. Computed even when the recommendation is clipping: a multidisciplinary discussion compares both options, not just the winning one. */
             endovascular?: components["schemas"]["EndovascularProfileOut"] | null;
             /**
+             * Etiqueta
+             * @description La vía recomendada con palabras, sin cifras (ETIQUETA_RECOMENDACION). Se calcula siempre a partir de `recommendation_key`.
+             * @default
+             */
+            etiqueta: string;
+            /**
              * Factors
              * @description All factors that contributed to the score, for display
              */
@@ -11244,6 +11373,11 @@ export interface components {
              * @description Inputs that applied to this case and were not supplied.
              */
             missing_inputs?: string[];
+            /**
+             * Motivos
+             * @description Los motivos de la recomendación, sin cifras de riesgo ni puntuaciones: una sola regla para la pantalla de urgencia y el informe corto (services.treatment.motivos_de). Se calculan siempre; lo que llegue se ignora.
+             */
+            motivos?: string[];
             /**
              * Notes
              * @description Reasoning that is not a scored factor: why a small aneurysm is or is not a surveillance case, what the PHASES score says about it, and what the engine could not settle.
@@ -11367,6 +11501,49 @@ export interface components {
              * @description Number of DICOM files received
              */
             total_files: number;
+        };
+        /**
+         * UrgenciaItem
+         * @description Una urgencia sin paciente de quien la abrió (o de todos, para un administrador).
+         */
+        UrgenciaItem: {
+            /**
+             * Abierta En
+             * Format: date-time
+             * @description Cuándo se abrió la urgencia; sin ella, created_at
+             */
+            abierta_en: string;
+            /**
+             * Calidad
+             * @description Nivel del semáforo de calidad del estudio; null si no consta
+             */
+            calidad?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Estado
+             * @description Qué falta: segmentar, confirmar la lesión, o nada (hay recomendación)
+             * @enum {string}
+             */
+            estado: "sin_segmentar" | "sin_confirmar" | "lista";
+            /** Max Diameter Mm */
+            max_diameter_mm?: number | null;
+            /**
+             * Recomendacion
+             * @description Etiqueta de la vía recomendada, sin cifras
+             */
+            recomendacion?: string | null;
+            /**
+             * Ref
+             * @description La referencia del informe corto (`urgencia.ref`); sin ella, el id de la fila
+             * @default
+             */
+            ref: string;
+            /** Session Id */
+            session_id: string;
         };
         /**
          * UserAdminInfo
@@ -16422,6 +16599,39 @@ export interface operations {
             };
         };
     };
+    generate_short_report_api_report_short_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ShortReportRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     segment_api_segment_post: {
         parameters: {
             query?: {
@@ -16655,11 +16865,13 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description Successful Response */
-            204: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["SavedSessionDeleted"];
+                };
             };
             /** @description Validation Error */
             422: {
@@ -16703,6 +16915,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_urgencias_api_sessions_urgencias_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UrgenciaItem"][];
                 };
             };
         };

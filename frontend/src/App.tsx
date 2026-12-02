@@ -13,12 +13,14 @@ import type { PatientSummary, StudyCard, StudySummary } from "./api/types";
 import { Login } from "./pages/Login";
 import { Signup } from "./pages/Signup";
 import { Patients } from "./pages/Patients";
+import { alDescartarUrgencia } from "./urgencia/descartada";
 import { PatientPage } from "./pages/PatientPage";
 import { Studies } from "./pages/Studies";
 import { Workspace } from "./pages/Workspace";
 import { PendingRequests } from "./pages/PendingRequests";
 import { UsersAdmin } from "./pages/UsersAdmin";
 import { AuditTrail } from "./pages/AuditTrail";
+import { UrgenciaPage } from "./urgencia/UrgenciaPage";
 import { UnsavedExitDialog } from "./components/UnsavedExitDialog";
 import { LoadingScreen } from "./components/LoadingScreen";
 import { AuthProvider, alCerrarSesion, useAuth } from "./store/auth";
@@ -29,7 +31,7 @@ import { NavProvider, SCREEN_PATH, patientIdFromPath, patientPath, screenFromPat
 import { ClipOrdersPage } from "./pages/ClipOrders";
 import { WorkshopsPage } from "./pages/Workshops";
 import type { Screen } from "./store/nav";
-import { rehydrateSession } from "./resume";
+import { pantallaTrasRestaurar, rehydrateSession } from "./resume";
 import { leerSesionViva, olvidarSesionViva, type SesionViva } from "./lib/sesionViva";
 import { restoreFailure } from "./restoreFailure";
 import { ServerDownBanner } from "./components/ServerDownBanner";
@@ -55,6 +57,7 @@ const TITULO_PANTALLA: Record<Screen, string> = {
   pending: "Cuentas pendientes",
   users: "Usuarios",
   audit: "Auditoría",
+  urgencia: "Urgencia",
 };
 
 function Router() {
@@ -218,6 +221,15 @@ function Router() {
     setScreen("workspace");
   }, [planning, setScreen]);
 
+  // Vía rápida de urgencia: sesión nueva, sin paciente, en su pantalla. La
+  // marca del store es lo que la pantalla de urgencia adopta. Va sin hora: la
+  // de apertura (la de su etiqueta y su cabecera) es la de soltar el estudio.
+  const startUrgencia = useCallback(() => {
+    planning.reset();
+    planning.marcarUrgencia(null);
+    setScreen("urgencia");
+  }, [planning, setScreen]);
+
   // «Prueba rápida» y «Reanudar · X» cambian de sesión sin cambiar de ruta: el
   // bloqueador no las ve. Con el análisis sin guardar, la paleta las deshabilita.
   const bloqueoPipeline = dirtyWorkspace ? "Guarda o descarta los cambios del análisis antes" : undefined;
@@ -229,6 +241,10 @@ function Router() {
     {
       id: "prueba-rapida", group: "acciones", label: "Prueba rápida sin paciente",
       hint: bloqueoPipeline, disabled: !!bloqueoPipeline, run: startWithoutPatient,
+    },
+    {
+      id: "urgencia", group: "acciones", label: "Urgencia",
+      hint: bloqueoPipeline, disabled: !!bloqueoPipeline, run: startUrgencia,
     },
   ] : []);
 
@@ -321,7 +337,7 @@ function Router() {
   // Devuelve el fallo (o null) además de avisarlo en el aviso flotante: «Abrir
   // el caso» de Pedidos lo enseña también junto al botón (F2-54).
   const resumeSession = async (
-    sessionId: string, p: PatientSummary, quiet = false,
+    sessionId: string, p: PatientSummary | null, quiet = false,
   ): Promise<unknown> => {
     setToastRetry(null);
     setToast("Restaurando sesión…");
@@ -356,7 +372,8 @@ function Router() {
       } else {
         setToast(null);
       }
-      setScreen("workspace");
+      // Una urgencia sin informe vuelve a su pantalla única; el store ya está lleno.
+      setScreen(pantallaTrasRestaurar(r));
       return null;
     } catch (e) {
       // Sin respuesta (pasado el límite del cliente) o con la copia caída en
@@ -441,6 +458,8 @@ function Router() {
         onResume={resumeSession}
         onPlanCase={planCase}
         onStartWithoutPatient={startWithoutPatient}
+        onUrgencia={startUrgencia}
+        onUrgenciaDescartada={(sid, vivas) => alDescartarUrgencia(planning, sid, vivas)}
       />
     );
   else if (effective === "patient" && patientId !== null)
@@ -483,6 +502,16 @@ function Router() {
   else if (effective === "workshops") view = <WorkshopsPage />;
   else if (effective === "pending") view = <PendingRequests onBack={() => setScreen("patients")} />;
   else if (effective === "users") view = <UsersAdmin onBack={() => setScreen("patients")} />;
+  else if (effective === "urgencia")
+    view = (
+      <UrgenciaPage
+        // «Seguir en planificación completa»: Dispositivos, con Decisión hecha.
+        onContinuar={() => { setResumeStep(5); setScreen("workspace"); }}
+        // Las salidas por fallo: Segmentación (sin malla) o Detección (con ella).
+        onAbrirCompleto={(paso) => { setResumeStep(paso); setScreen("workspace"); }}
+        onSalir={() => setScreen("patients")}
+      />
+    );
   else if (effective === "audit") view = <AuditTrail onBack={() => setScreen("patients")} />;
   // Fondo del quirófano, vacío, con el aviso «Restaurando sesión…» encima.
   else if (reanudando) view = <div className="h-screen w-screen bg-black" aria-busy="true" />;

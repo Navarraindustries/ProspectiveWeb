@@ -12,8 +12,11 @@ const longest = (lines: string[]) => lines.reduce((m, s) => Math.max(m, [...s].l
 const edge = (lines: string[]) => READOUT_INSET_PX + longest(lines) * READOUT_CHAR_PX + HEADING_GAP_PX;
 
 export function headingPlacement(cellWidth: number, tl: string[], tr: string[]): HeadingPlacement | null {
-  const left = Math.max(0.2 * cellWidth, edge(tl));
-  const right = Math.max(0.2 * cellWidth, edge(tr));
-  if (cellWidth - left - right < HEADING_MIN_PX) return null;
+  // Sin medida (celda oculta, jsdom) el ancho llega como Infinity y se asume
+  // que cabe: el 20 % de Infinity daba `left: Infinity` en el estilo.
+  const medida = Number.isFinite(cellWidth);
+  const left = Math.max(medida ? 0.2 * cellWidth : 0, edge(tl));
+  const right = Math.max(medida ? 0.2 * cellWidth : 0, edge(tr));
+  if (medida && cellWidth - left - right < HEADING_MIN_PX) return null;
   return { top: HEADING_ROW_TOP_PX, left, right };
 }

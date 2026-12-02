@@ -6,6 +6,7 @@ Allows the user to save progress and resume from any step.
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -43,6 +44,21 @@ class SessionSaveRequest(BaseModel):
             "If this live session was resumed from a saved one and has no record of "
             "its own yet, update that saved record (it takes this session's id) "
             "instead of adding a new one. False saves it as a new session."
+        ),
+    )
+    urgencia: bool = Field(
+        False,
+        description=(
+            "La sesión viene de la vía rápida de urgencia. Marca la fila y nunca "
+            "la quita: omitirla en un guardado posterior no la desmarca."
+        ),
+    )
+    urgencia_abierta_en: datetime | None = Field(
+        None,
+        description=(
+            "Cuándo se abrió la urgencia (la hora del navegador al empezar). El primer "
+            "guardado la escribe en el estado de la sesión y nunca se pisa: la etiqueta, "
+            "la cabecera, la lista y el informe corto dicen todos la misma hora."
         ),
     )
     # Ocho pasos desde que «Fabricación» entró antes del informe (índices 0–7).
@@ -162,6 +178,38 @@ class SessionRestoreResult(BaseModel):
     report_urls: ReportUrls | None = Field(
         None, description="Enlaces al PDF y al SR ya generados, si siguen en disco"
     )
+    urgencia: bool = Field(False, description="La sesión guardada es una urgencia (vía rápida)")
+    created_at: datetime | None = Field(
+        None,
+        description=(
+            "Cuándo se guardó por primera vez la sesión (en una urgencia, cuándo se "
+            "abrió: se guarda nada más subir el estudio). Sin zona, en UTC. null "
+            "si la sesión no tiene fila guardada."
+        ),
+    )
+    abierta_en: datetime | None = Field(
+        None,
+        description=(
+            "Cuándo se abrió la urgencia (`urgencia.abierta_en`); en una anterior a "
+            "guardarla, `created_at`. Sin zona, en UTC. null si no es una urgencia con fila."
+        ),
+    )
+    ref: str = Field(
+        "",
+        description=(
+            "La referencia de la sesión (`urgencia.ref`, la apunta el primer guardado de "
+            "una urgencia y no cambia al reabrir); sin ella, los 8 primeros caracteres del "
+            "id de su fila guardada (o de la sesión, si no tiene). La del informe corto."
+        ),
+    )
+    site: str | None = Field(
+        None,
+        description=(
+            "La localización elegida (`clinical.site`), también «Desconocida / No "
+            "especificada»; null si no se eligió ninguna. Se devuelve tal cual porque la "
+            "morfometría la da como null cuando es desconocida."
+        ),
+    )
     lesion_confirmed: bool = Field(
         False,
         description=(
@@ -183,6 +231,30 @@ class SessionListItem(BaseModel):
     updated_at: datetime
     file_size_kb: float
     size_bytes: int = 0
+    urgencia: bool = False
+
+
+class UrgenciaItem(BaseModel):
+    """Una urgencia sin paciente de quien la abrió (o de todos, para un administrador)."""
+
+    session_id: str
+    created_at: datetime
+    abierta_en: datetime = Field(..., description="Cuándo se abrió la urgencia; sin ella, created_at")
+    estado: Literal["sin_segmentar", "sin_confirmar", "lista"] = Field(
+        ..., description="Qué falta: segmentar, confirmar la lesión, o nada (hay recomendación)")
+    calidad: str | None = Field(None, description="Nivel del semáforo de calidad del estudio; null si no consta")
+    max_diameter_mm: float | None = None
+    recomendacion: str | None = Field(None, description="Etiqueta de la vía recomendada, sin cifras")
+    ref: str = Field("", description="La referencia del informe corto (`urgencia.ref`); sin ella, el id de la fila")
+
+
+class SavedSessionDeleted(BaseModel):
+    """Lo que cierra el borrado de una guardada."""
+
+    vivas_cerradas: list[str] = Field(
+        default_factory=list,
+        description="Ids de las sesiones abiertas que se cerraron con ella (urgencia propia sin paciente)",
+    )
 
 
 class SavedSessionRenameIn(BaseModel):

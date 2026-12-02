@@ -37,6 +37,7 @@ import type { VolumePreset } from "../vtk/volumePresets";
 import { clampPlane, DEFAULT_FREE_PLANE, type FreePlane } from "../vtk/freePlane";
 import { clampTilt } from "../vtk/clipPose";
 import type { Annotation } from "../vtk/annotations";
+import { PUERTO_VACIO, type PuertoLocal } from "../vtk/puerto";
 import type { CenterlineTrack } from "../vtk/centerlineWalk";
 import type {
   AneurysmCandidate,
@@ -53,6 +54,7 @@ import type {
   TreatmentDecisionRequest,
   TreatmentDecisionResult,
   ClipPlanResult,
+  PortState,
   TrajectoryResult,
   VolumeMeta,
 } from "../api/types";
@@ -274,6 +276,11 @@ interface PlanningState {
   /** Surgical approach trajectory: entry point and aneurysm target (mm). */
   trajEntry: Vec3 | null;
   trajTarget: Vec3 | null;
+  /** Puerto tubular: los puntos y medidas que se editan, y el último cálculo del servidor. */
+  puerto: PuertoLocal;
+  setPuerto: (p: PuertoLocal) => void;
+  puertoEstado: PortState | null;
+  setPuertoEstado: (s: PortState | null) => void;
   /** La trayectoria guardada con su ángulo y su corredor. En el store y no en
    *  el panel para que «Reanudar» la devuelva y el botón diga «Guardada ✓»
    *  (F1-247). */
@@ -527,7 +534,8 @@ export type PickMode =
   | "crop_center" | "erase_piece" | "traj_entry" | "traj_target"
   | "lesion_mark"
   | "anot_regla" | "anot_angulo" | "anot_region" | "anot_marcador"
-  | "bif_madre" | "bif_hija1" | "bif_hija2" | null;
+  | "bif_madre" | "bif_hija1" | "bif_hija2"
+  | "port_a" | "port_b" | null;
 
 /** Ángulo de bifurcación guiado: los tres puntos marcados (madre y dos hijas). */
 export interface BifPuntos { madre: Vec3 | null; hija1: Vec3 | null; hija2: Vec3 | null }
@@ -706,6 +714,8 @@ export function PlanningProvider({ children }: { children: ReactNode }) {
   const [cropInvert, setCropInvert] = useState(false);
   const [trajEntry, setTrajEntry] = useState<Vec3 | null>(null);
   const [trajTarget, setTrajTarget] = useState<Vec3 | null>(null);
+  const [puerto, setPuerto] = useState<PuertoLocal>(PUERTO_VACIO);
+  const [puertoEstado, setPuertoEstado] = useState<PortState | null>(null);
   const [morphoOverlay, setMorphoOverlay] = useState(false);
   // Encendido por defecto: los descartados son justo los sitios donde podría
   // esconderse algo que nadie miró. Se apaga si estorban en un caso con muchos.
@@ -1010,7 +1020,7 @@ export function PlanningProvider({ children }: { children: ReactNode }) {
         patient, caseId, caseLabel, imagingStudyId, sessionId, urgencia, urgenciaAbiertaEn, urgenciaRef, marcarUrgencia, desmarcarUrgencia, series, previewBand, previewMeshUrl, segmentation, candidates, rejectedCandidates, allCandidates,
         selectedCandidate, morphoInvalidatedNotice, morphometry, aneurysmSite, setAneurysmSite, treatment, deviceMeshes,
         centerlineMesh, centerline, setCenterline, obliqueWalk, setObliqueWalk, recorridoVaso, setRecorridoVaso, segmentando, setSegmentando, centerlineArcMm, stentMap, setStentMap, mprWl, restoreWl, takeRestoredWl, pickMode, clSource, clTarget, stentSac, neckOrigin, neckDome,
-        annotations, annotationDraft, selectedAnnotation, annotationsSync, annotationsFlushRef, annotationsLoadedRef, annotationsLoadState, noteFocusRequest, neckRim, scissorsPoints, scissorsPreview, scissorsKeepSide, perforators, visiblePerforators, perforatorZones, clipRehearsal, clipField, showClipField, placedClips, plannedClips, clipPlan, setClipPlan, fieldClips, fieldMeshOnScreen, clipsTabActive, selectedClipKey, clipParts, sacFrame, setSacFrame, cropCenter, lesionMark, setLesionMark, followup, setFollowup, erasePick, boxCut, setBoxCut, cropRadius, cropInvert, trajEntry, trajTarget, trajSaved, setTrajSaved: setTrajSavedConCambios, trajectorySavedAt, setTrajectorySavedAt, pickMiss, setPickMiss, reportUrls, setReportUrls, morphoOverlay, showRejectedIn3d, captureViewport, captureCase, setCaptureCase, viewerRecording, setViewerRecording, centerOnLesion, sceneFramer, dirty,
+        annotations, annotationDraft, selectedAnnotation, annotationsSync, annotationsFlushRef, annotationsLoadedRef, annotationsLoadState, noteFocusRequest, neckRim, scissorsPoints, scissorsPreview, scissorsKeepSide, perforators, visiblePerforators, perforatorZones, clipRehearsal, clipField, showClipField, placedClips, plannedClips, clipPlan, setClipPlan, fieldClips, fieldMeshOnScreen, clipsTabActive, selectedClipKey, clipParts, sacFrame, setSacFrame, cropCenter, lesionMark, setLesionMark, followup, setFollowup, erasePick, boxCut, setBoxCut, cropRadius, cropInvert, trajEntry, trajTarget, puerto, setPuerto, puertoEstado, setPuertoEstado, trajSaved, setTrajSaved: setTrajSavedConCambios, trajectorySavedAt, setTrajectorySavedAt, pickMiss, setPickMiss, reportUrls, setReportUrls, morphoOverlay, showRejectedIn3d, captureViewport, captureCase, setCaptureCase, viewerRecording, setViewerRecording, centerOnLesion, sceneFramer, dirty,
         viewerLayout, syncViews, orientationManual, mipMode, mipSlabMm, mipPlane, volumeMode, volumePreset, volumeVersion, volumeReady, setVolumeReady,
         freePlane, clipMode, cutFaceVisible, slices3dMeshVisible, volumeWindows, mipWindow, mipLocal, cine, focusedPane,
         setPatient, setCase, setImagingStudyId, setSession, setSeries, seriesList, setSeriesList, setPreviewBand, setPreviewMeshUrl, setSegmentation,

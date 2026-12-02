@@ -32,7 +32,8 @@ import { lesionFrameRadiusMm } from "./lesionFrame";
 export { lesionFrameRadiusMm };
 import { ObliqueMprView } from "./ObliqueMprView";
 import { cameraHeading, effectiveDirection, mmToVoxel, voxelToMm, type Orientation, type Plane, type Vec3 } from "./geometry";
-import { promote, rotate, setPreset, toggleEqual, toggleSolo, type PaneId, type ViewerLayout } from "./layout";
+import { promote, rotate, setPreset, toggleEqual, togglePane, toggleSolo, visiblePanes, type PaneId, type ViewerLayout } from "./layout";
+import { alMarcarPuerto, esModoDePuerto, textoDeMarcado } from "./puertoModo";
 import { ViewerGrid, type PaneContext } from "./ViewerGrid";
 import { layoutActionForKey } from "./layoutShortcuts";
 import { gridFor, shortcutPane } from "./layoutGrid";
@@ -289,7 +290,7 @@ export function ViewerWorkspace({ step }: { step: string }) {
     annotations, setAnnotations, annotationDraft, setAnnotationDraft, selectedAnnotation, setSelectedAnnotation, setNoteFocusRequest, previewBand, previewMeshUrl,
     cropCenter, setCropCenter, setErasePick, lesionMark, setLesionMark, followup,
     cropRadius, cropInvert, boxCut,
-    trajEntry, trajTarget, setTrajEntry, setTrajTarget, sacFrame,
+    trajEntry, trajTarget, setTrajEntry, setTrajTarget, sacFrame, puerto, setPuerto,
     morphometry, morphoOverlay, setMorphoOverlay, setCaptureViewport, perforators, visiblePerforators, perforatorZones,
     clipRehearsal, registerClipParts, clipField, showClipField, setShowClipField,
     mprWl, setMprWl, takeRestoredWl,
@@ -2067,10 +2068,28 @@ export function ViewerWorkspace({ step }: { step: string }) {
   // Un marcado se hace sobre la malla: si la escena es una vista lateral, sube
   // a principal, porque en una celda pequeña ni se apunta ni se lee el aviso.
   // Las anotaciones no: se marcan también en los cortes, y la región solo en ellos.
+  // El puerto tampoco: sus puntos se marcan solo en los cortes (y sin malla).
   useEffect(() => {
-    if (pickMode !== null && kindOfMode(pickMode) === null && viewerLayout.main !== "scene") setViewerLayout(promote(viewerLayout, "scene"));
+    if (pickMode !== null && kindOfMode(pickMode) === null && !esModoDePuerto(pickMode) && viewerLayout.main !== "scene") setViewerLayout(promote(viewerLayout, "scene"));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pickMode]);
+
+  // Sin ningún corte a la vista no hay dónde marcar el puerto: se abre el axial.
+  useEffect(() => {
+    if (!esModoDePuerto(pickMode)) return;
+    if (!visiblePanes(viewerLayout).some((id) => id === "axial" || id === "coronal" || id === "sagital")) {
+      setViewerLayout(togglePane(viewerLayout, "axial"));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pickMode]);
+
+  // El clic de un corte con un modo de puerto armado fija A o B y pasa al siguiente modo.
+  const marcarPuerto = useCallback((xyz: Vec3) => {
+    if (pickMode !== "port_a" && pickMode !== "port_b") return;
+    const r = alMarcarPuerto(pickMode, xyz, puerto);
+    setPuerto(r.puerto);
+    setPickMode(r.siguiente);
+  }, [pickMode, puerto, setPuerto, setPickMode]);
 
   // Configuración por plano. El eje vertical de coronal/sagital es 1 − f(z)
   // porque se ven con superior arriba (como los PNG); axial no se voltea. Las
@@ -2084,11 +2103,11 @@ export function ViewerWorkspace({ step }: { step: string }) {
     const index = plane === "axial" ? mprVoxel.z : plane === "coronal" ? mprVoxel.y : mprVoxel.x;
     const dp = draftPlaneRef.current;
     return {
-      annotationMode: annotationKind !== null,
+      annotationMode: annotationKind !== null || esModoDePuerto(pickMode),
       annotationKind,
       // La región se proyecta solo en su propio corte: en otro sus px no significan nada.
       annotationDraft: annotationKind !== "region" || (dp?.plane === plane && dp.index === index) ? annotationDraft : [],
-      onPlaneClickMm: (p: Vec3) => addAnnotationPoint(p, { plane, index }),
+      onPlaneClickMm: (p: Vec3) => (esModoDePuerto(pickMode) ? marcarPuerto(p) : addAnnotationPoint(p, { plane, index })),
       onAnnotationKey,
     };
   };
@@ -2387,7 +2406,7 @@ export function ViewerWorkspace({ step }: { step: string }) {
         <Suspense fallback={<ViewerLoading label="Cargando visor…" />}>
           <MeshView layers={layers} markers={recorrido ? SIN_MARCAS : markers} trazo={recorrido ? null : trazoLinea} focus={recorrido ? null : focusMarker} planes={recorrido ? SIN_PLANOS : planes}
             lines={recorrido ? SIN_LINEAS : lines} labels={recorrido ? SIN_ROTULOS : meshLabels} cropPreview={cropPreview}
-            boxPreview={step === "segment" ? boxCut : null} referenceDiameterMm={referenceDiameterMm} pickMode={pickMode !== null || candidatePick} onPick={onPick} onPickMiss={onPickMiss} focusUrl={focusUrl} registerCapture={registerMeshCapture} registerCamera={registerCamera} registerParts={registerClipParts}
+            boxPreview={step === "segment" ? boxCut : null} referenceDiameterMm={referenceDiameterMm} pickMode={(pickMode !== null && !esModoDePuerto(pickMode)) || candidatePick} onPick={onPick} onPickMiss={onPickMiss} focusUrl={focusUrl} registerCapture={registerMeshCapture} registerCamera={registerCamera} registerParts={registerClipParts}
             preserveCamera={step === "devices" || camaraPorMapa || !cameraMayMove({ pickMode, justMeasuredManually: step === "morpho" && !!hudManualTag(morphometry) })}
             handles={recorrido ? SIN_ASAS : sceneHandles} onHandleDrag={onSceneHandleDrag} onHandleDoubleClick={onHandleDoubleClick}
             onLayerLoaded={onLayerLoaded} slicePlanes={slicePlanesProp}
@@ -2565,10 +2584,10 @@ export function ViewerWorkspace({ step }: { step: string }) {
         {/* Aviso de marcado: pasa a «clic fuera» un momento si se falla la malla.
             `hud-prompt`: es la instrucción de una herramienta armada, no una
             lectura de esquina; se ve también en limpio. */}
-        {pickMode && meshUrl && (
+        {pickMode && (meshUrl || esModoDePuerto(pickMode)) && (
           <div className={`hud-readout hud-prompt${pickMiss ? " hud-err" : ""}`}
                style={{ top: 40, left: "50%", transform: "translateX(-50%)", textAlign: "center", fontFamily: "var(--font-mono)", fontSize: 12, color: pickMiss ? undefined : "var(--hud-text)", pointerEvents: "none", zIndex: 5 }}>
-            {(pickMiss ? "Clic fuera de la malla — haz clic sobre la superficie 3D" : pickText(pickMode, annotationDraft.length, pickMode === "scissors" ? scissorsPoints.length : neckRim.length)).toUpperCase()}
+            {(esModoDePuerto(pickMode) ? textoDeMarcado(pickMode) ?? "" : pickMiss ? "Clic fuera de la malla — haz clic sobre la superficie 3D" : pickText(pickMode, annotationDraft.length, pickMode === "scissors" ? scissorsPoints.length : neckRim.length)).toUpperCase()}
             {"\nESC · CANCELAR"}
           </div>
         )}
@@ -2743,6 +2762,7 @@ function pickText(mode: NonNullable<PickMode>, draftCount: number, rimCount: num
     case "bif_madre": return "Bifurcación · 1 de 3: clic en la arteria MADRE, antes de la bifurcación";
     case "bif_hija1": return "Bifurcación · 2 de 3: clic en una rama HIJA, pasada la bifurcación";
     case "bif_hija2": return "Bifurcación · 3 de 3: clic en la otra rama HIJA";
+    case "port_a": case "port_b": return textoDeMarcado(mode) ?? "";
   }
 }
 

@@ -19,8 +19,13 @@ escala de Raymond-Roy tiene tres clases ordinales que se valoran sobre la
 angiografía posterior al procedimiento; convertir un empaquetamiento en un
 «porcentaje de oclusión» exigiría una curva que no existe publicada.
 
-References: manufacturer IFUs and published sizing charts.
-All dimensions in mm / cm.  Wire diameter in micrometres (µm).
+Catálogo
+--------
+Cada entrada está contrastada con la tabla de tallas de su fabricante
+(diciembre de 2026): el tamaño existe y el diámetro primario es el publicado.
+Las fuentes van junto a cada marca, en `COIL_CATALOGUE`. Diámetro de lazo en
+mm, longitud en cm y diámetro primario en pulgadas, que es como lo dan las
+fichas.
 """
 from __future__ import annotations
 
@@ -40,7 +45,6 @@ class CoilType(Enum):
     FILLING    = "Relleno"        # standard helical filling
     FINISHING  = "Acabado"        # ultra-soft, final packing
     COMPLEX_3D = "Complejo 3D"    # random 3-D shape for irregular sacs
-    HYDROCOIL  = "Hidrocoil"      # hydrogel-expanding (MicroVention)
 
 
 # ── Data model ─────────────────────────────────────────────────────────────── #
@@ -50,13 +54,11 @@ class CoilSpec:
     """Geometric and clinical specification of one coil model."""
     name:              str
     coil_type:         CoilType
-    diameter_mm:       float       # nominal coil diameter (match dome diameter)
-    length_cm:         float       # stretched wire length
+    diameter_mm:       float       # nominal loop diameter (match dome diameter)
+    length_cm:         float       # implant length
     shape_3d:          str
-    wire_diameter_um:  float       # bare platinum wire thickness in µm
+    primary_od_in:     float       # diámetro exterior del arrollamiento primario (in)
     manufacturer:      str
-    compatible_wire:   str         # required microwire ('0.014"' or '0.010"')
-    catheter_id_fr:    float       # minimum microcatheter inner diameter (Fr)
 
     @property
     def display_label(self) -> str:
@@ -64,79 +66,95 @@ class CoilSpec:
 
     @property
     def wire_volume_mm3(self) -> float:
-        """Bare platinum wire volume (cylinder approximation)."""
-        r_mm = (self.wire_diameter_um * 1e-3) / 2.0
+        """Volumen del coil: el cilindro del diámetro primario por la longitud.
+
+        Es la cuenta de Sadato et al. (PLoS ONE 2016) y de AngioCalc, y la que
+        cuadra con las tablas de volumen de Medtronic. El diámetro es el
+        EXTERIOR del arrollamiento primario (0,010" en un coil «10»), no el del
+        hilo de platino con que se enrolla (0,00125"–0,003"). Este campo se
+        llamaba «grosor del hilo» y llevaba 254 o 127 µm para todas las
+        marcas: el volumen salía hasta 4 veces menor.
+        """
+        r_mm = self.primary_od_in * 25.4 / 2.0
         return math.pi * r_mm * r_mm * self.length_cm * 10.0
 
 
 # ── Catalogue ──────────────────────────────────────────────────────────────── #
 
+_F, _R, _A, _C = CoilType.FRAMING, CoilType.FILLING, CoilType.FINISHING, CoilType.COMPLEX_3D
+_3D, _HEL = "Complejo 3D", "Helicoidal"
+
 COIL_CATALOGUE: list[CoilSpec] = [
 
     # ══════════════════════════════════════════════════════════════════════
-    # Stryker — Target 360° / Target Ultra / Target Nano
+    # Stryker — Target, familia «10»: 0,010" de diámetro primario en todas
+    # las líneas. Nano y Ultra son más blandos, no más finos.
+    # Tallas: guía «Target Detachable Coils» AP004356 v3.0 (dic-2023).
+    # Diámetro: fila «Primary coil OD» de la tabla de especificaciones.
+    # Ultra llega a 5 mm (4,5 en helicoidal) y Nano a 3,5 (3 en helicoidal).
     # ══════════════════════════════════════════════════════════════════════
 
-    CoilSpec("Target 360° 4mm×8cm",   CoilType.FRAMING,    4,  8, "Complejo 3D", 254, "Stryker", '0.014"', 1.7),
-    CoilSpec("Target 360° 5mm×10cm",  CoilType.FRAMING,    5, 10, "Complejo 3D", 254, "Stryker", '0.014"', 1.7),
-    CoilSpec("Target 360° 6mm×15cm",  CoilType.FRAMING,    6, 15, "Complejo 3D", 254, "Stryker", '0.014"', 1.7),
-    CoilSpec("Target 360° 8mm×20cm",  CoilType.FRAMING,    8, 20, "Complejo 3D", 254, "Stryker", '0.014"', 1.7),
-    CoilSpec("Target 360° 10mm×25cm", CoilType.FRAMING,   10, 25, "Complejo 3D", 254, "Stryker", '0.014"', 1.7),
-    CoilSpec("Target 360° 12mm×30cm", CoilType.FRAMING,   12, 30, "Complejo 3D", 254, "Stryker", '0.014"', 1.7),
+    CoilSpec("Target 360 Standard 4mm×8cm",   _F,  4,  8, _3D,  0.010, "Stryker"),
+    CoilSpec("Target 360 Standard 5mm×15cm",  _F,  5, 15, _3D,  0.010, "Stryker"),
+    CoilSpec("Target 360 Standard 6mm×15cm",  _F,  6, 15, _3D,  0.010, "Stryker"),
+    CoilSpec("Target 360 Standard 8mm×20cm",  _F,  8, 20, _3D,  0.010, "Stryker"),
+    CoilSpec("Target 360 Standard 10mm×30cm", _F, 10, 30, _3D,  0.010, "Stryker"),
+    CoilSpec("Target 360 Standard 12mm×30cm", _F, 12, 30, _3D,  0.010, "Stryker"),
 
-    CoilSpec("Target Ultra 3mm×6cm",  CoilType.FILLING,    3,  6, "Helicoidal",  254, "Stryker", '0.014"', 1.7),
-    CoilSpec("Target Ultra 4mm×8cm",  CoilType.FILLING,    4,  8, "Helicoidal",  254, "Stryker", '0.014"', 1.7),
-    CoilSpec("Target Ultra 5mm×12cm", CoilType.FILLING,    5, 12, "Helicoidal",  254, "Stryker", '0.014"', 1.7),
-    CoilSpec("Target Ultra 6mm×15cm", CoilType.FILLING,    6, 15, "Helicoidal",  254, "Stryker", '0.014"', 1.7),
-    CoilSpec("Target Ultra 7mm×18cm", CoilType.FILLING,    7, 18, "Helicoidal",  254, "Stryker", '0.014"', 1.7),
+    CoilSpec("Target Helical Ultra 3mm×6cm",  _R,  3,  6, _HEL, 0.010, "Stryker"),
+    CoilSpec("Target Helical Ultra 4mm×8cm",  _R,  4,  8, _HEL, 0.010, "Stryker"),
+    CoilSpec("Target 360 Ultra 5mm×10cm",     _R,  5, 10, _3D,  0.010, "Stryker"),
+    CoilSpec("Target 360 Soft 6mm×15cm",      _R,  6, 15, _3D,  0.010, "Stryker"),
+    CoilSpec("Target 360 Soft 7mm×20cm",      _R,  7, 20, _3D,  0.010, "Stryker"),
 
-    CoilSpec("Target Nano 2mm×4cm",   CoilType.FINISHING,  2,  4, "Helicoidal",  127, "Stryker", '0.010"', 1.5),
-    CoilSpec("Target Nano 3mm×6cm",   CoilType.FINISHING,  3,  6, "Helicoidal",  127, "Stryker", '0.010"', 1.5),
-    CoilSpec("Target Nano 4mm×8cm",   CoilType.FINISHING,  4,  8, "Helicoidal",  127, "Stryker", '0.010"', 1.5),
-
-    # ══════════════════════════════════════════════════════════════════════
-    # Penumbra — Ruby / Coil 400
-    # ══════════════════════════════════════════════════════════════════════
-
-    CoilSpec("Ruby 6mm×20cm",         CoilType.FRAMING,    6, 20, "Complejo 3D", 254, "Penumbra", '0.027"', 2.8),
-    CoilSpec("Ruby 8mm×25cm",         CoilType.FRAMING,    8, 25, "Complejo 3D", 254, "Penumbra", '0.027"', 2.8),
-    CoilSpec("Ruby 10mm×30cm",        CoilType.FRAMING,   10, 30, "Complejo 3D", 254, "Penumbra", '0.027"', 2.8),
-    CoilSpec("Ruby 12mm×40cm",        CoilType.FRAMING,   12, 40, "Complejo 3D", 254, "Penumbra", '0.027"', 2.8),
-    CoilSpec("Ruby 14mm×50cm",        CoilType.FRAMING,   14, 50, "Complejo 3D", 254, "Penumbra", '0.027"', 2.8),
-
-    CoilSpec("Coil 400 3mm×6cm",      CoilType.FILLING,    3,  6, "Helicoidal",  254, "Penumbra", '0.014"', 1.7),
-    CoilSpec("Coil 400 4mm×8cm",      CoilType.FILLING,    4,  8, "Helicoidal",  254, "Penumbra", '0.014"', 1.7),
-    CoilSpec("Coil 400 5mm×10cm",     CoilType.FILLING,    5, 10, "Helicoidal",  254, "Penumbra", '0.014"', 1.7),
-    CoilSpec("Coil 400 6mm×15cm",     CoilType.FILLING,    6, 15, "Helicoidal",  254, "Penumbra", '0.014"', 1.7),
+    CoilSpec("Target Helical Nano 2mm×4cm",   _A,  2,  4, _HEL, 0.010, "Stryker"),
+    CoilSpec("Target Helical Nano 3mm×6cm",   _A,  3,  6, _HEL, 0.010, "Stryker"),
 
     # ══════════════════════════════════════════════════════════════════════
-    # MicroVention — HydroCoil / MicroPlex 18 & 10
-    # HydroCoil expands up to 9× after contact with blood/saline
+    # Penumbra — Coil 400: 0,020" de diámetro primario, cuatro veces el
+    # volumen por centímetro de un coil «10». «Curve» es su forma helicoidal
+    # y solo llega a 4 mm.
+    # Tallas: folleto PC400 7283 Rev. H (jul-2019).
+    # Ruby no está: su indicación es solo vascular periférica (FDA K173614).
     # ══════════════════════════════════════════════════════════════════════
 
-    CoilSpec("HydroCoil 4mm×8cm",     CoilType.HYDROCOIL,  4,  8, "Hidrocoil",  254, "MicroVention", '0.014"', 1.7),
-    CoilSpec("HydroCoil 5mm×12cm",    CoilType.HYDROCOIL,  5, 12, "Hidrocoil",  254, "MicroVention", '0.014"', 1.7),
-    CoilSpec("HydroCoil 6mm×15cm",    CoilType.HYDROCOIL,  6, 15, "Hidrocoil",  254, "MicroVention", '0.014"', 1.7),
-    CoilSpec("HydroCoil 8mm×20cm",    CoilType.HYDROCOIL,  8, 20, "Hidrocoil",  254, "MicroVention", '0.014"', 1.7),
-    CoilSpec("HydroCoil 10mm×25cm",   CoilType.HYDROCOIL, 10, 25, "Hidrocoil",  254, "MicroVention", '0.014"', 1.7),
-
-    CoilSpec("MicroPlex 18 4mm×8cm",  CoilType.FRAMING,    4,  8, "Complejo 3D", 254, "MicroVention", '0.014"', 1.7),
-    CoilSpec("MicroPlex 18 6mm×15cm", CoilType.FRAMING,    6, 15, "Complejo 3D", 254, "MicroVention", '0.014"', 1.7),
-    CoilSpec("MicroPlex 18 8mm×20cm", CoilType.FRAMING,    8, 20, "Complejo 3D", 254, "MicroVention", '0.014"', 1.7),
-
-    CoilSpec("MicroPlex 10 2mm×3cm",  CoilType.FINISHING,  2,  3, "Helicoidal",  127, "MicroVention", '0.010"', 1.5),
-    CoilSpec("MicroPlex 10 3mm×6cm",  CoilType.FINISHING,  3,  6, "Helicoidal",  127, "MicroVention", '0.010"', 1.5),
-    CoilSpec("MicroPlex 10 4mm×8cm",  CoilType.FINISHING,  4,  8, "Helicoidal",  127, "MicroVention", '0.010"', 1.5),
+    CoilSpec("Coil 400 Curve Extra Soft 3mm×6cm", _R, 3,  6, _HEL, 0.020, "Penumbra"),
+    CoilSpec("Coil 400 Curve Extra Soft 4mm×8cm", _R, 4,  8, _HEL, 0.020, "Penumbra"),
+    CoilSpec("Coil 400 Complex Soft 5mm×9cm",     _R, 5,  9, _3D,  0.020, "Penumbra"),
+    CoilSpec("Coil 400 Complex Soft 6mm×15cm",    _R, 6, 15, _3D,  0.020, "Penumbra"),
 
     # ══════════════════════════════════════════════════════════════════════
-    # Medtronic — Axium 3D / Axium Prime
+    # MicroVention — MicroPlex, platino.
+    # Tallas: registros UDI de la FDA y carta de referencia MM667(i) (2018).
+    # Diámetro: tabla de diámetros exteriores de AngioCalc.
+    # El fabricante describe el Helical 10 como coil de relleno; aquí hace de
+    # acabado por ser el más pequeño y blando de la línea.
+    # HydroCoil no está: el hidrogel se expande dentro del saco (0,022" a
+    # 0,034" según el sistema), su cuenta usa el diámetro expandido y puede
+    # pasar del tope del platino. Tampoco figura en los catálogos de 2018-2019.
     # ══════════════════════════════════════════════════════════════════════
 
-    CoilSpec("Axium 3D 4mm×10cm",     CoilType.COMPLEX_3D, 4, 10, "Complejo 3D", 254, "Medtronic", '0.014"', 1.7),
-    CoilSpec("Axium 3D 6mm×15cm",     CoilType.COMPLEX_3D, 6, 15, "Complejo 3D", 254, "Medtronic", '0.014"', 1.7),
-    CoilSpec("Axium 3D 8mm×20cm",     CoilType.COMPLEX_3D, 8, 20, "Complejo 3D", 254, "Medtronic", '0.014"', 1.7),
-    CoilSpec("Axium Prime 4mm×8cm",   CoilType.FILLING,    4,  8, "Helicoidal",  254, "Medtronic", '0.014"', 1.7),
-    CoilSpec("Axium Prime 6mm×15cm",  CoilType.FILLING,    6, 15, "Helicoidal",  254, "Medtronic", '0.014"', 1.7),
+    CoilSpec("MicroPlex Complex 18 4mm×10cm", _F, 4, 10, _3D, 0.0135, "MicroVention"),
+    CoilSpec("MicroPlex Complex 18 6mm×15cm", _F, 6, 15, _3D, 0.0140, "MicroVention"),
+    CoilSpec("MicroPlex Complex 18 8mm×20cm", _F, 8, 20, _3D, 0.0140, "MicroVention"),
+
+    CoilSpec("MicroPlex Helical Soft 10 2mm×3cm", _A, 2, 3, _HEL, 0.0095, "MicroVention"),
+    CoilSpec("MicroPlex Helical Soft 10 3mm×6cm", _A, 3, 6, _HEL, 0.0095, "MicroVention"),
+    CoilSpec("MicroPlex Helical Soft 10 4mm×8cm", _A, 4, 8, _HEL, 0.0095, "MicroVention"),
+
+    # ══════════════════════════════════════════════════════════════════════
+    # Medtronic — Axium y Axium Prime. El diámetro primario cambia con el
+    # tamaño: 0,0125" de 4 a 6 mm y 0,0135" de 7 a 10 mm en Axium; 0,0115"
+    # en Prime Soft.
+    # Tallas y diámetro: tablas de pedido de Medtronic, columna «Primary coil
+    # outer diameter (in)». En Prime Soft de 6 mm, el 6×15 solo existe en 3D.
+    # ══════════════════════════════════════════════════════════════════════
+
+    CoilSpec("Axium 3D 4mm×10cm",              _C, 4, 10, _3D,  0.0125, "Medtronic"),
+    CoilSpec("Axium 3D 6mm×15cm",              _C, 6, 15, _3D,  0.0125, "Medtronic"),
+    CoilSpec("Axium 3D 8mm×20cm",              _C, 8, 20, _3D,  0.0135, "Medtronic"),
+    CoilSpec("Axium Prime Soft Helix 4mm×8cm", _R, 4,  8, _HEL, 0.0115, "Medtronic"),
+    CoilSpec("Axium Prime Soft 3D 6mm×15cm",   _R, 6, 15, _3D,  0.0115, "Medtronic"),
 ]
 
 
@@ -265,7 +283,6 @@ def coils_for_aneurysm(
 
     Framing: coil Ø ≈ dome Ø × 1.0–1.3
     Filling/Finishing: coil Ø ≤ dome Ø × 1.0
-    HydroCoil: coil Ø ≤ dome Ø (expands after delivery)
     """
     result = []
     for c in COIL_CATALOGUE:
@@ -273,9 +290,6 @@ def coils_for_aneurysm(
             continue
         if c.coil_type == CoilType.FRAMING:
             if dome_diameter_mm * 0.9 <= c.diameter_mm <= dome_diameter_mm * 1.3:
-                result.append(c)
-        elif c.coil_type == CoilType.HYDROCOIL:
-            if c.diameter_mm <= dome_diameter_mm * 1.0:
                 result.append(c)
         else:
             if c.diameter_mm <= dome_diameter_mm * 1.0:
@@ -495,7 +509,6 @@ _API_TYPE: dict[CoilType, str] = {
     CoilType.FILLING:    "filling",
     CoilType.FINISHING:  "finishing",
     CoilType.COMPLEX_3D: "framing",    # complex 3-D is a framing variant
-    CoilType.HYDROCOIL:  "filling",    # hydrocoil is a filling variant
 }
 
 
@@ -517,7 +530,9 @@ def spec_to_api(c: CoilSpec) -> dict:
         "diameter_mm":  c.diameter_mm,
         "length_cm":    c.length_cm,
         "coil_type":    _API_TYPE[c.coil_type],
-        "is_detachable": True,          # all GDC-type electrolytic detachment
+        # Todos son desprendibles, cada marca a su manera: electrolítico en
+        # Target, mecánico en Coil 400 y Axium, térmico en MicroPlex.
+        "is_detachable": True,
     }
 
 

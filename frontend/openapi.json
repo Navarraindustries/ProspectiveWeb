@@ -3496,7 +3496,7 @@
       "type": "string"
      },
      "diameter_mm": {
-      "description": "Primary coil loop diameter (mm). Typical: 2–20 mm",
+      "description": "Coil loop diameter (mm), the one matched to the dome. Typical: 2–20 mm",
       "title": "Diameter Mm",
       "type": "number"
      },
@@ -3506,7 +3506,7 @@
      },
      "is_detachable": {
       "default": true,
-      "description": "True for electrolytically detachable coils (GDC-type)",
+      "description": "True for detachable coils; the mechanism differs by maker",
       "title": "Is Detachable",
       "type": "boolean"
      },
@@ -3520,7 +3520,7 @@
       "type": "string"
      },
      "name": {
-      "description": "Commercial name (e.g. 'Target 360 Nano')",
+      "description": "Commercial name (e.g. 'Target 360 Standard 6mm×15cm')",
       "title": "Name",
       "type": "string"
      }
@@ -18123,7 +18123,7 @@
   },
   "/api/coils": {
    "get": {
-    "description": "Returns the full endovascular coil library (40+ models: Stryker Target 360°, Penumbra Ruby, MicroVention HydroCoil, Medtronic Axium). Each entry includes diameter, length, coil type (framing/filling/finishing) and required microwire.",
+    "description": "Returns the endovascular coil library: Stryker Target, Penumbra Coil 400, MicroVention MicroPlex and Medtronic Axium, each size checked against its maker's size chart. Each entry includes loop diameter, length and coil type (framing/filling/finishing).",
     "operationId": "get_coil_library_api_coils_get",
     "responses": {
      "200": {

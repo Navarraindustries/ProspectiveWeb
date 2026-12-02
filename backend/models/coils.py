@@ -14,10 +14,10 @@ class CoilLibraryItem(BaseModel):
     """An endovascular coil model from the device library."""
 
     id: str
-    name: str = Field(..., description="Commercial name (e.g. 'Target 360 Nano')")
+    name: str = Field(..., description="Commercial name (e.g. 'Target 360 Standard 6mm×15cm')")
     manufacturer: str
     diameter_mm: float = Field(
-        ..., description="Primary coil loop diameter (mm). Typical: 2–20 mm"
+        ..., description="Coil loop diameter (mm), the one matched to the dome. Typical: 2–20 mm"
     )
     length_cm: float = Field(
         ..., description="Coil length when uncoiled (cm). Typical: 5–40 cm"
@@ -26,7 +26,7 @@ class CoilLibraryItem(BaseModel):
         ..., description="Type: 'framing' | 'filling' | 'finishing' | 'flow_assist'"
     )
     is_detachable: bool = Field(
-        True, description="True for electrolytically detachable coils (GDC-type)"
+        True, description="True for detachable coils; the mechanism differs by maker"
     )
 
 

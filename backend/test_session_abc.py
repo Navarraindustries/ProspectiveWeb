@@ -401,7 +401,7 @@ class TestCoilsAPI:
         assert isinstance(resp.json(), list)
 
     def test_catalogue_count(self):
-        assert len(client.get("/api/coils").json()) >= 39
+        assert len(client.get("/api/coils").json()) >= 28
 
     def test_catalogue_item_schema(self):
         item = client.get("/api/coils").json()[0]
@@ -427,10 +427,10 @@ class TestCoilsAPI:
         resp = client.post("/api/coils/plan", json={
             "session_id": sid,
             "placements": [
-                {"coil_id": "target-360-4mm-8cm",
+                {"coil_id": "target-360-standard-4mm-8cm",
                  "position": {"x": 0.0, "y": 0.0, "z": 0.0},
                  "packing_density": 0.25},
-                {"coil_id": "target-360-4mm-8cm",
+                {"coil_id": "target-360-standard-4mm-8cm",
                  "position": {"x": 1.0, "y": 0.0, "z": 0.0},
                  "packing_density": 0.20},
             ],
@@ -443,7 +443,7 @@ class TestCoilsAPI:
     def test_plan_density_capped(self):
         """Packing density must never exceed 0.55 (physical platinum limit)."""
         sid  = _make_session()
-        coils = [{"coil_id": "target-360-4mm-8cm",
+        coils = [{"coil_id": "target-360-standard-4mm-8cm",
                   "position": {"x": float(i), "y": 0.0, "z": 0.0},
                   "packing_density": 0.3}
                  for i in range(20)]
@@ -458,7 +458,7 @@ class TestCoilsAPI:
         sid  = _make_session()
         resp = client.post("/api/coils/plan", json={
             "session_id": sid,
-            "placements": [{"coil_id": "target-360-4mm-8cm",
+            "placements": [{"coil_id": "target-360-standard-4mm-8cm",
                             "position": {"x": 0.0, "y": 0.0, "z": 0.0},
                             "packing_density": 0.1}],
         })
@@ -483,7 +483,7 @@ class TestCoilsAPI:
         sid  = _make_session()
         resp = client.post("/api/coils/plan", json={
             "session_id": sid,
-            "placements": [{"coil_id": "target-360-4mm-8cm",
+            "placements": [{"coil_id": "target-360-standard-4mm-8cm",
                             "position": {"x": 0.0, "y": 0.0, "z": 0.0},
                             "packing_density": 0.25}],
         })
@@ -941,7 +941,7 @@ class TestCoilsServiceUnit:
 
     def test_catalogue_not_empty(self):
         from services.coils import COIL_CATALOGUE
-        assert len(COIL_CATALOGUE) >= 39
+        assert len(COIL_CATALOGUE) >= 28
 
     def test_coils_for_aneurysm_returns_list(self):
         from services.coils import coils_for_aneurysm

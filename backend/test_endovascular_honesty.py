@@ -93,7 +93,7 @@ class TestCoilPlanApi:
         sid = _session()
         r = client.post("/api/coils/plan", json={
             "session_id": sid,
-            "placements": [{"coil_id": "target-360-4mm-8cm",
+            "placements": [{"coil_id": "target-360-standard-4mm-8cm",
                             "position": {"x": 0.0, "y": 0.0, "z": 0.0},
                             "packing_density": 0.25}],
         })
@@ -109,7 +109,7 @@ class TestCoilPlanApi:
         def plan(n):
             r = client.post("/api/coils/plan", json={
                 "session_id": sid,
-                "placements": [{"coil_id": "target-360-8mm-20cm",
+                "placements": [{"coil_id": "target-360-standard-8mm-20cm",
                                 "position": {"x": 0.0, "y": 0.0, "z": 0.0},
                                 "packing_density": 0.25}] * n,
             })
@@ -225,7 +225,7 @@ class TestPackingSinVolumen:
         sid = create_session()          # sesión sin morfometría
         r = client.post("/api/coils/plan", json={
             "session_id": sid,
-            "placements": [{"coil_id": "target-360-4mm-8cm",
+            "placements": [{"coil_id": "target-360-standard-4mm-8cm",
                             "position": {"x": 0.0, "y": 0.0, "z": 0.0},
                             "packing_density": 0.25}] * 3,
         })

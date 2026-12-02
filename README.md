@@ -2534,6 +2534,38 @@ uses the neck centre. There is no click-to-select on the clip body: the 3D view
 only picks surfaces while a pick mode is active. With several clips baked into
 one mesh, the delta matrix moves the whole mesh until the new plan arrives.
 
+### The coil catalogue, checked against the makers' size charts
+
+Packing density is coil volume over sac volume, and coil volume is a cylinder:
+the **primary coil diameter** (the outer diameter of the primary wind, which
+makers publish in inches) times the implant length. The catalogue carried that
+figure under the name «wire diameter», as 254 µm or 127 µm for every brand. In
+28 of 39 entries the volume came out 1.3 to 4 times too small, so packing was
+under-read and the suggested construct asked for more coils than needed.
+
+Every entry was compared with its maker's size chart in December 2026
+(`backend/services/coils.py` names the source beside each brand):
+
+| Line | Primary diameter | What changed |
+|---|---|---|
+| Stryker Target 360 / Helical Ultra / Helical Nano | 0.010" | Nano was listed at half that; six sizes that are not sold in that line were replaced or dropped |
+| Penumbra Coil 400 | 0.020" | Was 0.010"; 5×10 is 5×9; «Curve» is the helical shape, up to 4 mm |
+| MicroVention MicroPlex Complex 18 / Helical Soft 10 | 0.0135–0.0140" / 0.0095" | Both were off; Complex 18 of 4 mm is 4×10 |
+| Medtronic Axium 3D / Axium Prime Soft | 0.0125–0.0135" / 0.0115" | Was 0.010"; Prime Soft 6×15 exists only in 3D |
+
+Two lines left the catalogue. **Penumbra Ruby** is cleared for the peripheral
+vasculature only. **HydroCoil** swells inside the sac (0.022" to 0.034"
+expanded, by system): its packing uses the expanded diameter and can exceed the
+platinum ceiling the module applies, and it is absent from the maker's 2018–2019
+catalogues. The catalogue has **28 entries**. The two microcatheter fields went
+too: no maker publishes an inner diameter in French, and nothing read them.
+
+Saved plans store each coil's name and sizes, not a catalogue reference, so
+they open as before. Packing is not stored with the plan: it is computed from
+the catalogue each time a construct is previewed or placed.
+`test_coils_catalogo.py` pins the diameters, the size limits of each line and
+the entries that must not come back.
+
 ### What this is not
 
 The geometric criteria are arithmetic on measured quantities. The clinical

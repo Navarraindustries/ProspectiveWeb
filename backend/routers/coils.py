@@ -45,9 +45,10 @@ def _load_float(session_id: str, key: str, default: float) -> float:
     response_model=list[CoilLibraryItem],
     summary="Get coil device library",
     description=(
-        "Returns the full endovascular coil library (40+ models: Stryker Target 360°, "
-        "Penumbra Ruby, MicroVention HydroCoil, Medtronic Axium). Each entry includes "
-        "diameter, length, coil type (framing/filling/finishing) and required microwire."
+        "Returns the endovascular coil library: Stryker Target, Penumbra Coil 400, "
+        "MicroVention MicroPlex and Medtronic Axium, each size checked against its "
+        "maker's size chart. Each entry includes loop diameter, length and coil type "
+        "(framing/filling/finishing)."
     ),
 )
 async def get_coil_library() -> list[CoilLibraryItem]:

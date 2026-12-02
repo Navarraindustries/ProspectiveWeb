@@ -25,21 +25,25 @@ export default defineConfig({
     // dice nada del motivo real y parece que el fichero no existe.
     // Declarándolos aquí se empaquetan al arrancar, una sola vez.
     //
-    // Para regenerar la lista tras añadir un visor o un filtro nuevo:
-    //   grep -rhoE '"@kitware/vtk\.js/[^"]+"' src/ | tr -d '"' | sort -u
-    // (quitando `@kitware/vtk.js/types`, que son solo tipos y no tiene código
-    //  que empaquetar).
+    // La lista es exactamente lo que el código importa, sin los `import type`
+    // (no dejan código que empaquetar): `modulosEmpaquetados.test.ts` falla
+    // si sobra o falta un módulo, y su mensaje dice cuál.
     include: [
       "events",
       "@kitware/vtk.js/Common/Core/DataArray",
       "@kitware/vtk.js/Common/DataModel/ImageData",
       "@kitware/vtk.js/Common/DataModel/PiecewiseFunction",
       "@kitware/vtk.js/Common/DataModel/Plane",
+      "@kitware/vtk.js/Common/DataModel/PolyData",
+      "@kitware/vtk.js/Filters/Core/PolyDataNormals",
       "@kitware/vtk.js/Filters/General/TubeFilter",
       "@kitware/vtk.js/Filters/Sources/CubeSource",
       "@kitware/vtk.js/Filters/Sources/LineSource",
       "@kitware/vtk.js/Filters/Sources/SphereSource",
       "@kitware/vtk.js/IO/XML/XMLPolyDataReader",
+      "@kitware/vtk.js/Interaction/Manipulators/MouseCameraTrackballPanManipulator",
+      "@kitware/vtk.js/Interaction/Manipulators/MouseCameraTrackballRotateManipulator",
+      "@kitware/vtk.js/Interaction/Style/InteractorStyleManipulator",
       "@kitware/vtk.js/Rendering/Core/Actor",
       "@kitware/vtk.js/Rendering/Core/AnnotatedCubeActor",
       "@kitware/vtk.js/Rendering/Core/CellPicker",
@@ -48,8 +52,8 @@ export default defineConfig({
       "@kitware/vtk.js/Rendering/Core/ImageMapper/Constants",
       "@kitware/vtk.js/Rendering/Core/ImageResliceMapper",
       "@kitware/vtk.js/Rendering/Core/ImageSlice",
+      "@kitware/vtk.js/Rendering/Core/Light",
       "@kitware/vtk.js/Rendering/Core/Mapper",
-      "@kitware/vtk.js/Rendering/Core/RenderWindow",
       "@kitware/vtk.js/Rendering/Core/Renderer",
       "@kitware/vtk.js/Rendering/Core/Volume",
       "@kitware/vtk.js/Rendering/Core/VolumeMapper",

@@ -190,10 +190,10 @@ rotacional 3D.
 | Database | SQLAlchemy 2.0 + SQLite (WAL mode) |
 | Report generation | reportlab 4.x (PDF), pydicom (DICOM SR) |
 | Study archive | local filesystem; AWS S3 unfinished (see Security notes) |
-| Frontend | React 19 + TypeScript 5.8 + Vite 7 |
+| Frontend | React 19 + TypeScript 5.8 + Vite 8 |
 | 3D / 2D viewers | @kitware/vtk.js 36 (meshes, MPR, oblique reslice and MIP rendered client-side from a chunked int16 copy of the volume) |
 | Routing | react-router-dom 7 |
-| Python | 3.11+ (developed on 3.13) · Node 20+ |
+| Python | 3.11+ (developed on 3.13) · Node 22.12+ (developed and built on 24) |
 
 ---
 
@@ -352,7 +352,7 @@ La detección busca la curvatura sobre una copia de 80 000 vértices cuando la m
 
 ## Prerequisites
 
-- **Python 3.11+** and **Node.js 20+**
+- **Python 3.11+** and **Node.js 22.12+** (the test runner needs it)
 - Windows / macOS / Linux (VTK and SimpleITK are cross-platform)
 
 ---

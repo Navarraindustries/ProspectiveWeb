@@ -29,7 +29,7 @@ const GENERATRICES = 48;
 const EPS = 1e-9;
 // El azul claro del corredor quirúrgico (TRAJ_LINE_COLOR en Viewer): ningún tipo de
 // anotación lo usa, así que el puerto no se confunde con ellas; el relleno va al 20 %.
-const PUERTO_HEX = "#8cd9ff";
+export const PUERTO_HEX = "#8cd9ff";
 const MARCA_R = 4;
 const TEXT_DX = 6, TEXT_DY = -6;
 

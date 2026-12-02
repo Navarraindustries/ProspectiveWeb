@@ -34,6 +34,8 @@ import { ObliqueMprView } from "./ObliqueMprView";
 import { cameraHeading, effectiveDirection, mmToVoxel, voxelToMm, type Orientation, type Plane, type Vec3 } from "./geometry";
 import { promote, rotate, setPreset, toggleEqual, togglePane, toggleSolo, visiblePanes, type PaneId, type ViewerLayout } from "./layout";
 import { alMarcarPuerto, esModoDePuerto, textoDeMarcado } from "./puertoModo";
+import { formasDelPuerto, PUERTO_HEX } from "./puerto";
+import { escenaDelPuerto } from "./puertoEscena";
 import { ViewerGrid, type PaneContext } from "./ViewerGrid";
 import { layoutActionForKey } from "./layoutShortcuts";
 import { gridFor, shortcutPane } from "./layoutGrid";
@@ -290,7 +292,7 @@ export function ViewerWorkspace({ step }: { step: string }) {
     annotations, setAnnotations, annotationDraft, setAnnotationDraft, selectedAnnotation, setSelectedAnnotation, setNoteFocusRequest, previewBand, previewMeshUrl,
     cropCenter, setCropCenter, setErasePick, lesionMark, setLesionMark, followup,
     cropRadius, cropInvert, boxCut,
-    trajEntry, trajTarget, setTrajEntry, setTrajTarget, sacFrame, puerto, setPuerto,
+    trajEntry, trajTarget, setTrajEntry, setTrajTarget, sacFrame, puerto, puertoEstado, setPuerto,
     morphometry, morphoOverlay, setMorphoOverlay, setCaptureViewport, perforators, visiblePerforators, perforatorZones,
     clipRehearsal, registerClipParts, clipField, showClipField, setShowClipField,
     mprWl, setMprWl, takeRestoredWl,
@@ -1468,6 +1470,15 @@ export function ViewerWorkspace({ step }: { step: string }) {
     return () => cancelAnimationFrame(raf);
   }, [morphometry, step]);
 
+  // El puerto tubular en la escena: cilindro, A/B/C y holgura mínima; el contorno
+  // del acople va aparte (no es un plano de corte y no lleva asa).
+  const escenaPuerto = useMemo(() => escenaDelPuerto(puerto, puertoEstado), [puerto, puertoEstado]);
+  const contornoPuerto = useMemo<PlaneOutline[]>(
+    () => (escenaPuerto.contornoAcople ? [{ plane: "axial", corners: escenaPuerto.contornoAcople, color: hexToRgb01(PUERTO_HEX) }] : []),
+    [escenaPuerto],
+  );
+  const planesConPuerto = useMemo(() => (contornoPuerto.length ? [...planes, ...contornoPuerto] : planes), [planes, contornoPuerto]);
+
   const markers = useMemo<MeshMarker[]>(() => {
     const out: MeshMarker[] = [];
     // Origen y destino de la línea central: mientras se marcan. Extraída, el
@@ -1511,6 +1522,7 @@ export function ViewerWorkspace({ step }: { step: string }) {
     if (trajEntry) out.push({ pos: trajEntry, color: TRAJ_ENTRY_COLOR });
     if (trajTarget) out.push({ pos: trajTarget, color: TRAJ_TARGET_COLOR });
     if (overlay) out.push(...overlay.markers);
+    out.push(...escenaPuerto.markers);
     // Where each perforator actually is — but only the ones switched on in the
     // list. The panel gave distances with nothing to say WHICH vessel a row
     // meant; the marker answers that, one at a time, on request.
@@ -1525,7 +1537,7 @@ export function ViewerWorkspace({ step }: { step: string }) {
       });
     }
     return out;
-  }, [clSource, clTarget, stentSac, centerlineMesh, showCenterline, centerline, bifPuntos, bifResultado, pickMode, step, annotationDraft, annotations, selectedAnnotation, neckOrigin, neckDome, neckRim, scissorsPoints, cropCenter, lesionMark, trajEntry, trajTarget, overlay, perforators, visiblePerforators, ver]);
+  }, [clSource, clTarget, stentSac, centerlineMesh, showCenterline, centerline, bifPuntos, bifResultado, pickMode, step, annotationDraft, annotations, selectedAnnotation, neckOrigin, neckDome, neckRim, scissorsPoints, cropCenter, lesionMark, trajEntry, trajTarget, overlay, escenaPuerto, perforators, visiblePerforators, ver]);
 
   const trazoLinea = useMemo<MeshTrazo | null>(
     () => (showCenterline && centerline
@@ -1579,6 +1591,7 @@ export function ViewerWorkspace({ step }: { step: string }) {
                  radiusMm: CORRIDOR_RADIUS_MM, opacity: 0.22 });
     }
     if (overlay) out.push(...overlay.lines);
+    out.push(...escenaPuerto.lines);
     // Ángulo de bifurcación: las dos líneas centrales madre → hija, finas.
     if (bifResultado) {
       for (const [linea, color] of [[bifResultado.linea_1, BIF_LINEA_1_COLOR], [bifResultado.linea_2, BIF_LINEA_2_COLOR]] as const) {
@@ -1592,7 +1605,7 @@ export function ViewerWorkspace({ step }: { step: string }) {
       out.push(...measureDial(overlay.dial.center, overlay.dial.axis, overlay.dial.radius, dialProgress));
     }
     return out;
-  }, [annotationDraft, annotations, selectedAnnotation, trajEntry, trajTarget, overlay, step, dialProgress, morphometry?.reliable, bifResultado]);
+  }, [annotationDraft, annotations, selectedAnnotation, trajEntry, trajTarget, overlay, step, dialProgress, morphometry?.reliable, bifResultado, escenaPuerto]);
 
   // Entrada de los candidatos (candidateReveal): una por cada lista nueva que
   // llega a Detección. Volver a Detección con la misma lista no la repite.
@@ -2338,7 +2351,8 @@ export function ViewerWorkspace({ step }: { step: string }) {
           onPlaneClickMm={c.onPlaneClickMm} onAnnotationKey={c.onAnnotationKey}
           annotationShapes={(box: Box) => shapesForSlice(annotations,
             c.annotationKind && c.annotationDraft.length > 0 ? { kind: c.annotationKind, points: c.annotationDraft } : null,
-            id, c.index, meta, box, { compact, selected: selectedAnnotation })} />
+            id, c.index, meta, box, { compact, selected: selectedAnnotation })
+            .concat(formasDelPuerto(puerto, id, c.index, meta, box))} />
       </Suspense>
     );
   };
@@ -2404,7 +2418,7 @@ export function ViewerWorkspace({ step }: { step: string }) {
       // marcado armado o una medida a mano en Morfometría se conserva la cámara.
       body = (
         <Suspense fallback={<ViewerLoading label="Cargando visor…" />}>
-          <MeshView layers={layers} markers={recorrido ? SIN_MARCAS : markers} trazo={recorrido ? null : trazoLinea} focus={recorrido ? null : focusMarker} planes={recorrido ? SIN_PLANOS : planes}
+          <MeshView layers={layers} markers={recorrido ? SIN_MARCAS : markers} trazo={recorrido ? null : trazoLinea} focus={recorrido ? null : focusMarker} planes={recorrido ? SIN_PLANOS : planesConPuerto}
             lines={recorrido ? SIN_LINEAS : lines} labels={recorrido ? SIN_ROTULOS : meshLabels} cropPreview={cropPreview}
             boxPreview={step === "segment" ? boxCut : null} referenceDiameterMm={referenceDiameterMm} pickMode={(pickMode !== null && !esModoDePuerto(pickMode)) || candidatePick} onPick={onPick} onPickMiss={onPickMiss} focusUrl={focusUrl} registerCapture={registerMeshCapture} registerCamera={registerCamera} registerParts={registerClipParts}
             preserveCamera={step === "devices" || camaraPorMapa || !cameraMayMove({ pickMode, justMeasuredManually: step === "morpho" && !!hudManualTag(morphometry) })}

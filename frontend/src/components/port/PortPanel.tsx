@@ -252,7 +252,12 @@ export function PortPanel() {
       // Sin olvidar también el intento, volver al mismo valor tras un tecleo
       // inválido dentro de la espera daba por pedido lo que nunca salió.
       cancelarEspera();
-      if (!hayAB) intento.current = null;
+      if (!hayAB) {
+        intento.current = null;
+        // Sin A o sin B el puerto se ha vaciado (otra serie, otra sesión): la
+        // respuesta de un guardado que seguía en vuelo traería de vuelta su plan.
+        abortar.current?.abort(); abortar.current = null;
+      }
       return;
     }
     if (calculado) { cancelarEspera(); return; }

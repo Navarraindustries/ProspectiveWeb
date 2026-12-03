@@ -69,6 +69,21 @@ def _invalidate_derived(session_id: str) -> None:
     olvidar_lo_medido_en_la_malla(session_id)
 
 
+def _malla_cambiada(session_id: str, n_vertices: int, n_faces: int) -> None:
+    """Lo que hay que dejar hecho en cuanto la malla nueva está escrita.
+
+    Se llama desde el HILO que la escribió, bajo el cerrojo de la malla, y no
+    en la corrutina tras el `await`: si el cliente se va a mitad (cierra la
+    pestaña, pierde la red), la corrutina se cancela pero el hilo sigue y la
+    malla cambia igual. Lo que venía después no se ejecutaba, y la sesión se
+    quedaba con los candidatos, la morfometría y los dispositivos de una malla
+    que ya no existía.
+    """
+    _invalidate_derived(session_id)
+    write_state(session_id, "seg.n_vertices", str(n_vertices))
+    write_state(session_id, "seg.n_faces", str(n_faces))
+
+
 # ── POST /mesh-crop/{session_id} ────────────────────────────────────────────── #
 
 def _run_crop(vessel_path: Path, req: MeshCropRequest) -> "tuple[object, int, int, int]":
@@ -130,7 +145,9 @@ async def mesh_crop(session_id: str, req: MeshCropRequest) -> MeshCropResult:
     def _trabajo():
         with _edit_lock(session_id):
             mesh_backup.snapshot(session_id, "crop")
-            return _run_crop(vessel_path, req)
+            res = _run_crop(vessel_path, req)   # si deja la malla vacía lanza y no escribe
+            _malla_cambiada(session_id, res[2], res[3])
+            return res
 
     try:
         _out, n_before, n_after, n_faces = await asyncio.to_thread(_trabajo)
@@ -139,10 +156,6 @@ async def mesh_crop(session_id: str, req: MeshCropRequest) -> MeshCropResult:
     except Exception as exc:  # noqa: BLE001
         logger.exception("Mesh crop failed")
         raise HTTPException(status_code=500, detail=mensaje_error(f"Error al recortar la malla", exc))
-
-    write_state(session_id, "seg.n_vertices", str(n_after))
-    write_state(session_id, "seg.n_faces", str(n_faces))
-    _invalidate_derived(session_id)
 
     return MeshCropResult(
         mesh_url=_versioned(session_id, "vessel_tree.vtp"),
@@ -258,6 +271,7 @@ async def mesh_component_delete(
             if quitada is not None:
                 mesh_backup.snapshot(session_id, "edit")
                 write_vtp(salida, path)
+                _malla_cambiada(session_id, salida.GetNumberOfPoints(), salida.GetNumberOfPolys())
             return malla, salida, quitada, aviso
 
     mesh, out, removed, warning = await asyncio.to_thread(_trabajo)
@@ -272,10 +286,6 @@ async def mesh_component_delete(
             removed=None, components_left=len(comps), warning=warning,
             undo_depth=mesh_backup.depth(session_id),
         )
-
-    write_state(session_id, "seg.n_vertices", str(out.GetNumberOfPoints()))
-    write_state(session_id, "seg.n_faces", str(out.GetNumberOfPolys()))
-    _invalidate_derived(session_id)
 
     comps = describe_components(out)
     return ComponentDeleteResult(
@@ -348,25 +358,31 @@ async def mesh_restore(session_id: str, req: MeshRestoreRequest) -> MeshRestoreR
         detail = "No hay ninguna edición de malla que deshacer."
 
     def _trabajo():
+        """(¿se restauró?, (vértices, caras) o None, error al leerla o None)."""
         with _edit_lock(session_id):    # deshacer mientras otra edición escribe la pisaba
-            return paso(session_id)
+            if not paso(session_id):
+                return False, None, None
+            # La malla ya es otra: lo medido se olvida aunque luego no se deje leer.
+            _invalidate_derived(session_id)
+            if not vessel_path.exists():
+                return True, None, None
+            try:
+                cuenta = _mesh_counts(vessel_path)
+            except Exception as exc:  # noqa: BLE001
+                return True, None, exc
+            write_state(session_id, "seg.n_vertices", str(cuenta[0]))
+            write_state(session_id, "seg.n_faces", str(cuenta[1]))
+            return True, cuenta, None
 
-    ok = await asyncio.to_thread(_trabajo)
+    ok, cuenta, error = await asyncio.to_thread(_trabajo)
     if not ok:
         raise HTTPException(status_code=409, detail=detail)
-
-    if not vessel_path.exists():
+    if error is not None:
+        logger.error("Could not read the restored mesh", exc_info=error)
+        raise HTTPException(status_code=500, detail=mensaje_error(f"Error leyendo la malla restaurada", error))
+    if cuenta is None:
         raise HTTPException(status_code=500, detail="La malla restaurada no está disponible.")
-
-    try:
-        n_vertices, n_faces = await asyncio.to_thread(_mesh_counts, vessel_path)
-    except Exception as exc:  # noqa: BLE001
-        logger.exception("Could not read the restored mesh")
-        raise HTTPException(status_code=500, detail=mensaje_error(f"Error leyendo la malla restaurada", exc))
-
-    write_state(session_id, "seg.n_vertices", str(n_vertices))
-    write_state(session_id, "seg.n_faces", str(n_faces))
-    _invalidate_derived(session_id)
+    n_vertices, n_faces = cuenta
 
     return MeshRestoreResult(
         mesh_url=_versioned(session_id, "vessel_tree.vtp"),
@@ -413,6 +429,7 @@ async def mesh_erase_region(
             if res[1] > 0:
                 mesh_backup.snapshot(session_id, "edit")
                 write_vtp(res[0], path)
+                _malla_cambiada(session_id, res[0].GetNumberOfPoints(), res[0].GetNumberOfPolys())
             return mesh_local, res
 
     mesh, (out, removed, warning) = await asyncio.to_thread(_trabajo)
@@ -425,10 +442,6 @@ async def mesh_erase_region(
             removed_vertices=0, warning=warning,
             undo_depth=mesh_backup.depth(session_id),
         )
-
-    write_state(session_id, "seg.n_vertices", str(out.GetNumberOfPoints()))
-    write_state(session_id, "seg.n_faces", str(out.GetNumberOfPolys()))
-    _invalidate_derived(session_id)
 
     return RegionEraseResult(
         mesh_url=_versioned(session_id, "vessel_tree.vtp"),
@@ -475,6 +488,7 @@ async def mesh_scissors(session_id: str, req: ScissorsRequest) -> ScissorsResult
                 return res, False
             mesh_backup.snapshot(session_id, "crop")
             write_vtp(res.kept, path)
+            _malla_cambiada(session_id, res.kept.GetNumberOfPoints(), res.kept.GetNumberOfPolys())
             return res, True
 
     try:
@@ -494,9 +508,6 @@ async def mesh_scissors(session_id: str, req: ScissorsRequest) -> ScissorsResult
             undo_depth=mesh_backup.depth(session_id),
         )
 
-    write_state(session_id, "seg.n_vertices", str(res.kept.GetNumberOfPoints()))
-    write_state(session_id, "seg.n_faces", str(res.kept.GetNumberOfPolys()))
-    _invalidate_derived(session_id)
     return ScissorsResult(
         applied=True,
         separated=res.separated,
@@ -609,38 +620,43 @@ async def mesh_neck_detail(session_id: str, req: NeckDetailRequest) -> NeckDetai
             # del puerto tubular a los vasos se midió sin ellas.
             from routers.puerto import clear_port_result
             clear_port_result(session_id)
-            return actual, nueva
+            # Lo que sigue va en este mismo hilo, no tras el `await`: si el
+            # cliente se va a mitad, la malla ya está cambiada (ver `_malla_cambiada`).
+            antes, dentro = _tras_afinar(actual, nueva)
+            return actual, nueva, antes, dentro
+
+    def _tras_afinar(actual, nueva):
+        # Ramas: las de fuera de la zona, como estaban (pueden venir del árbol
+        # entero antes de un recorte); las de dentro, del barrido de la malla nueva.
+        antes = thaw_scan(session_id)
+        nuevo = scan_branch_origins(nueva)
+        fuera = [o for o in (antes.origins if antes else []) if math.dist(o.position, center) > radius]
+        dentro = [o for o in nuevo.origins if math.dist(o.position, center) <= radius]
+        for i, o in enumerate(fuera + dentro, start=1):
+            o.index = i
+        freeze_scan(session_id, BranchScan(
+            origins=fuera + dentro, voxel_mm=nuevo.voxel_mm, calibre_floor_mm=nuevo.calibre_floor_mm,
+            mesh_points=nueva.GetNumberOfPoints(), elapsed_s=nuevo.elapsed_s))
+
+        estado = {
+            "seg.n_vertices": str(nueva.GetNumberOfPoints()),
+            "seg.n_faces": str(nueva.GetNumberOfPolys()),
+            "seg.neck_detail": _json.dumps({"center": list(center), "radius_mm": radius, "source": source,
+                                            "huella": mesh_fingerprint(nueva)}),
+        }
+        # Afinar el cuello no es una edición para el detector: si detect_tree.vtp
+        # acompañaba a la malla de antes, acompaña a esta (routers/detect.py).
+        if (read_state(session_id, "seg.detect_tree_for", "") or "") == mesh_fingerprint(actual):
+            estado["seg.detect_tree_for"] = mesh_fingerprint(nueva)
+        write_states(session_id, estado)
+        # La malla teñida por zonas de riesgo se hizo sobre la de antes.
+        (meshes / "perforators_risk.vtp").unlink(missing_ok=True)
+        return antes, dentro
 
     try:
-        actual, nueva = await asyncio.to_thread(_trabajo)
+        actual, nueva, antes, dentro = await asyncio.to_thread(_trabajo)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
-
-    # Ramas: las de fuera de la zona, como estaban (pueden venir del árbol
-    # entero antes de un recorte); las de dentro, del barrido de la malla nueva.
-    antes = thaw_scan(session_id)
-    nuevo = await asyncio.to_thread(scan_branch_origins, nueva)
-    fuera = [o for o in (antes.origins if antes else []) if math.dist(o.position, center) > radius]
-    dentro = [o for o in nuevo.origins if math.dist(o.position, center) <= radius]
-    for i, o in enumerate(fuera + dentro, start=1):
-        o.index = i
-    freeze_scan(session_id, BranchScan(
-        origins=fuera + dentro, voxel_mm=nuevo.voxel_mm, calibre_floor_mm=nuevo.calibre_floor_mm,
-        mesh_points=nueva.GetNumberOfPoints(), elapsed_s=nuevo.elapsed_s))
-
-    estado = {
-        "seg.n_vertices": str(nueva.GetNumberOfPoints()),
-        "seg.n_faces": str(nueva.GetNumberOfPolys()),
-        "seg.neck_detail": _json.dumps({"center": list(center), "radius_mm": radius, "source": source,
-                                        "huella": mesh_fingerprint(nueva)}),
-    }
-    # Afinar el cuello no es una edición para el detector: si detect_tree.vtp
-    # acompañaba a la malla de antes, acompaña a esta (routers/detect.py).
-    if (read_state(session_id, "seg.detect_tree_for", "") or "") == mesh_fingerprint(actual):
-        estado["seg.detect_tree_for"] = mesh_fingerprint(nueva)
-    write_states(session_id, estado)
-    # La malla teñida por zonas de riesgo se hizo sobre la de antes.
-    (meshes / "perforators_risk.vtp").unlink(missing_ok=True)
 
     return NeckDetailResult(
         mesh_url=_versioned(session_id, "vessel_tree.vtp"),

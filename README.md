@@ -847,6 +847,10 @@ Two rules keep the session honest while all of this happens:
   clears the treatment recommendation and the PHASES score, because both are
   computed *from* the morphometry. Leaving them behind produced a PDF that
   recommended a treatment for an aneurysm the same PDF reported as unmeasured.
+  A mesh edit clears them in the same worker thread that writes the new mesh,
+  not after it: if the browser drops the request halfway (a closed tab, a lost
+  connection) the thread still finishes the edit, and what was measured on the
+  old mesh used to stay (`test_mesh_edit_cortada.py`).
 - **Generated outputs are cache-busted and dated.** A PDF, a DICOM SR and an STL
   are snapshots of the mesh, the measurements and the devices at the moment they
   were written. The filename is fixed per session, so the URLs carry a version

@@ -596,6 +596,19 @@ describe("PortPanel: cambios sin guardar", () => {
     expect(visto!.dirty).toBe(true);
   });
 
+  it("si el puerto se vacía (otra serie) con un guardado en vuelo, su respuesta ya no entra en el store", async () => {
+    let responder: (s: PortState) => void = () => {};
+    api.savePort.mockImplementation(() => new Promise<PortState>((ok) => { responder = ok; }));
+    montar({});
+    await pasar(400);
+    expect(api.savePort).toHaveBeenCalledTimes(1);
+    act(() => visto!.olvidarPuerto());
+    // El guardado era de A y B de la serie anterior: llega tarde y no debe volver a poner su plan.
+    await act(async () => { responder(estado({}, { ...PLAN, inner_diameter_mm: 12 })); });
+    expect(visto!.puertoEstado).toBeNull();
+    expect(visto!.puerto.a).toBeNull();
+  });
+
   it("plegar el panel con el guardado ya enviado no pierde el aviso: el servidor puede haberlo escrito", async () => {
     api.savePort.mockImplementation(() => new Promise(() => { /* la respuesta no llega a esta instancia */ }));
     montar({});

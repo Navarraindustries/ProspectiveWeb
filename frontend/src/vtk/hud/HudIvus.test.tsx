@@ -155,9 +155,14 @@ describe("dispositivo en el panel (4 y 5)", () => {
     expect(await screen.findByText("STENT DESPLEGADO")).toBeInTheDocument();
     expect(screen.getByText(/Aquí no hay stent: va de 0,5 a 2,0 mm/)).toBeInTheDocument();
     act(() => p.progreso.poner(0.5));
-    expect(screen.getByText("Aquí: separado 0,62 mm de la pared.")).toBeInTheDocument();
+    // Con `await`: `findByText` de arriba vuelve en cuanto el DOM cambia, antes de
+    // que React pase los efectos de ese pintado, y `useSyncExternalStore` sigue
+    // leyendo con la función de cuando aún no había secciones (índice 0). Mover
+    // el recorrido justo ahí no repinta hasta que esos efectos corren; con la
+    // máquina cargada, un `getByText` inmediato fallaba una de cada doce veces.
+    expect(await screen.findByText("Aquí: separado 0,62 mm de la pared.")).toBeInTheDocument();
     act(() => p.progreso.poner(1.0));
-    expect(screen.getByText(/Aquí: comprimido 0,80 mm/)).toBeInTheDocument();
+    expect(await screen.findByText(/Aquí: comprimido 0,80 mm/)).toBeInTheDocument();
     expect(screen.getByText(/Anclajes: prox. 0,62 · dist. 0,00 mm/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Ir al anclaje proximal" }));
     expect(p.onIrA).toHaveBeenCalledWith(0.5);

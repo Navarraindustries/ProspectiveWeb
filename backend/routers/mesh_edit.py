@@ -604,6 +604,11 @@ async def mesh_neck_detail(session_id: str, req: NeckDetailRequest) -> NeckDetai
                 raise ValueError("La malla rehecha quedó vacía: no se ha cambiado nada.")
             mesh_backup.snapshot(session_id, "cuello")
             write_vtp(nueva, path)
+            # La morfometría se queda (el saco se mueve < 0,1 mm), pero aquí
+            # aparecen ramas finas que la malla anterior no tenía: la separación
+            # del puerto tubular a los vasos se midió sin ellas.
+            from routers.puerto import clear_port_result
+            clear_port_result(session_id)
             return actual, nueva
 
     try:

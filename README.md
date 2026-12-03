@@ -2578,24 +2578,32 @@ B, depth plus the A-to-C distance), draws a generic straight cylinder in the 3D
 view and in the three slice views, and, when a vessel mesh exists, reports the
 **minimum clearance** between the port wall and the vessels, where it happens
 (depth along the axis from A) and the vessels the cylinder crosses, each with
-its calibre. In the 3D view the point of minimum clearance has a white marker of
-its own, apart from A, B and C, and only while the measurement belongs to the
-plan on screen. «Look along the axis» sets an oblique cut perpendicular to the
-axis, with a depth slider from C to 10 mm past B and the inner and outer
-circles drawn over it. A one-page **PDF dimension sheet** carries the numbers,
-a drawn diagram and no patient data (code, series UID, modality and spacing
-only).
+its calibre. The port has a colour of its own (lime), in the slices and in the
+3D view, so it is not mistaken for the surgical corridor or a deployed stent,
+which are translucent tubes too. In the 3D view A, B and C carry their letter,
+the tube has a ring at the dock and another at the mouth, and the point of
+minimum clearance has a white marker of its own, apart from A, B and C, and only
+while the measurement belongs to the plan on screen. «Look along the axis» sets
+an oblique cut perpendicular to the axis, with a depth slider from C to 10 mm
+past B and the inner and outer circles drawn over it. A **PDF dimension sheet**
+carries the numbers, a drawn diagram and no patient data (code, series UID,
+modality and spacing only); it is one page, plus the full list of crossed
+vessels on the next one when there are more than four.
 
 It is a panel on the right, next to Annotations, available in every step once a
 study is loaded; it does not need an aneurysm. A and B are marked with a click
 on a slice (a click in a slice arms the next point; it does not create an
 annotation). Every change saves the plan and recalculates on the server; two
 saves of the same port that overlap there are taken one at a time, and the one
-that arrived last is the one kept. Saving a plan that changes its revision, and
+that arrived last is the one kept. A save that was still measuring when the
+series changed, or when the plan was removed, writes nothing; one that was
+measuring when the mesh changed keeps its plan and drops its measurement, which
+may belong to the old mesh, and the panel measures it once more. Sending a plan the server does not have yet, and
 removing it, mark the session as having unsaved changes, as the trajectory
-does: the port is stored at once in the live session, but a saved session is a
-snapshot that only takes it with «Guardar progreso». The «Ficha PDF» button is
-enabled only while the figures on screen belong to the plan as written.
+does (measuring the same plan again does not): the port is stored at once in
+the live session, but a saved session is a snapshot that only takes it with
+«Guardar progreso». The «Ficha PDF» button is enabled only while the figures on
+screen belong to the plan as written.
 
 | Value | Default | Range |
 |---|---|---|
@@ -2618,7 +2626,7 @@ The tool gives **no verdict and no traffic light**, only measured figures. The
 clearance is reported as intersection, contact or separation against the mesh
 resolution (95th percentile of the edge length), which is shown beside the
 number. A change of mesh (segmenting again, cropping, the scissors, erasing,
-undoing) drops the measurement and keeps the plan, on the server and in the
+undoing, redoing the neck with full detail) drops the measurement and keeps the plan, on the server and in the
 browser, so the panel stops showing a figure measured on the old mesh. Whenever the panel
 holds a plan without a measurement that matches it — straight away if it is
 open, otherwise when it is opened — it shows «calculando…» and saves the plan
@@ -2632,13 +2640,13 @@ not clinically validated. The port is a generic round cylinder. Crossings are
 detected from the mesh vertices, so a vessel thinner than the mesh triangles
 can go undetected, which is why the mesh resolution is shown with the figure.
 A crossing whose calibre comes out below half that resolution is a mesh fragment,
-not a measured vessel: it stays in the list, without a calibre figure.
+not a measured vessel: it counts in the total, and the panel lists it apart
+(«sin calibre medible», with its depth) instead of giving it a calibre figure.
 Distances come from the pre-operative image and the brain shifts when the skull
 is opened. There is no tumour MRI, no CT–MRI overlay and no oval section.
 The cylinder in the 3D view needs the vessel mesh: without a segmentation the
-port is seen only in the slices, and the panel says so. The sheet lists at most
-four crossed vessels and sums up the rest («y N más»); the full list is in the
-panel. An air sinus or mastoid cell of 3 mm or more on the axis stops the bone
+port is seen only in the slices, and the panel says so. An air sinus or
+mastoid cell of 3 mm or more on the axis stops the bone
 search early, so the proposed dock can fall short of the outer face of the
 skull. The clearance is measured from the dock to the mouth, so if the vessel
 mesh drags some bone along, the state can read «intersección» at a negative
@@ -3156,7 +3164,7 @@ answer 429 until the oldest expires (`services/login_throttle.py`).
 | `POST` `DELETE` | `/api/trajectory/{sid}` | Surgical trajectory |
 | `GET` `POST` `DELETE` | `/api/port/{sid}` | Tubular port: the plan, its last measurement and revision · save and measure · remove |
 | `POST` | `/api/port/{sid}/proponer-acople` | Tubular port: A-to-C distance where the axis leaves the bone (CT only) |
-| `GET` | `/api/port/{sid}/ficha` | Tubular port: one-page PDF dimension sheet, no patient data |
+| `GET` | `/api/port/{sid}/ficha` | Tubular port: PDF dimension sheet (one page, plus the full list of crossed vessels when there are more than four), no patient data |
 
 **WEB sizing** («WEB» tab). From the isolated sac and the neck plane it
 measures the average width (mean of the widest and narrowest caliper in the

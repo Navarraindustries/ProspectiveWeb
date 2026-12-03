@@ -10,6 +10,12 @@ export const NECK_ORIGIN_COLOR: Rgb = [0.85, 0.35, 0.85]; // magenta — punto d
 export const NECK_DOME_COLOR: Rgb = [0.36, 0.85, 0.86];   // cian — ápice del domo
 export const NECK_RIM_COLOR: Rgb = [0.90, 0.45, 0.95];    // violeta — borde del cuello marcado
 
+/* Los tubos translúcidos de la escena. Aquí, y no en Viewer.tsx, para que el
+   test del color del puerto tubular los compare sin arrastrar vtk.js. */
+export const STENT_COLOR: Rgb = [0.55, 0.80, 0.95];      // steel blue — deployed stent
+export const TRAJ_LINE_COLOR: Rgb = [0.55, 0.85, 1.00];  // light blue — approach corridor
+export const CORRIDOR_OPACITY = 0.22;
+
 /** El mismo color en CSS, para la muestra del panel. */
 export function rgbCss([r, g, b]: Rgb): string {
   return `rgb(${Math.round(r * 255)}, ${Math.round(g * 255)}, ${Math.round(b * 255)})`;

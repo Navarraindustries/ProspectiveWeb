@@ -18,7 +18,7 @@ import type { PortPlanRequest, PortResultOut, PortState } from "../../api/types"
 import { cifra, cifraCorta } from "../../lib/numero";
 import { usePlanning } from "../../store/planning";
 import {
-  aNumero, calculadoPara, cilindroDe, claveDe, puertoDesdePlan, rangoProfundidad, type PuertoLocal,
+  aNumero, calculadoPara, cilindroDe, claveDe, planGuardadoEs, puertoDesdePlan, rangoProfundidad, type PuertoLocal,
 } from "../../vtk/puerto";
 import { textoDeMarcado } from "../../vtk/puertoModo";
 import { Button } from "../Button";
@@ -82,6 +82,11 @@ function Fila({ etiqueta, children }: { etiqueta: string; children: React.ReactN
 
 function Resultados({ r }: { r: PortResultOut }) {
   const vox = voxelTexto(r.voxel_mm);
+  // Un cruce sin calibre medible es un trozo de malla más pequeño que lo que la
+  // malla resuelve (a veces un solo vértice): cuenta en el total, porque es lo
+  // que hace negativa la separación, pero no se lista como un vaso con su Ø.
+  const medibles = r.crossed.filter((v) => v.calibre_mm != null);
+  const sinCalibre = r.crossed.filter((v) => v.calibre_mm == null);
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
       <Fila etiqueta="Profundidad (A→B)">{cifra(r.depth_mm)} mm</Fila>
@@ -100,13 +105,22 @@ function Resultados({ r }: { r: PortResultOut }) {
           <Fila etiqueta="Vasos que atraviesa">
             {r.crossed.length === 0
               ? "0"
-              : `${r.crossed.length} · Ø ${cifra(r.crossed[0].calibre_mm)} mm a ${cifra(r.crossed[0].depth_mm)} mm`}
+              : medibles.length > 0
+                ? `${r.crossed.length} · Ø ${cifra(medibles[0].calibre_mm)} mm a ${cifra(medibles[0].depth_mm)} mm`
+                : `${r.crossed.length} · sin calibre medible`}
           </Fila>
-          {r.crossed.slice(1).map((v, i) => (
+          {medibles.slice(1).map((v, i) => (
             <div key={i} style={{ ...mono, fontSize: 12, textAlign: "right" }}>
               Ø {cifra(v.calibre_mm)} mm a {cifra(v.depth_mm)} mm
             </div>
           ))}
+          {sinCalibre.length > 0 && (
+            <div style={{ ...mono, fontSize: 12, textAlign: "right", color: "var(--muted-foreground)" }}
+                 title="Trozos de malla más pequeños que lo que la malla resuelve: cuentan como cruce, pero su calibre no es una medida.">
+              {medibles.length > 0 ? `${sinCalibre.length} sin calibre medible, a ` : "a "}
+              {sinCalibre.map((v) => cifra(v.depth_mm)).join(" · ")} mm
+            </div>
+          )}
         </>
       ) : (
         <>
@@ -155,6 +169,11 @@ export function PortPanel() {
   // El último guardado pedido (en espera, en vuelo o ya respondido): para qué plan
   // y sobre qué estado del store. Si los dos siguen igual, no se pide otra vez.
   const intento = useRef<{ clave: string; estado: PortState | null } | null>(null);
+  // ¿Esta instancia ya mandó algún guardado? Desde entonces la lectura inicial
+  // es de antes de ese guardado, y lo que cuenta es lo que él devuelva.
+  const haGuardado = useRef(false);
+  // El plan para el que ya se repitió un guardado que volvió sin medida.
+  const repetido = useRef<string | null>(null);
 
   // Los campos siguen al store.
   useEffect(() => {
@@ -179,11 +198,27 @@ export function PortPanel() {
     abortar.current?.abort();
     const ctrl = new AbortController();
     abortar.current = ctrl;
+    haGuardado.current = true;
+    // Se avisa al enviar y no solo al volver: plegar el panel deja de escuchar la
+    // respuesta, pero el servidor puede haber escrito ya el plan, y salir no
+    // avisaba. Si el guardado falla, el aviso sobra; es el lado seguro. Si el plan
+    // es el que el servidor ya tiene (solo se rehace la medida), no hay cambio.
+    if (!planGuardadoEs(ultimo.current.puertoEstado, p)) marcarCambios();
     api.savePort(sid, req, ctrl.signal).then((res) => {
       // Solo cuenta la respuesta del último guardado y de esta sesión.
       if (abortar.current !== ctrl || ultimo.current.sessionId !== sid) return;
       const antes = ultimo.current.puertoEstado;
-      if (intento.current?.clave === claveGuardada) intento.current = { clave: claveGuardada, estado: res };
+      // El servidor guarda el plan sin medida si la malla cambió mientras medía.
+      // Lo normal es que el store lo sepa y la regla repita; si no se enteró (la
+      // malla la cambió otra pestaña), se repite aquí, una vez por plan.
+      const sinMedida = !!res.plan && !res.result && res.stale && repetido.current !== claveGuardada;
+      if (res.result) repetido.current = null;
+      if (sinMedida) {
+        repetido.current = claveGuardada;
+        if (intento.current?.clave === claveGuardada) intento.current = null;
+      } else if (intento.current?.clave === claveGuardada) {
+        intento.current = { clave: claveGuardada, estado: res };
+      }
       setPuertoEstado(res);
       setError(null);
       // El puerto solo vive en la sesión del servidor: la guardada es una
@@ -238,7 +273,10 @@ export function PortPanel() {
     if (!sessionId) return;
     let vigente = true;
     api.getPort(sessionId).then((res) => {
-      if (!vigente || !res.plan) return;
+      // Si llega después de un guardado de esta instancia, es de antes: ponerlo
+      // en el store pisaba la medida nueva, volvía a guardar y avisaba de
+      // cambios que no había (la revisión «anterior» era la de esta lectura).
+      if (!vigente || !res.plan || haGuardado.current) return;
       const p = ultimo.current.puerto;
       if (!p.a && !p.b) {
         const guardado = puertoDesdePlan(res.plan);
@@ -259,6 +297,7 @@ export function PortPanel() {
       abortar.current?.abort(); abortar.current = null;
       // Sin esto el montaje siguiente (StrictMode, o desplegar) creería ya pedido un guardado que se acaba de matar.
       intento.current = null;
+      haGuardado.current = false;
     };
   }, [sessionId]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -288,6 +327,8 @@ export function PortPanel() {
     // se calculaba, y para siempre si ese guardado fallaba.
     setPuerto({ ...puerto, origenAcople: "hueso", distanciaAcopleMm: null });
     olvidarMedidaPuerto();
+    // El error era del intento anterior: a la vista, tapaba el «calculando…» de este.
+    setError(null);
     intento.current = null;
     setEmpuje((n) => n + 1);
   };

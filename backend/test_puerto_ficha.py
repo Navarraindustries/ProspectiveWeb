@@ -1,4 +1,5 @@
-"""Ficha dimensional del puerto tubular: una página en PDF, sin datos del paciente.
+"""Ficha dimensional del puerto tubular: una página en PDF (más la lista de
+vasos atravesados cuando no cabe en ella), sin datos del paciente.
 
 Se comprueba el texto que sale en el PDF (lo que lee quien la recibe), la
 geometría en LPS, que no haya veredictos y que el endpoint deje su rastro en la
@@ -45,11 +46,15 @@ def _datos(plan=None, vasos=NO_EVALUADO, a_paciente=None, revision=1) -> dict:
                           espaciado=(0.5, 0.5, 1.0), a_paciente=a_paciente)
 
 
-def _texto(datos: dict, tmp_path) -> str:
+def _paginas(datos: dict, tmp_path) -> list[str]:
     pdf = render_ficha(datos, tmp_path / "ficha.pdf")
-    doc = pymupdf.open(str(pdf))
-    assert doc.page_count == 1
-    return "\n".join(p.get_text() for p in doc)
+    return [p.get_text() for p in pymupdf.open(str(pdf))]
+
+
+def _texto(datos: dict, tmp_path) -> str:
+    paginas = _paginas(datos, tmp_path)
+    assert len(paginas) == 1
+    return paginas[0]
 
 
 def _sin_espacios(t: str) -> str:
@@ -108,18 +113,50 @@ def test_acople_a_mano_no_lleva_el_rotulo(tmp_path):
     assert "estimado sobre el hueso" not in t
 
 
-def test_mas_de_cuatro_vasos_resume_el_resto_en_una_pagina(tmp_path):
-    vasos = ResultadoVasos(
+def _vasos_atravesados(n: int) -> ResultadoVasos:
+    return ResultadoVasos(
         evaluado=True, separacion_min_mm=-1.5, punto=(0.0, 0.0, 17.0), profundidad_mm=5.0,
         estado="interseccion", resolucion_malla_mm=0.4,
-        atravesados=tuple(VasoAtravesado(5.0 * (i + 1), 1.2, 101 + i) for i in range(7)))
+        atravesados=tuple(VasoAtravesado(5.0 * (i + 1), 1.2, 101 + i) for i in range(n)))
+
+
+def test_hasta_cuatro_vasos_caben_en_la_pagina(tmp_path):
     # El peor caso para el tamaño: acople del hueso (una fila más) y geometría LPS.
-    t = _texto(_datos(plan=_plan_hueso(), vasos=vasos, a_paciente=np.eye(4)), tmp_path)   # una página
-    assert "y 3 más" in t
+    t = _texto(_datos(plan=_plan_hueso(), vasos=_vasos_atravesados(4), a_paciente=np.eye(4)), tmp_path)
     for vertices in ("101", "102", "103", "104"):
         assert vertices in t, vertices
+    assert "más" not in t
+
+
+def test_con_mas_de_cuatro_vasos_la_lista_entera_va_en_la_pagina_siguiente(tmp_path):
+    # La primera página no crece (el esquema y las cautelas siguen en ella), pero
+    # la ficha no puede callarse vasos que el eje atraviesa.
+    datos = _datos(plan=_plan_hueso(), vasos=_vasos_atravesados(7), a_paciente=np.eye(4))
+    primera, segunda = _paginas(datos, tmp_path)
+    assert "y 3 más: la lista completa está en la página 2" in _sin_espacios(primera)
+    assert "Cautelas" in primera
+    for vertices in ("101", "102", "103", "104"):
+        assert vertices in primera, vertices
     for vertices in ("105", "106", "107"):
-        assert vertices not in t, vertices
+        assert vertices not in primera, vertices
+    assert "Vasos atravesados (7)" in _sin_espacios(segunda)
+    assert datos["codigo"] in segunda   # una hoja suelta dice de qué ficha es
+    assert "página 2" in _sin_espacios(segunda)
+    for i in range(7):
+        assert str(101 + i) in segunda, i
+
+
+def test_una_lista_muy_larga_sigue_en_mas_paginas_con_su_encabezado(tmp_path):
+    datos = _datos(vasos=_vasos_atravesados(150))
+    paginas = _paginas(datos, tmp_path)
+    assert len(paginas) >= 3
+    anexo = "\n".join(paginas[1:])
+    for i in (0, 74, 149):
+        assert str(101 + i) in anexo, i
+    for n, pagina in enumerate(paginas[1:], 2):
+        assert "Profundidad desde A (mm)" in pagina   # el encabezado se repite
+        # Cada hoja del anexo dice de qué ficha es y qué página es.
+        assert f"{datos['codigo']} · página {n}" in _sin_espacios(pagina), n
 
 
 def test_sin_vasos(tmp_path):

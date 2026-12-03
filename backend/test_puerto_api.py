@@ -254,6 +254,156 @@ class TestGuardadosSolapados:
         assert client.get(f"/api/port/{sid}").json()["plan"] is None
 
 
+class TestInvalidarConUnGuardadoEnVuelo:
+    """Cambiar de serie o de malla no espera al guardado que está midiendo: lo
+    que ese guardado escriba después no puede deshacer la invalidación."""
+
+    @staticmethod
+    def _a_mitad_de_medir(monkeypatch, hacer):
+        """Ejecuta `hacer(sid)` cuando el guardado ya leyó la malla y aún no escribió."""
+        import routers.puerto as rp
+
+        original = rp._resultado
+
+        def medir(session_id, plan, espaciado):
+            resultado = original(session_id, plan, espaciado)
+            hacer(session_id)
+            return resultado
+
+        monkeypatch.setattr(rp, "_resultado", medir)
+
+    def test_cambiar_de_serie_mientras_mide_no_resucita_el_plan(self, monkeypatch):
+        import routers.puerto as rp
+
+        sid = _sesion_con_vaso_cruzado()
+        self._a_mitad_de_medir(monkeypatch, rp.clear_port)
+        assert _guardar(sid).status_code == 200
+        s = client.get(f"/api/port/{sid}").json()
+        assert s["plan"] is None and s["result"] is None
+
+    def test_cambiar_la_malla_mientras_mide_conserva_el_plan_y_descarta_esa_medida(self, monkeypatch):
+        import routers.puerto as rp
+
+        sid = _sesion_con_vaso_cruzado()
+        self._a_mitad_de_medir(monkeypatch, rp.clear_port_result)
+        devuelto = _guardar(sid, inner_diameter_mm=12).json()
+        # La respuesta tampoco trae la medida: era de la malla de antes.
+        assert devuelto["result"] is None and devuelto["stale"] is True
+        s = client.get(f"/api/port/{sid}").json()
+        assert s["plan"]["inner_diameter_mm"] == 12   # el plan es del cirujano y se queda
+        assert s["result"] is None and s["stale"] is True
+        assert s["revision"] == 1
+
+    def test_un_guardado_que_entro_antes_de_cambiar_de_serie_no_escribe(self):
+        import routers.puerto as rp
+        from models.puerto import PortPlanRequest
+
+        sid = create_session()
+        turno = rp._turno()
+        rp.clear_port(sid)
+        rp._guardar(sid, PortPlanRequest.model_validate(_plan(inner_diameter_mm=12)), turno)
+        assert client.get(f"/api/port/{sid}").json()["plan"] is None
+
+    def test_un_guardado_que_entro_antes_de_cambiar_la_malla_guarda_el_plan_sin_medida(self):
+        import routers.puerto as rp
+        from models.puerto import PortPlanRequest
+
+        sid = _sesion_con_vaso_cruzado()
+        _guardar(sid)
+        turno = rp._turno()
+        rp.clear_port_result(sid)
+        rp._guardar(sid, PortPlanRequest.model_validate(_plan(inner_diameter_mm=12)), turno)
+        s = client.get(f"/api/port/{sid}").json()
+        assert s["plan"]["inner_diameter_mm"] == 12   # no se pierde lo que el cirujano cambió
+        assert s["result"] is None and s["stale"] is True
+
+    def test_el_guardado_que_entra_despues_de_cambiar_la_malla_mide(self):
+        import routers.puerto as rp
+
+        sid = _sesion_con_vaso_cruzado()
+        _guardar(sid)
+        rp.clear_port_result(sid)
+        s = _guardar(sid).json()
+        assert s["result"] is not None and s["result"]["vessels_evaluated"] is True
+        assert s["stale"] is False
+
+    def test_un_quitar_que_entro_antes_no_borra_el_plan_guardado_despues(self):
+        import routers.puerto as rp
+
+        sid = create_session()
+        _guardar(sid)
+        turno = rp._turno()            # «Quitar» entra…
+        _guardar(sid, inner_diameter_mm=12)   # …y un guardado posterior escribe antes
+        habia, _ = rp._quitar(sid, turno, respetar_posteriores=True)
+        assert habia is False          # no quitó nada: tampoco deja bloque en la auditoría
+        assert client.get(f"/api/port/{sid}").json()["plan"]["inner_diameter_mm"] == 12
+
+    def test_cambiar_de_serie_quita_el_plan_aunque_haya_un_guardado_posterior(self):
+        import routers.puerto as rp
+
+        sid = create_session()
+        turno = rp._turno()            # el cambio de serie entra…
+        _guardar(sid)                  # …y un guardado posterior escribe antes
+        rp._quitar(sid, turno)         # sin `respetar_posteriores`: los puntos son de otro volumen
+        assert client.get(f"/api/port/{sid}").json()["plan"] is None
+
+    def test_invalidar_no_espera_al_guardado_que_esta_midiendo(self, monkeypatch):
+        """Preprocesar invalida con el cerrojo del volumen cogido, y el guardado
+        pide ese cerrojo con el del puerto cogido: si invalidar esperase al del
+        puerto, los dos se quedarían esperándose. Con dos hilos de verdad: el
+        cerrojo es reentrante y en un solo hilo esto no se vería."""
+        import threading
+
+        import routers.puerto as rp
+        from models.puerto import PortPlanRequest
+
+        original = rp._resultado
+        midiendo, seguir = threading.Event(), threading.Event()
+
+        def parado(session_id, plan, espaciado):
+            resultado = original(session_id, plan, espaciado)
+            midiendo.set()
+            assert seguir.wait(10)
+            return resultado
+
+        monkeypatch.setattr(rp, "_resultado", parado)
+        sid = _sesion_con_vaso_cruzado()
+        guardado = threading.Thread(
+            target=rp.set_port, args=(sid, PortPlanRequest.model_validate(_plan(inner_diameter_mm=12))))
+        guardado.start()
+        try:
+            assert midiendo.wait(10)
+            for invalidar in (rp.clear_port_result, rp.clear_port):
+                hilo = threading.Thread(target=invalidar, args=(sid,))
+                hilo.start()
+                hilo.join(5)
+                assert not hilo.is_alive(), f"{invalidar.__name__} se quedó esperando al guardado"
+            # Tampoco una lectura: el GET no espera a que acabe de medir.
+            lectura = threading.Thread(target=rp.get_port, args=(sid,))
+            lectura.start()
+            lectura.join(5)
+            assert not lectura.is_alive()
+        finally:
+            seguir.set()
+            guardado.join(10)
+        assert not guardado.is_alive()
+        # La serie cambió mientras medía: ese guardado no dejó nada.
+        assert client.get(f"/api/port/{sid}").json()["plan"] is None
+
+    def test_quitar_el_plan_no_lo_resucita_un_guardado_que_estaba_midiendo(self, monkeypatch):
+        sid = _sesion_con_vaso_cruzado()
+        _guardar(sid)
+
+        def quitar(session_id):
+            import routers.puerto as rp
+            # Como el «Quitar» del panel (`delete_port`).
+            rp._quitar(session_id, rp._turno(), respetar_posteriores=True)
+
+        self._a_mitad_de_medir(monkeypatch, quitar)
+        _guardar(sid, inner_diameter_mm=12)
+        assert client.get(f"/api/port/{sid}").json()["plan"] is None
+
+
 def _medico() -> tuple[int, TestClient]:
     nombre = f"med-{uuid.uuid4().hex[:8]}"
     db = SessionLocal()

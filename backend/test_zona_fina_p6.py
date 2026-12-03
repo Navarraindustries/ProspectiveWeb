@@ -202,6 +202,18 @@ class TestEndpoint:
         p = client.get(f"/api/perforators/{sid}").json()
         assert p["neck_detail_radius_mm"] == 8 and p["neck_detail_available"]
 
+    def test_descarta_la_medida_del_puerto_tubular_y_conserva_el_plan(self, client):
+        # La morfometría se queda, pero la malla gana ramas finas: la separación
+        # del puerto a los vasos se midió sin ellas.
+        sid, _ = _sesion()
+        plan = {"a": {"x": 0, "y": 0, "z": 42}, "b": {"x": 0, "y": 0, "z": 0}}
+        antes = client.post(f"/api/port/{sid}", json=plan).json()
+        assert antes["result"] is not None and antes["stale"] is False
+        assert client.post(f"/api/mesh-neck-detail/{sid}", json={"radius_mm": 8}).status_code == 200
+        despues = client.get(f"/api/port/{sid}").json()
+        assert despues["plan"] == antes["plan"]
+        assert despues["result"] is None and despues["stale"] is True
+
     def test_rehacerla_otra_vez_no_cuenta_como_edicion(self, client):
         """Con otro radio se rehace desde la máscara, sin recortar por cercanía."""
         sid, _ = _sesion()

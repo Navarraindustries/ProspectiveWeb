@@ -68,12 +68,24 @@ NOTE_KEY = "port.dock_note"
 
 # Abortar el `fetch` en el navegador no para el hilo que ya está midiendo: dos
 # guardados del mismo puerto pueden coincidir aquí, y sin orden ganaba el que
-# acababa último (el plan viejo, si su malla tardaba más). Cada guardado o
-# borrado toma un turno al entrar y trabaja bajo el cerrojo del puerto de su
-# sesión; uno que entró antes que el último escrito ya no escribe.
+# acababa último (el plan viejo, si su malla tardaba más). Cada guardado toma
+# un turno al entrar y mide bajo el cerrojo del puerto de su sesión; uno que
+# entró antes que el último escrito ya no escribe.
+#
+# Cambiar de serie o de malla también invalida, y lo hace desde otra ruta que no
+# puede esperar a ese cerrojo: preprocesar llega aquí con el del volumen cogido,
+# y el guardado pide el del volumen con el del puerto cogido. Por eso toman
+# turno, igual que un guardado, y solo cogen el cerrojo corto `_HOJA`, bajo el
+# que se lee y se escribe el estado y nunca se pide otro cerrojo. El guardado
+# vuelve a mirar los turnos al escribir, ya con la malla medida:
+#   - si entró antes de que se quitara el plan (otra serie, «Quitar»), no escribe;
+#   - si entró antes de que la malla cambiara, guarda el plan —es del cirujano—
+#     sin la medida, que pudo hacerse sobre la malla de antes.
 _RECURSO = "port"
+_HOJA = "port.estado"
 _TURNOS = itertools.count(1)
 _ESCRITO: dict[str, int] = {}
+_MEDIDA_DESCARTADA: dict[str, int] = {}
 _TURNOS_GUARDA = threading.Lock()
 
 
@@ -177,14 +189,19 @@ def _revision(session_id: str) -> int:
 
 
 def _estado(session_id: str) -> PortState:
-    crudo = read_state(session_id, PLAN_KEY, "")
+    # Cuatro lecturas del mismo fichero: bajo el cerrojo con el que se escribe,
+    # para no juntar el plan de un guardado con el resultado de otro.
+    with cerrojo_de_sesion(session_id, _HOJA):
+        crudo = read_state(session_id, PLAN_KEY, "")
+        crudo_res = read_state(session_id, RESULT_KEY, "")
+        revision = _revision(session_id)
+        nota = read_state(session_id, NOTE_KEY, "")
     plan = PortPlanRequest.model_validate_json(crudo) if crudo else None
-    crudo_res = read_state(session_id, RESULT_KEY, "")
     result = PortResultOut.model_validate_json(crudo_res) if crudo_res else None
     return PortState(
-        plan=plan, revision=_revision(session_id) if plan else 0, result=result,
+        plan=plan, revision=revision if plan else 0, result=result,
         stale=plan is not None and result is None and _hay_malla(session_id),
-        dock_note=read_state(session_id, NOTE_KEY, "") if plan else "",
+        dock_note=nota if plan else "",
     )
 
 
@@ -195,15 +212,42 @@ def stored_port(session_id: str) -> dict | None:
 
 
 def clear_port_result(session_id: str) -> None:
-    """Descarta la medida (la malla cambió); el plan se queda: es del cirujano."""
-    write_states(session_id, {RESULT_KEY: ""})
+    """Descarta la medida (la malla cambió); el plan se queda: es del cirujano.
+
+    Se llama con la malla nueva ya escrita: un guardado que entre después la
+    lee; uno que entró antes no se sabe cuál leyó, y su medida no se guarda.
+    """
+    turno = _turno()
+    with cerrojo_de_sesion(session_id, _HOJA):
+        # La marca antes de escribir: si el fichero no se deja escribir, el
+        # guardado en vuelo tampoco debe dejar su medida.
+        _MEDIDA_DESCARTADA[session_id] = max(turno, _MEDIDA_DESCARTADA.get(session_id, 0))
+        write_states(session_id, {RESULT_KEY: ""})
+
+
+def _quitar(session_id: str, turno: int, *, respetar_posteriores: bool = False) -> tuple[bool, int]:
+    """Quita el plan y su medida. Devuelve si quitó un plan y la revisión que tenía.
+
+    Con `respetar_posteriores` (el «Quitar» del panel) no borra lo que escribió
+    un guardado que entró después: ese plan es más nuevo que la orden de quitar.
+    Cambiar de serie quita siempre, porque los puntos son de otro volumen.
+    """
+    with cerrojo_de_sesion(session_id, _HOJA):
+        if respetar_posteriores and _superado(session_id, turno):
+            return False, _revision(session_id)
+        habia_plan = read_state(session_id, PLAN_KEY, "") != ""
+        revision = _revision(session_id)
+        # La revisión NO se reinicia: va en el código de la ficha, y tras quitar un
+        # plan y guardar otro no puede repetirse «r1» para un plan distinto. Sin plan
+        # el GET sigue diciendo 0 (ver `_estado`); el siguiente guardado continúa la cuenta.
+        _apuntar(session_id, turno)   # antes de escribir, como en `clear_port_result`
+        write_states(session_id, {PLAN_KEY: "", RESULT_KEY: "", NOTE_KEY: ""})
+    return habia_plan, revision
 
 
 def clear_port(session_id: str) -> None:
-    # La revisión NO se reinicia: va en el código de la ficha, y tras quitar un
-    # plan y guardar otro no puede repetirse «r1» para un plan distinto. Sin plan
-    # el GET sigue diciendo 0 (ver `_estado`); el siguiente guardado continúa la cuenta.
-    write_states(session_id, {PLAN_KEY: "", RESULT_KEY: "", NOTE_KEY: ""})
+    """Quita el plan (la serie cambió: A y B eran puntos de otro volumen)."""
+    _quitar(session_id, _turno())
 
 
 def _guardar(session_id: str, req: PortPlanRequest, turno: int) -> PortState:
@@ -224,16 +268,22 @@ def _guardar(session_id: str, req: PortPlanRequest, turno: int) -> PortState:
         except PlanInvalido as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
-        nuevo = req.model_dump_json()
-        revision = _revision(session_id)
-        if nuevo != read_state(session_id, PLAN_KEY, ""):
-            revision += 1
-        write_states(session_id, {
-            PLAN_KEY: nuevo, RESULT_KEY: resultado.model_dump_json(),
-            REVISION_KEY: str(revision), NOTE_KEY: nota,
-        })
-        _apuntar(session_id, turno)
-        return _estado(session_id)
+        with cerrojo_de_sesion(session_id, _HOJA):
+            # Medir tarda; mientras, pudo cambiar la serie o la malla (ver arriba).
+            if _superado(session_id, turno):
+                return _estado(session_id)
+            medida_vigente = turno > _MEDIDA_DESCARTADA.get(session_id, 0)
+            nuevo = req.model_dump_json()
+            revision = _revision(session_id)
+            if nuevo != read_state(session_id, PLAN_KEY, ""):
+                revision += 1
+            write_states(session_id, {
+                PLAN_KEY: nuevo,
+                RESULT_KEY: resultado.model_dump_json() if medida_vigente else "",
+                REVISION_KEY: str(revision), NOTE_KEY: nota,
+            })
+            _apuntar(session_id, turno)
+            return _estado(session_id)
 
 
 @router.post("/{session_id}", response_model=PortState, summary="Guardar el puerto tubular y medirlo")
@@ -264,11 +314,7 @@ def delete_port(
 ) -> PortState:
     turno = _turno()
     _comprobar(session_id)
-    with cerrojo_de_sesion(session_id, _RECURSO):
-        habia_plan = read_state(session_id, PLAN_KEY, "") != ""
-        revision = _revision(session_id)
-        clear_port(session_id)
-        _apuntar(session_id, turno)
+    habia_plan, revision = _quitar(session_id, turno, respetar_posteriores=True)
     if habia_plan:
         _auditar(db, current_user, session_id, ACT_PORT_PLAN_DELETED, {"revision": revision})
     return _estado(session_id)

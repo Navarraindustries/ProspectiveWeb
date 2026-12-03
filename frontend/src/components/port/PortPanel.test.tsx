@@ -595,6 +595,68 @@ describe("PortPanel: cambios sin guardar", () => {
     expect(api.clearPort).toHaveBeenCalledWith("s1");
     expect(visto!.dirty).toBe(true);
   });
+
+  it("plegar el panel con el guardado ya enviado no pierde el aviso: el servidor puede haberlo escrito", async () => {
+    api.savePort.mockImplementation(() => new Promise(() => { /* la respuesta no llega a esta instancia */ }));
+    montar({});
+    await pasar(0);
+    act(() => visto!.markSaved());
+    await pasar(400);
+    expect(api.savePort).toHaveBeenCalledTimes(1);
+    act(() => plegar(false));
+    expect(visto!.dirty).toBe(true);
+  });
+
+  it("si el servidor devuelve el plan sin medida (la malla cambió mientras medía), se mide otra vez, una sola", async () => {
+    // Sin esto el panel se quedaba en «calculando…» con nada en vuelo.
+    api.savePort.mockImplementationOnce(eco({ result: null, stale: true }));
+    api.savePort.mockImplementation(eco());
+    montar({});
+    await pasar(400);
+    expect(api.savePort).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("calculando…")).toBeInTheDocument();
+    await pasar(400);
+    expect(api.savePort).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText("calculando…")).toBeNull();
+    expect(screen.getByText(/42,0 mm/)).toBeInTheDocument();
+  });
+
+  it("si el servidor sigue sin dar la medida, no se entra en bucle", async () => {
+    api.savePort.mockImplementation(eco({ result: null, stale: true }));
+    montar({});
+    await pasar(400);
+    await pasar(400);
+    await pasar(2000);
+    expect(api.savePort).toHaveBeenCalledTimes(2);
+  });
+
+  it("guardar un plan que el servidor ya tiene (solo falta la medida) no marca cambios al enviarlo", async () => {
+    api.getPort.mockResolvedValue(estado({ result: null, stale: true }, { ...PLAN, inner_diameter_mm: 12 }));
+    api.savePort.mockImplementation(() => new Promise(() => { /* en vuelo */ }));
+    montar({});
+    await pasar(0);
+    act(() => visto!.markSaved());
+    await pasar(400);
+    expect(api.savePort).toHaveBeenCalledTimes(1);
+    expect(visto!.dirty).toBe(false);
+  });
+
+  it("una lectura inicial lenta, que llega después de un guardado, no lo pisa ni marca cambios de más", async () => {
+    let llegar: (s: PortState) => void = () => {};
+    api.getPort.mockImplementation(() => new Promise<PortState>((ok) => { llegar = ok; }));
+    api.savePort.mockImplementation(eco({ revision: 5 }));
+    montar({});
+    await pasar(400);
+    expect(api.savePort).toHaveBeenCalledTimes(1);
+    act(() => visto!.markSaved());
+    // Lo que había en el servidor cuando se pidió: otro plan, una revisión menos.
+    await act(async () => { llegar(estado({ revision: 4 }, { ...PLAN, inner_diameter_mm: 20 })); });
+    await pasar(400);
+    expect(visto!.puertoEstado?.revision).toBe(5);
+    expect(visto!.puerto.diametroInteriorMm).toBe(12);
+    expect(api.savePort).toHaveBeenCalledTimes(1);
+    expect(visto!.dirty).toBe(false);
+  });
 });
 
 describe("PortPanel: acople propuesto desde el hueso", () => {
@@ -655,14 +717,40 @@ describe("PortPanel: lo propuesto y lo tecleado no se confunden", () => {
     expect(visto?.puerto.distanciaAcopleMm).toBeNull();
   });
 
-  it("un vaso sin calibre medible sale con raya, no con una cifra", async () => {
+  it("los cruces sin calibre medible cuentan en el total y van aparte, sin cifra de calibre", async () => {
     api.savePort.mockImplementation(eco({ result: resultado({ crossed: [
-      { depth_mm: 12, calibre_mm: null, vertices: 3 },
+      { depth_mm: 12, calibre_mm: null, vertices: 1 },
       { depth_mm: 20, calibre_mm: 1.7, vertices: 50 },
+      { depth_mm: 26, calibre_mm: null, vertices: 3 },
+      { depth_mm: 31, calibre_mm: 2.4, vertices: 80 },
     ] }) }));
     montar({});
     await pasar(400);
-    expect(screen.getByText("2 · Ø — mm a 12,0 mm")).toBeInTheDocument();
-    expect(screen.getByText("Ø 1,7 mm a 20,0 mm")).toBeInTheDocument();
+    expect(screen.getByText("4 · Ø 1,7 mm a 20,0 mm")).toBeInTheDocument();
+    expect(screen.getByText("Ø 2,4 mm a 31,0 mm")).toBeInTheDocument();
+    expect(screen.getByText("2 sin calibre medible, a 12,0 · 26,0 mm")).toBeInTheDocument();
+    expect(screen.queryByText(/Ø —/)).toBeNull();
+  });
+
+  it("si ningún cruce tiene calibre medible, el total sigue a la vista: no se lee «0»", async () => {
+    api.savePort.mockImplementation(eco({ result: resultado({ crossed: [
+      { depth_mm: 12, calibre_mm: null, vertices: 1 },
+      { depth_mm: 26, calibre_mm: null, vertices: 2 },
+    ] }) }));
+    montar({});
+    await pasar(400);
+    expect(screen.getByText("2 · sin calibre medible")).toBeInTheDocument();
+    expect(screen.getByText("a 12,0 · 26,0 mm")).toBeInTheDocument();
+  });
+
+  it("repetir «Proponer» tras un fallo quita el error de la vista mientras se vuelve a calcular", async () => {
+    api.savePort.mockRejectedValueOnce(new ApiError(500, "No se pudo medir el puerto"));
+    api.savePort.mockImplementation(() => new Promise(() => { /* en vuelo */ }));
+    montar({});
+    await pasar(400);
+    expect(screen.getByRole("alert")).toHaveTextContent("No se pudo medir el puerto");
+    fireEvent.click(screen.getByRole("button", { name: "Proponer desde el hueso" }));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByText("calculando…")).toBeInTheDocument();
   });
 });

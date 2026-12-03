@@ -26,7 +26,7 @@ const ZONA: Record<number, string> = { 1: "alta", 2: "media", 3: "baja" };
 export function PerforatorsPanel() {
   const {
     sessionId, setPerforators, visiblePerforators, togglePerforator, setVisiblePerforators,
-    segmentation, setSegmentation,
+    segmentation, setSegmentation, olvidarMedidaPuerto,
   } = usePlanning();
   const [result, setResult] = useState<PerforatorsResult | null>(null);
   // Dos fallos distintos: «sin-malla» (el 422 del servidor: aún no hay nada que
@@ -50,6 +50,9 @@ export function PerforatorsPanel() {
       if (segmentation) {
         setSegmentation({ ...segmentation, mesh_url: r.mesh_url, vertices: r.vertices, faces: r.faces });
       }
+      // La morfometría se queda, pero la malla gana ramas finas: la separación del
+      // puerto tubular a los vasos se midió sin ellas (el servidor ya la descartó).
+      olvidarMedidaPuerto();
       // «de Morfometría» y no «medido»: ese cuello puede ser la estimación
       // automática del saco, sin que nadie lo haya marcado.
       const donde = r.neck_source === "morfometria" ? "del cuello de Morfometría" : "del candidato elegido";

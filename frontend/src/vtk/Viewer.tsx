@@ -70,7 +70,7 @@ import { cameraMayMove, focusOnPointerDown, refocusAfterHide } from "./pointerFo
 import { hudCandidateLine, hudManualTag } from "./hudCandidate";
 import { candidateNameAt } from "../components/planning/detectCopy";
 // Cuello, ápice y borde: el panel de Morfometría pinta la misma muestra (F1-153).
-import { NECK_DOME_COLOR, NECK_ORIGIN_COLOR, NECK_RIM_COLOR } from "./markerColors";
+import { CORRIDOR_OPACITY, NECK_DOME_COLOR, NECK_ORIGIN_COLOR, NECK_RIM_COLOR, STENT_COLOR, TRAJ_LINE_COLOR } from "./markerColors";
 import { planeOutlines, polygonCentroid, type PlaneOutline } from "./planeOutlines";
 import { measureDial } from "./measureDial";
 import { indexFromDrag, planeAxis, planeHandles } from "./planeHandles";
@@ -157,7 +157,6 @@ export const COVERAGE_NOISE_PP = 2;
 const FOLLOWUP_GHOST_COLOR: Vector3 = [0.98, 0.62, 0.20]; // naranja — saco del estudio anterior
 const DEVICE_COLOR: Vector3 = [0.92, 0.82, 0.45];     // warm gold — placed clip
 const COIL_COLOR: Vector3 = [0.85, 0.55, 0.85];       // orchid — packed coils
-const STENT_COLOR: Vector3 = [0.55, 0.80, 0.95];      // steel blue — deployed stent
 const DEVICE_LABEL: Record<"clips" | "coils" | "stent", string> = {
   clips: "clips", coils: "coils", stent: "stent",
 };
@@ -209,7 +208,6 @@ const CROP_CENTER_COLOR: Vector3 = [0.98, 0.60, 0.20]; // orange — crop ROI ce
 const LESION_MARK_COLOR: Vector3 = [0.95, 0.25, 0.55]; // magenta — lesión marcada a mano
 const TRAJ_ENTRY_COLOR: Vector3 = [0.40, 0.80, 1.00];  // sky blue — approach entry
 const TRAJ_TARGET_COLOR: Vector3 = [0.97, 0.32, 0.29]; // red — approach target
-const TRAJ_LINE_COLOR: Vector3 = [0.55, 0.85, 1.00];   // light blue — approach corridor
 /** El radio del corredor de trabajo que mide el backend (`DEFAULT_CORRIDOR_RADIUS_MM`). */
 const CORRIDOR_RADIUS_MM = 5;
 const MO_NECK_COLOR: Vector3 = [0.20, 0.75, 1.00];     // sky blue — neck ring/marker
@@ -1471,11 +1469,12 @@ export function ViewerWorkspace({ step }: { step: string }) {
     return () => cancelAnimationFrame(raf);
   }, [morphometry, step]);
 
-  // El puerto tubular en la escena: cilindro, A/B/C y holgura mínima; el contorno
-  // del acople va aparte (no es un plano de corte y no lleva asa).
+  // El puerto tubular en la escena: cilindro, A/B/C y holgura mínima; los aros
+  // del acople y de la boca van aparte (no son planos de corte y no llevan asa).
   const escenaPuerto = useMemo(() => escenaDelPuerto(puerto, puertoEstado), [puerto, puertoEstado]);
   const contornoPuerto = useMemo<PlaneOutline[]>(
-    () => (escenaPuerto.contornoAcople ? [{ plane: "axial", corners: escenaPuerto.contornoAcople, color: hexToRgb01(PUERTO_HEX) }] : []),
+    () => [escenaPuerto.contornoAcople, escenaPuerto.contornoBoca].filter((c): c is Vec3[] => c !== null)
+      .map((corners) => ({ plane: "axial" as const, corners, color: hexToRgb01(PUERTO_HEX) })),
     [escenaPuerto],
   );
   const planesConPuerto = useMemo(() => (contornoPuerto.length ? [...planes, ...contornoPuerto] : planes), [planes, contornoPuerto]);
@@ -1589,7 +1588,7 @@ export function ViewerWorkspace({ step }: { step: string }) {
     // que hace que el ensayo de colocación enseñe la maniobra y no una flecha.
     if (trajEntry && trajTarget) {
       out.push({ a: trajEntry, b: trajTarget, color: TRAJ_LINE_COLOR,
-                 radiusMm: CORRIDOR_RADIUS_MM, opacity: 0.22 });
+                 radiusMm: CORRIDOR_RADIUS_MM, opacity: CORRIDOR_OPACITY });
     }
     if (overlay) out.push(...overlay.lines);
     out.push(...escenaPuerto.lines);
@@ -1635,8 +1634,9 @@ export function ViewerWorkspace({ step }: { step: string }) {
       ...candidateLabels,
       ...annotations.filter((a) => a.visible && a.points.length > 0)
         .map((a) => ({ pos: labelAnchor(a), text: labelFor(a, false), color: ANNOTATION_HEX[a.kind] })),
+      ...escenaPuerto.labels,
     ],
-    [candidateLabels, annotations],
+    [candidateLabels, annotations, escenaPuerto],
   );
 
   // Translucent preview of the crop ROI so the user SEES what will be kept

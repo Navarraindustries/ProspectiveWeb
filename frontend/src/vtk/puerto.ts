@@ -27,9 +27,11 @@ const LARGO_MIN_MM = 1;
 // Generatrices con las que se aproxima el cilindro: con 48 el polígono pierde un 0,2 % de área.
 const GENERATRICES = 48;
 const EPS = 1e-9;
-// El azul claro del corredor quirúrgico (TRAJ_LINE_COLOR en Viewer): ningún tipo de
-// anotación lo usa, así que el puerto no se confunde con ellas; el relleno va al 20 %.
-export const PUERTO_HEX = "#8cd9ff";
+// Lima: el único tono libre de la escena. Empezó con el azul claro del corredor
+// quirúrgico, y con los dos a la vista eran dos tubos translúcidos iguales (y el
+// stent desplegado, un tercero). Lejos del dorado del clip, del ámbar de los
+// avisos y de los verdes del saco y del HUD; el relleno en los cortes va al 20 %.
+export const PUERTO_HEX = "#c8f560";
 const MARCA_R = 4;
 const TEXT_DX = 6, TEXT_DY = -6;
 
@@ -236,7 +238,13 @@ function claveDePlan(pl: PortPlanRequest): string {
  *  que el servidor devolvió junto a él: un resultado de otro plan (o ya quitado
  *  porque cambió la malla) no se enseña como vigente, ni en el panel ni en el 3D. */
 export function calculadoPara(e: PortState | null, p: PuertoLocal): boolean {
-  return !!e?.result && !!e.plan && claveDePlan(e.plan) === claveDe(p);
+  return !!e?.result && planGuardadoEs(e, p);
+}
+
+/** ¿El plan que el servidor dijo tener es este puerto? Sin mirar si hay medida:
+ *  guardarlo otra vez solo la rehace, no cambia nada de lo guardado. */
+export function planGuardadoEs(e: PortState | null, p: PuertoLocal): boolean {
+  return !!e?.plan && claveDePlan(e.plan) === claveDe(p);
 }
 
 /** El plan que guarda el servidor, de vuelta a lo que edita el panel. */

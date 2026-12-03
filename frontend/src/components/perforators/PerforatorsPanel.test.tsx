@@ -10,11 +10,15 @@ import { useEffect, type ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const perforators = vi.fn();
-vi.mock("../../api/client", () => ({ api: { perforators: (...a: unknown[]) => perforators(...a) } }));
+const meshNeckDetail = vi.fn();
+vi.mock("../../api/client", () => ({ api: {
+  perforators: (...a: unknown[]) => perforators(...a),
+  meshNeckDetail: (...a: unknown[]) => meshNeckDetail(...a),
+} }));
 
 import { PerforatorsPanel } from "./PerforatorsPanel";
 import { PlanningProvider, usePlanning } from "../../store/planning";
-import type { PerforatorsResult } from "../../api/types";
+import type { PerforatorsResult, PortState } from "../../api/types";
 
 const result: PerforatorsResult = {
   candidates: [
@@ -53,6 +57,43 @@ beforeEach(() => {
   perforators.mockReset();
   perforators.mockResolvedValue(result);
 });
+
+describe("afinar la zona del cuello", () => {
+  it("rehace la malla: la medida del puerto tubular deja de valer y su plan se queda", async () => {
+    perforators.mockResolvedValue({ ...result, neck_detail_available: true });
+    meshNeckDetail.mockResolvedValue({
+      mesh_url: "/m2.vtp", vertices: 10, faces: 20, neck_source: "morfometria", radius_mm: 10,
+      added_vertices: 5, branches_in_zone_before: 1, branches_in_zone: 2,
+    });
+    const visto: { puertoEstado?: PortState | null } = {};
+    function Puerto() {
+      const { puertoEstado, setPuertoEstado } = usePlanning();
+      useEffect(() => {
+        setPuertoEstado({ plan: { a: { x: 0, y: 0, z: 1 }, b: { x: 0, y: 0, z: 9 } }, revision: 3,
+                          result: { depth_mm: 8 }, stale: false, dock_note: "" } as unknown as PortState);
+      }, []); // eslint-disable-line react-hooks/exhaustive-deps
+      visto.puertoEstado = puertoEstado;
+      return null;
+    }
+    render(
+      <PlanningProvider>
+        <Puerto />
+        <Sesion><PerforatorsPanel /></Sesion>
+      </PlanningProvider>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: /cuello/i }));
+    await waitFor(() => expect(meshNeckDetail).toHaveBeenCalled());
+    await waitFor(() => expect(visto.puertoEstado?.result).toBeNull());
+    expect(visto.puertoEstado?.plan).not.toBeNull();
+    expect(visto.puertoEstado?.revision).toBe(3);
+  });
+});
+
+function Sesion({ children }: { children: ReactNode }) {
+  const { sessionId, setSession } = usePlanning();
+  useEffect(() => { if (!sessionId) setSession("s1"); }, [sessionId, setSession]);
+  return <>{children}</>;
+}
 
 describe("cómo se nombra lo que se ha encontrado", () => {
   it("no promete perforantes, que la imagen no resuelve", async () => {

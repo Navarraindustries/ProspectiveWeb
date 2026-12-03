@@ -1,4 +1,5 @@
-"""Ficha dimensional del puerto tubular: una página en PDF, solo cifras.
+"""Ficha dimensional del puerto tubular: una página en PDF, solo cifras (y, con
+más de cuatro vasos atravesados, la lista entera en las páginas siguientes).
 
 Es lo que se enseña o se manda a quien deba conocer las dimensiones del puerto
 (un colega, quien estudie el diseño), no un plano para fabricar. Por eso no
@@ -34,7 +35,8 @@ SIN_GEOMETRIA = "geometría de la serie no disponible"
 SIN_ACOPLE = "acople sin definir"
 # La distancia propuesta (diseño 5.3) no puede leerse como una medida a mano.
 DESDE_HUESO = "estimado sobre el hueso de la TC"
-# La ficha es de una página: más filas que estas empujarían el esquema a la siguiente.
+# La primera página es una sola: más filas que estas empujarían el esquema a la
+# siguiente. Con más vasos, la lista entera va en un anexo detrás.
 MAX_ATRAVESADOS = 4
 ESTADOS = {"interseccion": "intersección", "contacto": "contacto", "separacion": "separación"}
 
@@ -105,7 +107,7 @@ def datos_de_ficha(session_id: str, revision: int, plan, medidas, vasos,
 
 
 def _table(rows, widths, head=True):
-    """La tabla de la ficha de taller, con menos aire: aquí todo cabe en una página."""
+    """La tabla de la ficha de taller, con menos aire: la primera página no puede crecer."""
     from reportlab.platypus import TableStyle
 
     t = _tabla_base(rows, widths, head)
@@ -167,23 +169,28 @@ def _filas_vasos(vasos) -> tuple[list, list]:
         ["A esa separación, profundidad desde A", f"{_n(vasos.profundidad_mm)} mm"],
         ["Resolución de la malla de vasos", f"{_n(vasos.resolucion_malla_mm)} mm"],
     ]
-    atravesados = [["Vaso atravesado", "Profundidad desde A (mm)", "Calibre (mm)", "Vértices"]]
-    for i, v in enumerate(vasos.atravesados[:MAX_ATRAVESADOS], 1):
-        atravesados.append([str(i), _n(v.profundidad_mm),
-                            _n(v.calibre_mm) if v.calibre_mm is not None else "—", str(v.vertices)])
+    atravesados = _filas_atravesados(vasos.atravesados[:MAX_ATRAVESADOS])
     resto = len(vasos.atravesados) - MAX_ATRAVESADOS
     if resto > 0:
-        atravesados.append([f"y {resto} más", "", "", ""])
+        atravesados.append([f"y {resto} más: la lista completa está en la página 2", "", "", ""])
     return filas, atravesados if len(atravesados) > 1 else []
+
+
+def _filas_atravesados(atravesados) -> list:
+    filas = [["Vaso atravesado", "Profundidad desde A (mm)", "Calibre (mm)", "Vértices"]]
+    for i, v in enumerate(atravesados, 1):
+        filas.append([str(i), _n(v.profundidad_mm),
+                      _n(v.calibre_mm) if v.calibre_mm is not None else "—", str(v.vertices)])
+    return filas
 
 
 def render_ficha(datos: dict, salida: Path) -> Path:
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.units import mm
-    from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer
+    from reportlab.platypus import PageBreak, Paragraph, SimpleDocTemplate, Spacer, TableStyle
 
     st = _styles()
-    st["h"].spaceBefore = 7   # una sola página, también con vasos atravesados
+    st["h"].spaceBefore = 7   # la primera página es una sola, también con vasos atravesados
     st["h"].spaceAfter = 3
     salida = Path(salida)
     salida.parent.mkdir(parents=True, exist_ok=True)
@@ -234,12 +241,36 @@ def render_ficha(datos: dict, salida: Path) -> Path:
               _table([["Medida", "Valor"]] + separacion if datos["vasos"].evaluado
                      else separacion, [70 * mm, 100 * mm], head=datos["vasos"].evaluado)]
     if atravesados:
-        story += [Spacer(1, 3 * mm), _table(atravesados, [40 * mm, 55 * mm, 40 * mm, 35 * mm])]
+        # La fila «y N más…» ocupa las cuatro columnas: en la primera no cabe.
+        tabla = _table(atravesados, [40 * mm, 55 * mm, 40 * mm, 35 * mm])
+        if len(datos["vasos"].atravesados) > MAX_ATRAVESADOS:
+            tabla.setStyle(TableStyle([("SPAN", (0, -1), (-1, -1))]))
+        story += [Spacer(1, 3 * mm), tabla]
 
     story += [Paragraph("Esquema del eje", st["h"]), _esquema(datos),
               Spacer(1, 3 * mm), Paragraph(SIN_DEFINIR, st["p"]),
               Paragraph("Cautelas", st["h"]), _bullets(list(CAUTELAS), st["warn"])]
 
-    doc.build(story)
+    # La primera página es una sola y no crece: con más vasos de los que caben,
+    # la lista entera va detrás. Antes se quedaba en «y N más» y la ficha callaba
+    # vasos que el eje atraviesa.
+    todos = datos["vasos"].atravesados if datos["vasos"].evaluado else ()
+    if len(todos) > MAX_ATRAVESADOS:
+        anexo = _table(_filas_atravesados(todos), [40 * mm, 55 * mm, 40 * mm, 35 * mm])
+        anexo.repeatRows = 1   # la lista puede pasar de página: el encabezado va con ella
+        story += [PageBreak(),
+                  Paragraph(f"Vasos atravesados ({len(todos)})", st["h"]),
+                  Paragraph(f"{TITULO} · {datos['codigo']}", st["p"]),
+                  Spacer(1, 2 * mm), anexo]
+
+    def pie(lienzo, documento):
+        # El anexo puede pasar de una hoja: cada una dice de qué ficha es.
+        lienzo.saveState()
+        lienzo.setFont("Helvetica", 7.5)
+        lienzo.drawRightString(A4[0] - 20 * mm, 6 * mm,
+                               f"{datos['codigo']} · página {documento.page}")
+        lienzo.restoreState()
+
+    doc.build(story, onLaterPages=pie)
     logger.info("Port sheet written — %s (%s)", salida.name, datos["codigo"])
     return salida

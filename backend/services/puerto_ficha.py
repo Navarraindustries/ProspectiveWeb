@@ -1,9 +1,10 @@
 """Ficha dimensional del puerto tubular: una página en PDF, solo cifras.
 
 Es lo que se enseña o se manda a quien deba conocer las dimensiones del puerto
-(un taller, un colega). Por eso no lleva nada del paciente: ni nombre, ni
-historia, ni fecha de nacimiento. El código de caso (`PT-<sesión>-r<revisión>`)
-es el único hilo hacia la copia interna.
+(un colega, quien estudie el diseño), no un plano para fabricar. Por eso no
+lleva nada del paciente: ni nombre, ni historia, ni fecha de nacimiento. El
+código de caso (`PT-<sesión>-r<revisión>`) es el único hilo hacia la copia
+interna.
 
 Tampoco lleva veredicto: da la separación a los vasos como medida y dice lo que
 esa medida no garantiza. Los números van con coma decimal y una cifra.
@@ -31,6 +32,8 @@ CAUTELAS = (
 )
 SIN_GEOMETRIA = "geometría de la serie no disponible"
 SIN_ACOPLE = "acople sin definir"
+# La distancia propuesta (diseño 5.3) no puede leerse como una medida a mano.
+DESDE_HUESO = "estimado sobre el hueso de la TC"
 # La ficha es de una página: más filas que estas empujarían el esquema a la siguiente.
 MAX_ATRAVESADOS = 4
 ESTADOS = {"interseccion": "intersección", "contacto": "contacto", "separacion": "separación"}
@@ -83,6 +86,7 @@ def datos_de_ficha(session_id: str, revision: int, plan, medidas, vasos,
         "profundidad_mm": medidas.profundidad_mm,
         "acople_a_boca_mm": medidas.acople_a_boca_mm,
         "distancia_acople_mm": plan.distancia_acople_mm,
+        "origen_acople": plan.origen_acople,
         "diametro_interior_mm": plan.diametro_interior_mm,
         "pared_mm": plan.pared_mm,
         "diametro_exterior_mm": medidas.diametro_exterior_mm,
@@ -197,8 +201,16 @@ def render_ficha(datos: dict, salida: Path) -> Path:
         filas.append([p["nombre"], _terna(p["app"]), lps])
     story.append(_table(filas, [15 * mm, 70 * mm, 85 * mm]))
 
+    distancia = datos["distancia_acople_mm"]
+    if distancia is None:
+        acople = SIN_ACOPLE
+    else:
+        acople = f"{_n(distancia)} mm"
+        if datos.get("origen_acople") == "hueso":
+            acople += f" · {DESDE_HUESO}"
     medidas = [["Medida", "Valor"],
                ["Profundidad (A a B)", f"{_n(datos['profundidad_mm'])} mm"],
+               ["Acople (A a C)", acople],
                ["Acople a boca (C a B)",
                 f"{_n(datos['acople_a_boca_mm'])} mm" if datos["acople_a_boca_mm"] is not None
                 else SIN_ACOPLE],

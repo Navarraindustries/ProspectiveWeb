@@ -1,9 +1,10 @@
 """Puerto tubular: un cilindro recto con tres puntos sobre un mismo eje.
 
-- A: la entrada, donde el cilindro toca el cráneo.
+- A: la entrada en el cerebro, donde empieza la profundidad.
 - B: el centro de la boca, el punto al que apunta el cilindro.
-- C: el acople, sobre el eje y hacia fuera de A (opcional), a una distancia
-  A→C dada. Si hay acople, el cilindro empieza en C; si no, en A.
+- C: el acople, lo que apoya en el cráneo: sobre el eje y hacia fuera de A
+  (opcional), a una distancia A→C dada. Si hay acople, el cilindro empieza en
+  C; si no, en A.
 
 El eje va de A a B. Todo en milímetros, en el marco de la aplicación (x
 columna, y fila, z corte; índice × espaciado, origen 0). Este módulo solo hace
@@ -19,6 +20,8 @@ import vtk
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
 from vtk.util.numpy_support import numpy_to_vtk, numpy_to_vtkIdTypeArray, vtk_to_numpy
+
+from services.numero import cifra, cifra_corta
 
 Punto = tuple[float, float, float]
 
@@ -57,7 +60,8 @@ def _comprobar_rango(nombre: str, valor: float, rango: tuple[float, float]) -> N
     minimo, maximo = rango
     if not (minimo <= valor <= maximo):
         raise PlanInvalido(
-            f"{nombre} debe estar entre {minimo:g} y {maximo:g} mm (recibido {valor:g})."
+            f"{nombre} debe estar entre {cifra_corta(minimo)} y {cifra_corta(maximo)} mm "
+            f"(recibido {cifra_corta(valor)})."
         )
 
 
@@ -71,8 +75,8 @@ def medir(plan: PlanPuerto) -> MedidasPuerto:
     profundidad = math.sqrt(sum(v * v for v in vector))
     if profundidad < PROFUNDIDAD_MINIMA_MM:
         raise PlanInvalido(
-            f"La entrada y la boca están a {profundidad:.2f} mm: hace falta al menos "
-            f"{PROFUNDIDAD_MINIMA_MM:g} mm para fijar el eje."
+            f"La entrada y la boca están a {cifra(profundidad, 2)} mm: hace falta al menos "
+            f"{cifra_corta(PROFUNDIDAD_MINIMA_MM)} mm para fijar el eje."
         )
     eje: Punto = tuple(v / profundidad for v in vector)  # type: ignore[assignment]
 

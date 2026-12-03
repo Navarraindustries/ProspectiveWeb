@@ -196,6 +196,64 @@ class TestDesactualizado:
         assert stored_port(sid) is None
 
 
+class TestGuardadosSolapados:
+    """Abortar el `fetch` no para el hilo del servidor: dos guardados del mismo
+    puerto pueden estar a la vez en el servidor."""
+
+    def test_no_se_entrelazan_y_queda_el_ultimo_en_entrar(self, monkeypatch):
+        import threading
+        import time
+
+        import routers.puerto as rp
+        from models.puerto import PortPlanRequest
+
+        original = rp._resultado
+        dentro = threading.Event()
+
+        def lento(session_id, plan, espaciado):
+            if plan.diametro_interior_mm == 12:
+                dentro.set()
+                time.sleep(0.3)   # una malla grande
+            return original(session_id, plan, espaciado)
+
+        monkeypatch.setattr(rp, "_resultado", lento)
+        sid = create_session()
+        primero = threading.Thread(
+            target=rp.set_port, args=(sid, PortPlanRequest.model_validate(_plan(inner_diameter_mm=12))))
+        primero.start()
+        assert dentro.wait(5)
+        rp.set_port(sid, PortPlanRequest.model_validate(_plan(inner_diameter_mm=14)))
+        primero.join()
+        s = client.get(f"/api/port/{sid}").json()
+        assert s["plan"]["inner_diameter_mm"] == 14
+        assert s["result"]["outer_diameter_mm"] == pytest.approx(16)   # el resultado es de ese plan
+        assert s["revision"] == 2
+
+    def test_un_guardado_que_entro_antes_no_pisa_al_que_entro_despues(self):
+        import routers.puerto as rp
+        from models.puerto import PortPlanRequest
+
+        sid = create_session()
+        antes, despues = rp._turno(), rp._turno()
+        rp._guardar(sid, PortPlanRequest.model_validate(_plan(inner_diameter_mm=14)), despues)
+        tardio = rp._guardar(sid, PortPlanRequest.model_validate(_plan(inner_diameter_mm=12)), antes)
+        assert tardio.plan.inner_diameter_mm == 14
+        s = client.get(f"/api/port/{sid}").json()
+        assert s["plan"]["inner_diameter_mm"] == 14
+        assert s["result"]["outer_diameter_mm"] == pytest.approx(16)
+
+    def test_un_guardado_que_entro_antes_de_quitar_no_resucita_el_plan(self):
+        import routers.puerto as rp
+        from models.puerto import PortPlanRequest
+
+        sid = create_session()
+        _guardar(sid)
+        turno = rp._turno()
+        assert client.delete(f"/api/port/{sid}").status_code == 200
+        rp._guardar(sid, PortPlanRequest.model_validate(_plan(inner_diameter_mm=12)), turno)
+        assert client.get(f"/api/port/{sid}").json()["plan"] is None
+
+
 def _medico() -> tuple[int, TestClient]:
     nombre = f"med-{uuid.uuid4().hex[:8]}"
     db = SessionLocal()

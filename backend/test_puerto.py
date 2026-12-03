@@ -53,6 +53,14 @@ def test_fuera_de_rango_se_rechaza(campo, valor):
         medir(PlanPuerto(a=(0, 0, 0), b=(0, 0, 40), **{campo: valor}))
 
 
+def test_los_mensajes_llevan_coma_decimal():
+    # El panel los enseña tal cual: lo que lee una persona va con coma.
+    with pytest.raises(PlanInvalido, match=r"entre 0,3 y 3 mm \(recibido 0,29\)"):
+        medir(PlanPuerto(a=(0, 0, 0), b=(0, 0, 40), pared_mm=0.29))
+    with pytest.raises(PlanInvalido, match=r"están a 0,50 mm"):
+        medir(PlanPuerto(a=(0, 0, 0), b=(0, 0, 0.5)))
+
+
 @pytest.mark.parametrize(
     "campo, valor",
     [

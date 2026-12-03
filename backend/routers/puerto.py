@@ -16,7 +16,9 @@ puede calcular, nunca con un error.
 """
 from __future__ import annotations
 
+import itertools
 import logging
+import threading
 from datetime import UTC, datetime
 from typing import Annotated
 
@@ -48,6 +50,7 @@ from services.puerto import PlanInvalido, PlanPuerto, ResultadoVasos, VasoAtrave
 from services.puerto_ficha import datos_de_ficha, render_ficha
 from services.segmentation import read_vtp
 from services.sessions import (
+    cerrojo_de_sesion,
     read_state,
     session_dir,
     session_exists,
@@ -62,6 +65,30 @@ PLAN_KEY = "port.plan_json"
 RESULT_KEY = "port.result_json"
 REVISION_KEY = "port.revision"
 NOTE_KEY = "port.dock_note"
+
+# Abortar el `fetch` en el navegador no para el hilo que ya está midiendo: dos
+# guardados del mismo puerto pueden coincidir aquí, y sin orden ganaba el que
+# acababa último (el plan viejo, si su malla tardaba más). Cada guardado o
+# borrado toma un turno al entrar y trabaja bajo el cerrojo del puerto de su
+# sesión; uno que entró antes que el último escrito ya no escribe.
+_RECURSO = "port"
+_TURNOS = itertools.count(1)
+_ESCRITO: dict[str, int] = {}
+_TURNOS_GUARDA = threading.Lock()
+
+
+def _turno() -> int:
+    with _TURNOS_GUARDA:
+        return next(_TURNOS)
+
+
+def _superado(session_id: str, turno: int) -> bool:
+    """¿Ya escribió un guardado o un borrado que entró después que este?"""
+    return turno < _ESCRITO.get(session_id, 0)
+
+
+def _apuntar(session_id: str, turno: int) -> None:
+    _ESCRITO[session_id] = max(turno, _ESCRITO.get(session_id, 0))
 
 
 def _comprobar(session_id: str) -> None:
@@ -179,31 +206,41 @@ def clear_port(session_id: str) -> None:
     write_states(session_id, {PLAN_KEY: "", RESULT_KEY: "", NOTE_KEY: ""})
 
 
+def _guardar(session_id: str, req: PortPlanRequest, turno: int) -> PortState:
+    """Mide y guarda el plan; plan, resultado y revisión salen del mismo guardado."""
+    with cerrojo_de_sesion(session_id, _RECURSO):
+        if _superado(session_id, turno):
+            return _estado(session_id)
+        volumen, espaciado = _volumen(session_id)
+        nota = ""
+        try:
+            if req.dock_source == "hueso":
+                # La propuesta se rehace en cada guardado: si A, B o el volumen
+                # cambiaron, el acople cambia con ellos.
+                propuesta = _proponer(session_id, _plan_puerto(req), volumen, espaciado)
+                req = req.model_copy(update={"dock_distance_mm": propuesta.distancia_mm})
+                nota = propuesta.motivo
+            resultado = _resultado(session_id, _plan_puerto(req), espaciado)
+        except PlanInvalido as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+        nuevo = req.model_dump_json()
+        revision = _revision(session_id)
+        if nuevo != read_state(session_id, PLAN_KEY, ""):
+            revision += 1
+        write_states(session_id, {
+            PLAN_KEY: nuevo, RESULT_KEY: resultado.model_dump_json(),
+            REVISION_KEY: str(revision), NOTE_KEY: nota,
+        })
+        _apuntar(session_id, turno)
+        return _estado(session_id)
+
+
 @router.post("/{session_id}", response_model=PortState, summary="Guardar el puerto tubular y medirlo")
 def set_port(session_id: str, req: PortPlanRequest) -> PortState:
+    turno = _turno()
     _comprobar(session_id)
-    volumen, espaciado = _volumen(session_id)
-    nota = ""
-    try:
-        if req.dock_source == "hueso":
-            # La propuesta se rehace en cada guardado: si A, B o el volumen
-            # cambiaron, el acople cambia con ellos.
-            propuesta = _proponer(session_id, _plan_puerto(req), volumen, espaciado)
-            req = req.model_copy(update={"dock_distance_mm": propuesta.distancia_mm})
-            nota = propuesta.motivo
-        resultado = _resultado(session_id, _plan_puerto(req), espaciado)
-    except PlanInvalido as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-
-    nuevo = req.model_dump_json()
-    revision = _revision(session_id)
-    if nuevo != read_state(session_id, PLAN_KEY, ""):
-        revision += 1
-    write_states(session_id, {
-        PLAN_KEY: nuevo, RESULT_KEY: resultado.model_dump_json(),
-        REVISION_KEY: str(revision), NOTE_KEY: nota,
-    })
-    return _estado(session_id)
+    return _guardar(session_id, req, turno)
 
 
 @router.get("/{session_id}", response_model=PortState, summary="El puerto tubular guardado")
@@ -225,10 +262,13 @@ def delete_port(
     db: Annotated[Session, Depends(get_db)],
     current_user: Annotated[User | None, Depends(get_current_user)],
 ) -> PortState:
+    turno = _turno()
     _comprobar(session_id)
-    habia_plan = read_state(session_id, PLAN_KEY, "") != ""
-    revision = _revision(session_id)
-    clear_port(session_id)
+    with cerrojo_de_sesion(session_id, _RECURSO):
+        habia_plan = read_state(session_id, PLAN_KEY, "") != ""
+        revision = _revision(session_id)
+        clear_port(session_id)
+        _apuntar(session_id, turno)
     if habia_plan:
         _auditar(db, current_user, session_id, ACT_PORT_PLAN_DELETED, {"revision": revision})
     return _estado(session_id)

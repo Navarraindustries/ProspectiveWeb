@@ -91,6 +91,37 @@ def test_con_vasos_lista_los_atravesados(tmp_path):
     assert "no evaluado" not in t
 
 
+def _plan_hueso() -> PlanPuerto:
+    return PlanPuerto(a=(0.0, 0.0, 42.0), b=(0.0, 0.0, 0.0), distancia_acople_mm=6.5,
+                      origen_acople="hueso")
+
+
+def test_acople_desde_el_hueso_lo_dice(tmp_path):
+    # Una distancia propuesta no puede leerse igual que una medida a mano.
+    t = _sin_espacios(_texto(_datos(plan=_plan_hueso()), tmp_path))
+    assert "6,5 mm · estimado sobre el hueso de la TC" in t
+
+
+def test_acople_a_mano_no_lleva_el_rotulo(tmp_path):
+    t = _sin_espacios(_texto(_datos(), tmp_path))
+    assert "18,0 mm" in t
+    assert "estimado sobre el hueso" not in t
+
+
+def test_mas_de_cuatro_vasos_resume_el_resto_en_una_pagina(tmp_path):
+    vasos = ResultadoVasos(
+        evaluado=True, separacion_min_mm=-1.5, punto=(0.0, 0.0, 17.0), profundidad_mm=5.0,
+        estado="interseccion", resolucion_malla_mm=0.4,
+        atravesados=tuple(VasoAtravesado(5.0 * (i + 1), 1.2, 101 + i) for i in range(7)))
+    # El peor caso para el tamaño: acople del hueso (una fila más) y geometría LPS.
+    t = _texto(_datos(plan=_plan_hueso(), vasos=vasos, a_paciente=np.eye(4)), tmp_path)   # una página
+    assert "y 3 más" in t
+    for vertices in ("101", "102", "103", "104"):
+        assert vertices in t, vertices
+    for vertices in ("105", "106", "107"):
+        assert vertices not in t, vertices
+
+
 def test_sin_vasos(tmp_path):
     t = _texto(_datos(), tmp_path)
     assert "no evaluado" in t

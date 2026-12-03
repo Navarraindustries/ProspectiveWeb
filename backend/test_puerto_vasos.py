@@ -95,3 +95,31 @@ def test_la_lista_y_la_separacion_no_se_contradicen():
     junta.Update()
     r = evaluar_vasos(junta.GetOutput(), PLAN)
     assert bool(r.atravesados) == (r.separacion_min_mm < 0)
+
+
+def _con_calibre_fijo(monkeypatch, valor_mm: float) -> None:
+    """Sustituye la medida por rayo: aquí se prueba qué se hace con la cifra."""
+    import services.mapa_calibre as mc
+    monkeypatch.setattr(mc, "diametro_por_rayo",
+                        lambda pared, desde, *a, **k: np.full(desde.GetNumberOfPoints(), valor_mm))
+
+
+def test_un_calibre_por_debajo_de_media_resolucion_no_se_da(monkeypatch):
+    """Sobre una angio-TC salían «Ø 0,0 mm» y «Ø 0,2 mm»: no son vasos medidos,
+    son fragmentos más pequeños que lo que la malla resuelve. El cruce sigue en
+    la lista (la separación es negativa por él), pero sin cifra de calibre."""
+    malla = _tubo_paralelo_a_x(0.0, 25.0)
+    resolucion = evaluar_vasos(malla, PLAN).resolucion_malla_mm
+    _con_calibre_fijo(monkeypatch, 0.4 * resolucion)
+    r = evaluar_vasos(malla, PLAN)
+    assert len(r.atravesados) == 1
+    assert r.atravesados[0].calibre_mm is None
+    assert r.separacion_min_mm < 0
+
+
+def test_un_calibre_por_encima_de_media_resolucion_se_da(monkeypatch):
+    malla = _tubo_paralelo_a_x(0.0, 25.0)
+    resolucion = evaluar_vasos(malla, PLAN).resolucion_malla_mm
+    _con_calibre_fijo(monkeypatch, 0.6 * resolucion)
+    r = evaluar_vasos(malla, PLAN)
+    assert r.atravesados[0].calibre_mm == pytest.approx(0.6 * resolucion)

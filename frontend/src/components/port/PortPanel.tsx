@@ -283,7 +283,10 @@ export function PortPanel() {
   };
   // Pide otra propuesta aunque el origen ya fuera hueso: la medida que hay deja de valer.
   const proponer = () => {
-    setPuerto({ ...puerto, origenAcople: "hueso" });
+    // La distancia que hubiera era tecleada: se vacía hasta que el servidor
+    // proponga. Conservada, salía rotulada «estimado sobre el hueso» mientras
+    // se calculaba, y para siempre si ese guardado fallaba.
+    setPuerto({ ...puerto, origenAcople: "hueso", distanciaAcopleMm: null });
     olvidarMedidaPuerto();
     intento.current = null;
     setEmpuje((n) => n + 1);

@@ -636,3 +636,33 @@ describe("PortPanel: «Ficha PDF» solo con el plan calculado", () => {
     expect(ficha()).toBeDisabled();
   });
 });
+
+describe("PortPanel: lo propuesto y lo tecleado no se confunden", () => {
+  it("«Proponer» vacía la distancia tecleada: nunca lleva el rótulo del hueso, ni si el guardado falla", async () => {
+    api.savePort.mockImplementation(eco());
+    montar({ origenAcople: "manual", distanciaAcopleMm: 20 });
+    await pasar(400);
+    api.savePort.mockReset();
+    api.savePort.mockRejectedValue(new ApiError(0, "sin conexión"));
+    fireEvent.click(screen.getByRole("button", { name: "Proponer desde el hueso" }));
+    // Al instante: la distancia de antes era tecleada, no una propuesta.
+    expect(visto?.puerto.distanciaAcopleMm).toBeNull();
+    expect((screen.getByRole("textbox", { name: "Distancia del acople (mm)" }) as HTMLInputElement).value).toBe("");
+    expect(screen.queryByText("estimado sobre el hueso de la TC")).toBeNull();
+    await pasar(400);
+    // El guardado falló: sigue sin haber propuesta que rotular.
+    expect(screen.queryByText("estimado sobre el hueso de la TC")).toBeNull();
+    expect(visto?.puerto.distanciaAcopleMm).toBeNull();
+  });
+
+  it("un vaso sin calibre medible sale con raya, no con una cifra", async () => {
+    api.savePort.mockImplementation(eco({ result: resultado({ crossed: [
+      { depth_mm: 12, calibre_mm: null, vertices: 3 },
+      { depth_mm: 20, calibre_mm: 1.7, vertices: 50 },
+    ] }) }));
+    montar({});
+    await pasar(400);
+    expect(screen.getByText("2 · Ø — mm a 12,0 mm")).toBeInTheDocument();
+    expect(screen.getByText("Ø 1,7 mm a 20,0 mm")).toBeInTheDocument();
+  });
+});

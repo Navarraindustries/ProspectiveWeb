@@ -103,12 +103,15 @@ def medir(plan: PlanPuerto) -> MedidasPuerto:
 # --- Distancia a los vasos -------------------------------------------------
 
 PERCENTIL_RESOLUCION = 95.0
+#: Un calibre por debajo de esta fracción de la resolución de la malla no es
+#: una medida: con aristas de ese largo no cabe un tubo, es un fragmento.
+CALIBRE_MINIMO_EN_ARISTAS = 0.5
 
 
 @dataclass(frozen=True)
 class VasoAtravesado:
     profundidad_mm: float      # desde A; negativa entre C y A
-    calibre_mm: float | None   # mediana del calibre por rayo en sus vértices
+    calibre_mm: float | None   # mediana del calibre por rayo; None si no es medible
     vertices: int
 
 
@@ -198,11 +201,12 @@ def evaluar_vasos(malla: vtk.vtkPolyData | None, plan: PlanPuerto) -> ResultadoV
         profundidad_mm=float(prof[k]),
         estado=estado,
         resolucion_malla_mm=resolucion,
-        atravesados=_atravesados(malla, pts, tris, aristas, dist, prof, inicio, eje),
+        atravesados=_atravesados(malla, pts, tris, aristas, dist, prof, inicio, eje, resolucion),
     )
 
 
-def _atravesados(malla, pts, tris, aristas, dist, prof, inicio, eje) -> tuple[VasoAtravesado, ...]:
+def _atravesados(malla, pts, tris, aristas, dist, prof, inicio, eje,
+                 resolucion: float) -> tuple[VasoAtravesado, ...]:
     dentro = dist < 0.0
     if not dentro.any():
         return ()
@@ -241,9 +245,16 @@ def _atravesados(malla, pts, tris, aristas, dist, prof, inicio, eje) -> tuple[Va
         cerca = miembros[int(np.argmin(rho[etiqueta[idx] == g]))]
         valores = calibre[miembros]
         valores = valores[np.isfinite(valores)]
+        mediana = float(np.median(valores)) if len(valores) else None
+        # Sobre una angio-TC salían «Ø 0,0 mm» y «Ø 0,2 mm»: fragmentos más
+        # pequeños que lo que la malla resuelve, no vasos medidos. El cruce
+        # se cuenta igual (es lo que hace negativa la separación); lo que no
+        # se da es una cifra de calibre que no lo es.
+        if mediana is not None and mediana < CALIBRE_MINIMO_EN_ARISTAS * resolucion:
+            mediana = None
         grupos.append(VasoAtravesado(
             profundidad_mm=float(prof[cerca]),
-            calibre_mm=float(np.median(valores)) if len(valores) else None,
+            calibre_mm=mediana,
             vertices=int(len(miembros)),
         ))
     return tuple(sorted(grupos, key=lambda v: v.profundidad_mm))

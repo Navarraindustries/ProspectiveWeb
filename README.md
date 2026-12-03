@@ -2619,7 +2619,7 @@ clearance is reported as intersection, contact or separation against the mesh
 resolution (95th percentile of the edge length), which is shown beside the
 number. A change of mesh (segmenting again, cropping, the scissors, erasing,
 undoing) drops the measurement and keeps the plan, on the server and in the
-browser at once, so the panel and the sheet never disagree. Whenever the panel
+browser, so the panel stops showing a figure measured on the old mesh. Whenever the panel
 holds a plan without a measurement that matches it — straight away if it is
 open, otherwise when it is opened — it shows «calculando…» and saves the plan
 once more to measure it on the new mesh; a save still in flight from before the
@@ -2631,6 +2631,8 @@ Limits. It is **not a device and not a drawing to manufacture from**, and it is
 not clinically validated. The port is a generic round cylinder. Crossings are
 detected from the mesh vertices, so a vessel thinner than the mesh triangles
 can go undetected, which is why the mesh resolution is shown with the figure.
+A crossing whose calibre comes out below half that resolution is a mesh fragment,
+not a measured vessel: it stays in the list, without a calibre figure.
 Distances come from the pre-operative image and the brain shifts when the skull
 is opened. There is no tumour MRI, no CT–MRI overlay and no oval section.
 The cylinder in the 3D view needs the vessel mesh: without a segmentation the

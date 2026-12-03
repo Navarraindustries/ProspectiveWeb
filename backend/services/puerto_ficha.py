@@ -12,7 +12,7 @@ esa medida no garantiza. Los números van con coma decimal y una cifra.
 from __future__ import annotations
 
 import logging
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path
 
 import numpy as np
@@ -60,13 +60,23 @@ def _a_lps(a_paciente: np.ndarray, p) -> tuple[float, float, float]:
     return float(v[0]), float(v[1]), float(v[2])
 
 
+def _fecha_local(ahora: datetime | None = None) -> str:
+    """«2026-12-02 22:10 (UTC-05:00)». En UTC, una ficha hecha por la noche en
+    América salía con la fecha del día siguiente; con la hora local y su
+    desfase escrito no hay que adivinar de qué día es."""
+    ahora = ahora if ahora is not None else datetime.now().astimezone()
+    desfase = ahora.strftime("%z") or "+0000"
+    return f"{ahora:%Y-%m-%d %H:%M} (UTC{desfase[:3]}:{desfase[3:5]})"
+
+
 def datos_de_ficha(session_id: str, revision: int, plan, medidas, vasos,
                    serie_uid: str, modalidad: str, espaciado,
-                   a_paciente: np.ndarray | None) -> dict:
+                   a_paciente: np.ndarray | None, ahora: datetime | None = None) -> dict:
     """Todo lo que lleva la ficha, ya medido; `render_ficha` solo lo coloca.
 
     `a_paciente` es el afín 4×4 de mm de la aplicación a paciente (LPS); sin él
-    la ficha da el marco de la aplicación y dice que no hay geometría de serie."""
+    la ficha da el marco de la aplicación y dice que no hay geometría de serie.
+    `ahora` es para los tests; por defecto, la hora local de quien la genera."""
     puntos = []
     for nombre, p in (("A", plan.a), ("B", plan.b), ("C", medidas.c)):
         p = tuple(float(v) for v in p) if p is not None else None
@@ -77,7 +87,7 @@ def datos_de_ficha(session_id: str, revision: int, plan, medidas, vasos,
         })
     return {
         "codigo": codigo_de_caso(session_id, revision),
-        "fecha": datetime.now(UTC).date().isoformat(),
+        "fecha": _fecha_local(ahora),
         "serie_uid": serie_uid or "no disponible",
         "modalidad": modalidad or "no disponible",
         "espaciado": espaciado,

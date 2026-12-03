@@ -245,3 +245,24 @@ def test_sin_datos_del_paciente():
     assert f"PT-{sid[:8]}-r1" in texto
     for dato in (nombre, apellido, historia, nacimiento, "1961", "17/03"):
         assert dato not in texto, dato
+
+
+def test_la_fecha_es_la_hora_local_con_su_desfase():
+    """La ficha salió fechada el 3 de diciembre a las 22:11 del 2: iba en UTC.
+    Lleva la hora local de quien la genera y dice su desfase."""
+    from datetime import datetime, timedelta, timezone
+    bogota = timezone(timedelta(hours=-5))
+    ahora = datetime(2026, 12, 3, 3, 10, tzinfo=timezone.utc).astimezone(bogota)
+    plan = _plan()
+    d = datos_de_ficha(SESION, 1, plan, medir(plan), NO_EVALUADO, serie_uid="1.2", modalidad="CT",
+                       espaciado=(0.5, 0.5, 1.0), a_paciente=None, ahora=ahora)
+    assert d["fecha"] == "2026-12-02 22:10 (UTC-05:00)"
+
+
+def test_la_fecha_sale_en_la_ficha(tmp_path):
+    from datetime import datetime, timedelta, timezone
+    ahora = datetime(2026, 12, 2, 22, 10, tzinfo=timezone(timedelta(hours=-5)))
+    plan = _plan()
+    d = datos_de_ficha(SESION, 1, plan, medir(plan), NO_EVALUADO, serie_uid="1.2", modalidad="CT",
+                       espaciado=(0.5, 0.5, 1.0), a_paciente=None, ahora=ahora)
+    assert "2026-12-02 22:10 (UTC-05:00)" in _sin_espacios(_texto(d, tmp_path))

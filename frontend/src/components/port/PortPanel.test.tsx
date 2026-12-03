@@ -434,3 +434,205 @@ describe("PortPanel bajo StrictMode", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("entre 5 y 30 mm");
   });
 });
+
+describe("PortPanel: la medida sigue a la malla y al volumen", () => {
+  it.each(["olvidarLoDeLaMalla", "resetDownstream"] as const)(
+    "tras %s se lee «calculando…» y se vuelve a medir una sola vez",
+    async (accion) => {
+      api.savePort.mockImplementation(eco());
+      montar({});
+      await pasar(400);
+      expect(screen.getByText(/2,3 mm · a 31,0 mm de profundidad/)).toBeInTheDocument();
+      api.savePort.mockImplementation(eco({ result: resultado({ min_clearance_mm: 5.5 }) }));
+      act(() => { visto![accion](); });
+      expect(screen.queryByText(/2,3 mm · a 31,0 mm/)).toBeNull();
+      expect(screen.getByText("calculando…")).toBeInTheDocument();
+      await pasar(400);
+      expect(api.savePort).toHaveBeenCalledTimes(2);
+      expect(screen.getByText(/5,5 mm · a 31,0 mm de profundidad/)).toBeInTheDocument();
+      await pasar(2000);
+      expect(api.savePort).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it("la primera segmentación con A y B ya marcados mide los vasos", async () => {
+    api.savePort.mockImplementation(eco({
+      result: resultado({
+        vessels_evaluated: false, vessels_reason: "sin segmentación de vasos: no evaluado",
+        min_clearance_mm: null, clearance_depth_mm: null, crossed: [], clearance_state: "",
+      }),
+    }));
+    montar({}, false);
+    await pasar(400);
+    expect(screen.getByText("sin segmentación de vasos: no evaluado")).toBeInTheDocument();
+    api.savePort.mockImplementation(eco());
+    // Como SegmentPanel al terminar: primero lo de la malla anterior, luego la nueva.
+    act(() => { visto!.resetDownstream(); visto!.setSegmentation({ mesh_url: "/m.vtp" } as never); });
+    await pasar(400);
+    expect(api.savePort).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText("sin segmentación de vasos: no evaluado")).toBeNull();
+    expect(screen.getByText(/2,3 mm · a 31,0 mm de profundidad/)).toBeInTheDocument();
+  });
+
+  it("si la malla cambia con un guardado en vuelo, su respuesta no cuenta y se mide otra vez", async () => {
+    api.savePort.mockImplementation(eco());
+    montar({});
+    await pasar(400);
+    let tarde!: () => void;
+    api.savePort
+      .mockImplementationOnce((sid: string, req: PortPlanRequest) =>
+        new Promise((res) => { tarde = () => res(eco()(sid, req)); }))
+      .mockImplementation(eco({ result: resultado({ min_clearance_mm: 5.5 }) }));
+    escribir("Pared (mm)", "1,5");
+    await pasar(400);
+    act(() => { visto!.olvidarLoDeLaMalla(); });
+    await act(async () => { tarde(); });   // medida sobre la malla de antes
+    expect(screen.queryByText(/2,3 mm · a 31,0 mm/)).toBeNull();
+    expect(api.savePort.mock.calls[1][2].aborted).toBe(true);
+    await pasar(400);
+    expect(api.savePort).toHaveBeenCalledTimes(3);
+    expect(screen.getByText(/5,5 mm · a 31,0 mm de profundidad/)).toBeInTheDocument();
+  });
+});
+
+describe("PortPanel: «calculando…» nunca se queda fijo (sin StrictMode)", () => {
+  // El puerto del store coincide con PLAN (origen hueso, Ø 13,5, pared 1).
+  async function desplegarCon(servidor: PortState) {
+    montar(undefined);
+    await pasar(0);
+    act(() => plegar(false));
+    act(() => {
+      visto!.setPuerto({ ...conAB, distanciaAcopleMm: 18, diametroInteriorMm: 13.5 });
+      visto!.setPuertoEstado(estado());
+    });
+    api.getPort.mockResolvedValue(servidor);
+    api.savePort.mockImplementation(eco());
+    act(() => plegar(true));
+    await pasar(0);
+  }
+
+  it("el servidor dejó el plan sin resultado y sin malla (preprocesar): guarda y vuelve a proponer el acople", async () => {
+    await desplegarCon(estado({ result: null, stale: false }));
+    expect(screen.getByText("calculando…")).toBeInTheDocument();
+    await pasar(400);
+    expect(api.savePort).toHaveBeenCalledTimes(1);
+    expect(api.savePort.mock.calls[0][1]).toMatchObject({ dock_source: "hueso", dock_distance_mm: null });
+    expect(screen.getByText("42,0 mm")).toBeInTheDocument();
+    expect(screen.queryByText("calculando…")).toBeNull();
+  });
+
+  it("el plan del servidor es otro: guarda el del store", async () => {
+    await desplegarCon(estado({}, { ...PLAN, inner_diameter_mm: 12 }));
+    await pasar(400);
+    expect(api.savePort).toHaveBeenCalledTimes(1);
+    expect(api.savePort.mock.calls[0][1].inner_diameter_mm).toBe(13.5);
+    expect(screen.getByText("42,0 mm")).toBeInTheDocument();
+  });
+
+  it("el servidor tiene lo mismo que el store: no guarda", async () => {
+    await desplegarCon(estado());
+    await pasar(1000);
+    expect(api.savePort).not.toHaveBeenCalled();
+    expect(screen.getByText("42,0 mm")).toBeInTheDocument();
+  });
+
+  it("un tecleo inválido dentro de la espera y vuelta al mismo valor: guarda igual", async () => {
+    api.savePort.mockImplementation(eco());
+    montar({});
+    await pasar(400);
+    escribir("Diámetro interior (mm)", "14");
+    await pasar(100);
+    escribir("Diámetro interior (mm)", "");
+    await pasar(100);
+    escribir("Diámetro interior (mm)", "14");
+    await pasar(400);
+    expect(api.savePort).toHaveBeenCalledTimes(2);
+    expect(api.savePort.mock.calls[1][1].inner_diameter_mm).toBe(14);
+    expect(screen.queryByText("calculando…")).toBeNull();
+  });
+
+  it("si el servidor devuelve un plan que no es el del store, no entra en bucle", async () => {
+    api.savePort.mockImplementation((_sid: string, req: PortPlanRequest) =>
+      Promise.resolve(estado({}, { ...req, dock_distance_mm: 18, inner_diameter_mm: 99 })));
+    montar({});
+    await pasar(3000);
+    expect(api.savePort).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("PortPanel: cambios sin guardar", () => {
+  it("un guardado que cambia la revisión marca la sesión con cambios", async () => {
+    api.savePort.mockImplementation(eco());
+    montar({});
+    await pasar(0);
+    act(() => visto!.markSaved());
+    expect(visto!.dirty).toBe(false);
+    await pasar(400);
+    expect(api.savePort).toHaveBeenCalledTimes(1);
+    expect(visto!.dirty).toBe(true);
+  });
+
+  it("volver a medir el mismo plan (misma revisión) no marca cambios", async () => {
+    api.savePort.mockImplementation(eco());
+    montar({});
+    await pasar(400);
+    act(() => visto!.markSaved());
+    act(() => visto!.olvidarLoDeLaMalla());
+    await pasar(400);
+    expect(api.savePort).toHaveBeenCalledTimes(2);
+    expect(visto!.dirty).toBe(false);
+  });
+
+  it("«Quitar» marca la sesión con cambios", async () => {
+    api.savePort.mockImplementation(eco());
+    api.clearPort.mockResolvedValue({ plan: null, revision: 0, result: null, stale: false, dock_note: "" });
+    montar({});
+    await pasar(400);
+    act(() => visto!.markSaved());
+    fireEvent.click(screen.getByRole("button", { name: "Quitar" }));
+    fireEvent.click(screen.getByRole("button", { name: "Quitar puerto" }));
+    await pasar(0);
+    expect(api.clearPort).toHaveBeenCalledWith("s1");
+    expect(visto!.dirty).toBe(true);
+  });
+});
+
+describe("PortPanel: acople propuesto desde el hueso", () => {
+  const rotulo = "estimado sobre el hueso de la TC";
+
+  it("la distancia propuesta lo dice junto al campo; la tecleada no", async () => {
+    api.savePort.mockImplementation(eco());
+    montar({});
+    expect(screen.queryByText(rotulo)).toBeNull();      // aún sin propuesta
+    await pasar(400);
+    expect(screen.getByRole("textbox", { name: "Distancia del acople (mm)" })).toHaveValue("18");
+    expect(screen.getByText(rotulo)).toBeInTheDocument();
+    escribir("Distancia del acople (mm)", "25");
+    expect(screen.queryByText(rotulo)).toBeNull();
+  });
+});
+
+describe("PortPanel: «Ficha PDF» solo con el plan calculado", () => {
+  const ficha = () => screen.getByRole("button", { name: "Ficha PDF" });
+
+  it("se deshabilita con «calculando…», con un campo inválido y con error", async () => {
+    api.savePort.mockImplementation(eco());
+    montar({});
+    await pasar(400);
+    expect(ficha()).toBeEnabled();
+    escribir("Diámetro interior (mm)", "14");
+    expect(screen.getByText("calculando…")).toBeInTheDocument();
+    expect(ficha()).toBeDisabled();      // abriría la del plan anterior
+    await pasar(400);
+    expect(ficha()).toBeEnabled();
+    escribir("Pared (mm)", "");
+    expect(ficha()).toBeDisabled();
+    escribir("Pared (mm)", "1");
+    expect(ficha()).toBeEnabled();
+    api.savePort.mockRejectedValue(new ApiError(422, "El diámetro interior debe estar entre 5 y 30 mm"));
+    escribir("Diámetro interior (mm)", "40");
+    await pasar(400);
+    expect(screen.getByRole("alert")).toHaveTextContent("entre 5 y 30 mm");
+    expect(ficha()).toBeDisabled();
+  });
+});

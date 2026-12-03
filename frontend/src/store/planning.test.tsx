@@ -243,12 +243,31 @@ describe("puerto tubular", () => {
     expect(result.current.puertoEstado).toBeNull();
   });
 
-  it("resetDownstream (resegmentar, preprocesar) conserva el puerto", () => {
-    // El plan del puerto no depende de la malla: se marca incluso sin segmentación.
-    const result = conPuerto();
+  // El plan del puerto no depende de la malla: se marca incluso sin segmentación.
+  // La medida sí (la separación y los vasos atravesados son de la malla anterior),
+  // y el servidor la quita a la vez: el panel y la ficha no pueden contradecirse.
+  const medido = {
+    plan: { a: { x: 1, y: 2, z: 3 }, b: { x: 4, y: 5, z: 6 } }, revision: 3,
+    result: { depth_mm: 5.2 }, stale: false, dock_note: "",
+  } as unknown as PortState;
+  it.each(["resetDownstream", "olvidarLoDeLaMalla"] as const)(
+    "%s (otra malla, otro volumen preprocesado) conserva el plan y quita la medida",
+    (accion) => {
+      const result = conPuerto();
+      act(() => result.current.setPuertoEstado(medido));
+      act(() => result.current[accion]());
+      expect(result.current.puerto).toEqual(marcado);
+      expect(result.current.puertoEstado?.plan).toEqual(medido.plan);
+      expect(result.current.puertoEstado?.revision).toBe(3);
+      expect(result.current.puertoEstado?.result).toBeNull();
+    },
+  );
+
+  it("sin nada medido no inventa un estado", () => {
+    const { result } = renderHook(() => usePlanning(), { wrapper });
     act(() => result.current.resetDownstream());
-    expect(result.current.puerto).toEqual(marcado);
-    expect(result.current.puertoEstado).toBe(estado);
+    act(() => result.current.olvidarLoDeLaMalla());
+    expect(result.current.puertoEstado).toBeNull();
   });
 });
 

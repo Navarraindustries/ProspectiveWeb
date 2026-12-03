@@ -1,7 +1,7 @@
 /* Geometría del puerto tubular en el navegador: el cilindro a partir de los
    puntos marcados, su sección por cada corte y las formas que se dibujan encima.
    Puro (sin React ni vtk.js): lo pintan los visores y lo prueba vitest. */
-import type { PortPlanRequest, VolumeMeta } from "../api/types";
+import type { PortPlanRequest, PortState, VolumeMeta } from "../api/types";
 import type { Box, Shape } from "./annotationOverlay";
 import type { Plane, Vec3 } from "./geometry";
 import { mmToUv, PLANE_AXIS } from "./sliceCoords";
@@ -212,6 +212,31 @@ export function aNumero(texto: string): number | null {
   if (t === "") return null;
   const n = Number(t);
   return Number.isFinite(n) ? n : null;
+}
+
+/** Identifica lo que se manda al servidor: dos puertos con la misma clave dan el
+ *  mismo plan. Con el origen en hueso la distancia la pone el servidor, así que no cuenta. */
+export function claveDe(p: PuertoLocal): string {
+  return JSON.stringify([
+    p.a, p.b, p.origenAcople, p.origenAcople === "manual" ? p.distanciaAcopleMm : null,
+    p.diametroInteriorMm, p.paredMm,
+  ]);
+}
+
+/** La misma clave, a partir del plan que devolvió el servidor. */
+function claveDePlan(pl: PortPlanRequest): string {
+  const manual = (pl.dock_source ?? "manual") === "manual";
+  return JSON.stringify([
+    [pl.a.x, pl.a.y, pl.a.z], [pl.b.x, pl.b.y, pl.b.z], pl.dock_source ?? "manual",
+    manual ? pl.dock_distance_mm ?? null : null, pl.inner_diameter_mm ?? 13.5, pl.wall_mm ?? 1,
+  ]);
+}
+
+/** ¿El resultado que hay en el store es el de este puerto? Se compara con el plan
+ *  que el servidor devolvió junto a él: un resultado de otro plan (o ya quitado
+ *  porque cambió la malla) no se enseña como vigente, ni en el panel ni en el 3D. */
+export function calculadoPara(e: PortState | null, p: PuertoLocal): boolean {
+  return !!e?.result && !!e.plan && claveDePlan(e.plan) === claveDe(p);
 }
 
 /** El plan que guarda el servidor, de vuelta a lo que edita el panel. */

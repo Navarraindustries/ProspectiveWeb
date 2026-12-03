@@ -505,8 +505,12 @@ interface PlanningState {
   reset: () => void;
   resetDownstream: () => void;
   /** Vacía el puerto tubular. Solo al cambiar de serie o de sesión: resegmentar o
-   *  preprocesar (resetDownstream) lo conservan, porque no depende de la malla. */
+   *  preprocesar (resetDownstream) conservan el plan, porque no depende de la malla. */
   olvidarPuerto: () => void;
+  /** Quita la medida del puerto y conserva el plan (A, B, acople, diámetros):
+   *  lo que se midió era de otra malla u otro volumen. El panel, al ver el plan
+   *  sin resultado, lo vuelve a guardar para medirlo. */
+  olvidarMedidaPuerto: () => void;
   /** La malla cambió y sigue habiendo malla: olvida lo medido sobre la
    *  anterior (candidatos, medida, decisión, dispositivos, línea, perforantes,
    *  seguimiento, informe), como el servidor. Se quedan la malla, los puntos
@@ -926,6 +930,7 @@ export function PlanningProvider({ children }: { children: ReactNode }) {
     // Un PDF de otro volumen no describe nada de lo nuevo.
     setReportUrls(null);
     setMorphoOverlay(false);
+    olvidarMedidaPuerto();
     limpiarCursorRef.current();
     // La orientación fijada a mano NO es «aguas abajo»: es del volumen, no de
     // la malla. Resegmentar o preprocesar la dejaba en null a media sesión y
@@ -969,6 +974,16 @@ export function PlanningProvider({ children }: { children: ReactNode }) {
     setFollowup(null);
     setReportUrls(null);
     setMorphoOverlay(false);
+    // El servidor quita a la vez `port.result_json` (services/invalidacion.py):
+    // sin esto el panel seguía dando por vigente la separación de la malla
+    // anterior mientras la ficha decía «no evaluado».
+    olvidarMedidaPuerto();
+  };
+
+  // Siempre un objeto nuevo, aunque ya no hubiera resultado: es la señal con la
+  // que el panel descarta un guardado en vuelo, medido quizá sobre la malla de antes.
+  const olvidarMedidaPuerto = () => {
+    setPuertoEstado((e) => (e ? { ...e, result: null } : e));
   };
 
   const olvidarPuerto = () => {
@@ -1048,7 +1063,7 @@ export function PlanningProvider({ children }: { children: ReactNode }) {
         setCaptureViewport, setCenterOnLesion, setVerPorElEje, registerSceneFramer, markSaved, marcarCambios, registerSaver, saveNow,
         setViewerLayout, setSyncViews, setOrientationManual, setMipMode, setMipSlabMm, setMipPlane, setVolumeMode, setVolumePreset, bumpVolumeVersion,
         setFreePlane, setClipMode, setCutFaceVisible, setSlices3dMeshVisible, setVolumeWindow, setMipWindow, setMipLocal, setCine, setFocusedPane,
-        reset, resetDownstream, olvidarPuerto, olvidarLoDeLaMalla, epoca, epocaActual,
+        reset, resetDownstream, olvidarPuerto, olvidarMedidaPuerto, olvidarLoDeLaMalla, epoca, epocaActual,
       }}
     >
       <CursorProvider limpiarRef={limpiarCursorRef}>{children}</CursorProvider>

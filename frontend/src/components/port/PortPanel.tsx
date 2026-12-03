@@ -5,14 +5,21 @@
    visores; lo que el servidor devolvió, en `puertoEstado`. Solo se enseñan
    cifras que correspondan a lo que hay escrito ahora: mientras el último
    cambio no tiene respuesta se lee «calculando…», nunca la medida anterior.
-   Ninguna cifra se traduce en un veredicto. */
+   Ninguna cifra se traduce en un veredicto.
+
+   Una sola regla decide cuándo guardar: con A y B y los campos válidos, si la
+   medida del store no es la del plan escrito (otro plan, o ninguna porque la
+   malla o el volumen cambiaron y el store la quitó), se guarda; una vez por
+   plan y por estado del store, para no repetir un 422 ni entrar en bucle. */
 
 import { useEffect, useRef, useState } from "react";
 import { api } from "../../api/client";
 import type { PortPlanRequest, PortResultOut, PortState } from "../../api/types";
 import { cifra, cifraCorta } from "../../lib/numero";
 import { usePlanning } from "../../store/planning";
-import { aNumero, cilindroDe, puertoDesdePlan, rangoProfundidad, type PuertoLocal } from "../../vtk/puerto";
+import {
+  aNumero, calculadoPara, cilindroDe, claveDe, puertoDesdePlan, rangoProfundidad, type PuertoLocal,
+} from "../../vtk/puerto";
 import { textoDeMarcado } from "../../vtk/puertoModo";
 import { Button } from "../Button";
 import { ConfirmDialog } from "../ConfirmDialog";
@@ -22,6 +29,9 @@ export const PUERTO_ESPERA_MS = 400;
 
 export const SIN_MALLA_TEXTO =
   "Sin segmentación de vasos: el puerto se ve solo en los cortes y no se mide la distancia a los vasos";
+
+/** Junto a una distancia propuesta (diseño 5.3): no se lee igual que una tecleada. */
+export const DESDE_HUESO_TEXTO = "estimado sobre el hueso de la TC";
 
 /** Clasificación medida de la distancia a los vasos, no un veredicto. */
 const ESTADO_TEXTO: Record<string, string> = {
@@ -44,30 +54,6 @@ function peticion(p: PuertoLocal): PortPlanRequest | null {
     dock_source: p.origenAcople,
     inner_diameter_mm: p.diametroInteriorMm, wall_mm: p.paredMm,
   };
-}
-
-/** Identifica lo que se manda al servidor: dos puertos con la misma clave dan el mismo plan. */
-function claveDe(p: PuertoLocal, empuje: number): string {
-  return JSON.stringify([
-    p.a, p.b, p.origenAcople, p.origenAcople === "manual" ? p.distanciaAcopleMm : null,
-    p.diametroInteriorMm, p.paredMm, empuje,
-  ]);
-}
-
-/** La misma clave, a partir del plan que devolvió el servidor. */
-function claveDePlan(pl: PortPlanRequest): string {
-  const manual = (pl.dock_source ?? "manual") === "manual";
-  return JSON.stringify([
-    [pl.a.x, pl.a.y, pl.a.z], [pl.b.x, pl.b.y, pl.b.z], pl.dock_source ?? "manual",
-    manual ? pl.dock_distance_mm ?? null : null, pl.inner_diameter_mm ?? 13.5, pl.wall_mm ?? 1, 0,
-  ]);
-}
-
-/** ¿El resultado que hay en el store es el de este puerto? Se compara con el plan
- *  que el servidor devolvió, no con lo que haya en el store: así sobrevive al
- *  plegado del panel sin guardar nada en el componente. */
-function calculadoPara(e: PortState | null, p: PuertoLocal): boolean {
-  return !!e?.result && !!e.plan && claveDePlan(e.plan) === claveDe(p, 0);
 }
 
 /** El texto de un campo sigue al valor del store cuando este cambia por otra vía
@@ -136,14 +122,16 @@ function Resultados({ r }: { r: PortResultOut }) {
 
 export function PortPanel() {
   const {
-    sessionId, segmentation, puerto, setPuerto, puertoEstado, setPuertoEstado, olvidarPuerto, pickMode, setPickMode,
-    verPorElEje,
+    sessionId, segmentation, puerto, setPuerto, puertoEstado, setPuertoEstado, olvidarPuerto, olvidarMedidaPuerto,
+    pickMode, setPickMode, verPorElEje, marcarCambios,
   } = usePlanning();
   const hayAB = !!puerto.a && !!puerto.b;
 
-  // Un botón de «Proponer» ya en hueso no cambia nada escrito, pero pide recalcular.
+  // «Proponer» con el origen ya en hueso no cambia nada escrito: esto despierta la regla.
   const [empuje, setEmpuje] = useState(0);
-  const clave = claveDe(puerto, empuje);
+  const clave = claveDe(puerto);
+  // El resultado del store se compara con el plan que el servidor devolvió con
+  // él, no con nada del componente: así sobrevive al plegado del panel.
   const calculado = calculadoPara(puertoEstado, puerto);
   const [error, setError] = useState<{ clave: string; texto: string } | null>(null);
   const [texto, setTexto] = useState<Campos>(() => ({
@@ -160,12 +148,13 @@ export function PortPanel() {
   const profundidadAcotada = rango ? Math.min(rango.max, Math.max(rango.min, profundidad)) : 0;
   const alProfundidad = (v: number) => { setProfundidad(v); verPorElEje?.(v); };
 
-  const ultimo = useRef({ puerto, sessionId });
-  ultimo.current = { puerto, sessionId };
+  const ultimo = useRef({ puerto, sessionId, puertoEstado });
+  ultimo.current = { puerto, sessionId, puertoEstado };
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const abortar = useRef<AbortController | null>(null);
-  const programada = useRef<string | null>(calculado ? clave : null);
-  const pendiente = useRef<(() => void) | null>(null);
+  // El último guardado pedido (en espera, en vuelo o ya respondido): para qué plan
+  // y sobre qué estado del store. Si los dos siguen igual, no se pide otra vez.
+  const intento = useRef<{ clave: string; estado: PortState | null } | null>(null);
 
   // Los campos siguen al store.
   useEffect(() => {
@@ -186,77 +175,90 @@ export function PortPanel() {
   const guardar = (p: PuertoLocal, claveGuardada: string) => {
     const sid = ultimo.current.sessionId;
     const req = peticion(p);
-    if (!sid || !req) return;
+    if (!sid || !req) { intento.current = null; return; }
     abortar.current?.abort();
     const ctrl = new AbortController();
     abortar.current = ctrl;
     api.savePort(sid, req, ctrl.signal).then((res) => {
       // Solo cuenta la respuesta del último guardado y de esta sesión.
       if (abortar.current !== ctrl || ultimo.current.sessionId !== sid) return;
+      const antes = ultimo.current.puertoEstado;
+      if (intento.current?.clave === claveGuardada) intento.current = { clave: claveGuardada, estado: res };
       setPuertoEstado(res);
       setError(null);
+      // El puerto solo vive en la sesión del servidor: la guardada es una
+      // instantánea, y sin esto salir no avisaba. Volver a medir el mismo plan
+      // (misma revisión) no es un cambio.
+      if (res.plan && res.revision !== antes?.revision) marcarCambios();
       if (p.origenAcople === "hueso" && ultimo.current.puerto.origenAcople === "hueso") {
         setPuerto({ ...ultimo.current.puerto, distanciaAcopleMm: res.plan?.dock_distance_mm ?? null });
       }
     }, (e: unknown) => {
       if (abortar.current !== ctrl) return;
+      if (intento.current?.clave === claveGuardada) {
+        intento.current = { clave: claveGuardada, estado: ultimo.current.puertoEstado };
+      }
       setError({ clave: claveGuardada, texto: e instanceof Error ? e.message : "No se pudo guardar el puerto" });
     });
   };
 
-  // Cada cambio de lo que se guarda programa un guardado; el siguiente cambio
-  // dentro de la espera lo sustituye.
-  useEffect(() => {
-    if (!hayAB) {
-      if (timer.current) clearTimeout(timer.current);
-      timer.current = null; pendiente.current = null; programada.current = null;
-      return;
-    }
-    if (hayInvalido) {
-      if (timer.current) clearTimeout(timer.current);
-      timer.current = null; pendiente.current = null;
-      return;
-    }
-    if (clave === programada.current) return;
-    programada.current = clave;
-    if (timer.current) clearTimeout(timer.current);
-    const p = puerto;
-    const lanzar = () => { timer.current = null; pendiente.current = null; guardar(p, clave); };
-    pendiente.current = lanzar;
-    timer.current = setTimeout(lanzar, PUERTO_ESPERA_MS);
-    // `guardar` y `puerto` solo importan a través de `clave`.
-  }, [clave, hayAB, hayInvalido]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** Quita el guardado a medio esperar, si lo hay; lo que está en vuelo sigue. */
+  const cancelarEspera = () => {
+    if (!timer.current) return;
+    clearTimeout(timer.current);
+    timer.current = null;
+    intento.current = null;
+  };
 
-  // Al abrir con sesión: lo guardado en el servidor; si perdió el resultado
-  // (cambió la malla), se guarda de nuevo para recalcular.
+  // La regla (ver la cabecera). Lo que esté en vuelo se descarta al programar
+  // otro: era de otro plan, o de una malla que el store acaba de dar por vieja.
+  useEffect(() => {
+    if (!hayAB || hayInvalido) {
+      // Sin olvidar también el intento, volver al mismo valor tras un tecleo
+      // inválido dentro de la espera daba por pedido lo que nunca salió.
+      cancelarEspera();
+      if (!hayAB) intento.current = null;
+      return;
+    }
+    if (calculado) { cancelarEspera(); return; }
+    const i = intento.current;
+    if (i && i.clave === clave && i.estado === puertoEstado) return;
+    if (timer.current) clearTimeout(timer.current);
+    abortar.current?.abort(); abortar.current = null;
+    intento.current = { clave, estado: puertoEstado };
+    const p = puerto;
+    timer.current = setTimeout(() => { timer.current = null; guardar(p, clave); }, PUERTO_ESPERA_MS);
+    // `puerto` solo importa a través de `clave`; `guardar` lee lo vigente por `ultimo`.
+  }, [clave, hayAB, hayInvalido, calculado, puertoEstado, empuje]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Al abrir con sesión: lo guardado en el servidor. Si no es la medida del
+  // plan del store (otro plan, o sin resultado tras cambiar la malla o el
+  // volumen), la regla de arriba lo guarda al ver el estado nuevo.
   useEffect(() => {
     if (!sessionId) return;
     let vigente = true;
     api.getPort(sessionId).then((res) => {
       if (!vigente || !res.plan) return;
-      setPuertoEstado(res);
-      let p = ultimo.current.puerto;
+      const p = ultimo.current.puerto;
       if (!p.a && !p.b) {
-        p = puertoDesdePlan(res.plan);
-        setPuerto(p);
+        const guardado = puertoDesdePlan(res.plan);
+        setPuerto(guardado);
         // El store aún no ha repintado: sin esto la copia de la distancia propuesta
         // partiría del puerto vacío y borraría A y B.
-        ultimo.current = { ...ultimo.current, puerto: p };
+        ultimo.current = { ...ultimo.current, puerto: guardado };
       }
-      const c = claveDe(p, 0);
-      if (calculadoPara(res, p)) programada.current = c;
-      else if (res.stale) { programada.current = c; guardar(p, c); }
+      setPuertoEstado(res);
     }, () => { /* sin plan guardado o sin conexión: el panel arranca vacío */ });
     // Al plegar el panel o cambiar de sesión nada de esta instancia sigue vivo:
-    // lo que esté en vuelo o a medio esperar se descarta. Al desplegar, el panel
+    // lo que esté en vuelo o a medio esperar se descarta. Al desplegar, la regla
     // compara el plan guardado con el puerto y recalcula si no coinciden.
     return () => {
       vigente = false;
       if (timer.current) clearTimeout(timer.current);
-      timer.current = null; pendiente.current = null;
+      timer.current = null;
       abortar.current?.abort(); abortar.current = null;
-      // Sin esto el montaje siguiente (StrictMode, o desplegar) creería ya programado un guardado que se acaba de matar.
-      programada.current = null;
+      // Sin esto el montaje siguiente (StrictMode, o desplegar) creería ya pedido un guardado que se acaba de matar.
+      intento.current = null;
     };
   }, [sessionId]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -279,8 +281,11 @@ export function PortPanel() {
       ? { ...puerto, origenAcople: "manual" }
       : { ...puerto, origenAcople: "manual", distanciaAcopleMm: n });
   };
+  // Pide otra propuesta aunque el origen ya fuera hueso: la medida que hay deja de valer.
   const proponer = () => {
     setPuerto({ ...puerto, origenAcople: "hueso" });
+    olvidarMedidaPuerto();
+    intento.current = null;
     setEmpuje((n) => n + 1);
   };
 
@@ -289,7 +294,7 @@ export function PortPanel() {
     if (!sessionId) return;
     // Lo que esté en vuelo o a medio esperar ya no vale.
     if (timer.current) clearTimeout(timer.current);
-    timer.current = null; pendiente.current = null;
+    timer.current = null;
     abortar.current?.abort(); abortar.current = null;
     try {
       await api.clearPort(sessionId);
@@ -300,7 +305,8 @@ export function PortPanel() {
     setFallo(null);
     setPickMode(null);
     olvidarPuerto();
-    setError(null); programada.current = null;
+    setError(null); intento.current = null;
+    marcarCambios();
   };
 
   const errorVigente = error && error.clave === clave ? error.texto : null;
@@ -351,6 +357,9 @@ export function PortPanel() {
         </label>
         <Button variant="outline" size="sm" onClick={proponer} style={smallBtn}>Proponer desde el hueso</Button>
       </div>
+      {puerto.origenAcople === "hueso" && puerto.distanciaAcopleMm != null && (
+        <div style={{ fontSize: 11, color: "var(--muted-foreground)", lineHeight: 1.5 }}>{DESDE_HUESO_TEXTO}</div>
+      )}
       {puerto.origenAcople === "hueso" && puerto.distanciaAcopleMm == null && puertoEstado?.dock_note && !calculando && (
         <div style={{ fontSize: 12, color: "var(--muted-foreground)", lineHeight: 1.5 }}>{puertoEstado.dock_note}</div>
       )}
@@ -401,7 +410,8 @@ export function PortPanel() {
       )}
 
       <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-        <Button variant="outline" size="sm" disabled={!puertoEstado?.plan} style={smallBtn}
+        {/* Solo con el plan calculado: con «calculando…», un error o un campo inválido abriría la ficha del anterior. */}
+        <Button variant="outline" size="sm" disabled={!resultado} style={smallBtn}
                 onClick={() => { if (sessionId) window.open(api.portSheetUrl(sessionId), "_blank", "noopener"); }}>
           Ficha PDF
         </Button>

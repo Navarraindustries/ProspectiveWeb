@@ -2566,6 +2566,63 @@ the catalogue each time a construct is previewed or placed.
 `test_coils_catalogo.py` pins the diameters, the size limits of each line and
 the entries that must not come back.
 
+### Tubular port (prototype)
+
+A research prototype for planning a straight tubular port (a retractor tube
+with a dock at the skull) on a CT angiogram. You mark three points on one axis:
+the **entrance A**, where the tube meets the skull, the **mouth B**, the centre
+of the opening it points at, and the **dock C**, outside A at a set distance.
+The tool reports the **depth** (A to B) and the **dock-to-mouth length** (C to
+B, depth plus the A-to-C distance), draws a generic straight cylinder in the 3D
+view and in the three slice views, and, when a vessel mesh exists, reports the
+**minimum clearance** between the port wall and the vessels, where it happens
+(depth along the axis from A) and the vessels the cylinder crosses, each with
+its calibre. «Look along the axis» sets an oblique cut perpendicular to the
+axis, with a depth slider from C to 10 mm past B and the inner and outer
+circles drawn over it. A one-page **PDF dimension sheet** carries the numbers,
+a drawn diagram and no patient data (code, series UID, modality and spacing
+only).
+
+It is a panel on the right, next to Annotations, available in every step once a
+study is loaded; it does not need an aneurysm. A and B are marked with a click
+on a slice (a click in a slice arms the next point; it does not create an
+annotation). Every change saves the plan and recalculates on the server.
+
+| Value | Default | Range |
+|---|---|---|
+| Inner diameter | 13.5 mm | 5 to 30 mm |
+| Wall | 1.0 mm | 0.3 to 3 mm |
+| Distance A to C | proposed from the bone (CT only) | 0 to 80 mm |
+
+These are generic placeholders, not the dimensions of any real device, and the
+panel labels them «generic · provisional». The outer diameter is the inner one
+plus two walls; A and B must be at least 1 mm apart. On CT the dock is proposed
+where the axis leaves the skull: walking outwards from A in 0.5 mm steps, up to
+80 mm, the last voxel at or above 300 HU before 3 mm in a row of air. There is
+no proposal on other modalities, if the axis leaves the image first, if it does
+not leave the head within 80 mm or if it meets no bone; then the distance is
+typed by hand. Until it has a value the port is the cylinder from A to B.
+
+The tool gives **no verdict and no traffic light**, only measured figures. The
+clearance is reported as intersection, contact or separation against the mesh
+resolution (95th percentile of the edge length), which is shown beside the
+number. A change of mesh drops the stored measurement and keeps the plan, which
+is recalculated when the panel opens. Preprocessing the volume keeps the plan
+and drops the measurement (a bone-derived dock is proposed again); loading
+another series drops both, since A and B meant nothing on the other image.
+
+Limits. It is **not a device and not a drawing to manufacture from**, and it is
+not clinically validated. The port is a generic round cylinder. Crossings are
+detected from the mesh vertices, so a vessel thinner than the mesh triangles
+can go undetected, which is why the mesh resolution is shown with the figure.
+Distances come from the pre-operative image and the brain shifts when the skull
+is opened. There is no tumour MRI, no CT–MRI overlay and no oval section.
+
+Pinned by `test_puerto.py`, `test_puerto_acople.py`, `test_puerto_vasos.py`,
+`test_puerto_api.py`, `test_puerto_ficha.py`, `test_puerto_invalidacion.py`,
+`puerto.test.ts`, `puertoEscena.test.ts`, `puertoModo.test.ts`,
+`HudPuerto.test.tsx` and `PortPanel.test.tsx`.
+
 ### What this is not
 
 The geometric criteria are arithmetic on measured quantities. The clinical

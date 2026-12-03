@@ -5,13 +5,17 @@
 import type { PortState } from "../api/types";
 import type { Vec3 } from "./geometry";
 import type { MeshLine, MeshMarker } from "./MeshView";
-import { cilindroDe, PUERTO_HEX, type PuertoLocal } from "./puerto";
+import { calculadoPara, cilindroDe, PUERTO_HEX, type PuertoLocal } from "./puerto";
 import { hexToRgb01 } from "./planeColors";
 
 const COLOR = hexToRgb01(PUERTO_HEX);
 // Translúcido como el corredor: si no, el tubo tapa la malla que hay dentro.
 const OPACIDAD = 0.22;
 const LADOS_ACOPLE = 48;
+/** El punto de menor holgura es una medida, no un punto del plan: con el color de
+ *  A, B y C se confundía con ellos. Blanco, como el punto medido de la bifurcación;
+ *  no rojo, porque no es una alerta. */
+export const HOLGURA_RGB: [number, number, number] = [1, 1, 1];
 
 export interface EscenaPuerto { lines: MeshLine[]; markers: MeshMarker[]; contornoAcople: Vec3[] | null }
 
@@ -34,9 +38,10 @@ export function escenaDelPuerto(p: PuertoLocal, estado: PortState | null): Escen
   if (!cil) return SIN_ESCENA;
   const markers: MeshMarker[] = [{ pos: cil.a, color: COLOR }, { pos: p.b!, color: COLOR }];
   if (cil.c) markers.push({ pos: cil.c, color: COLOR });
-  const r = estado?.result;
+  // Solo si el resultado es el del plan que se ve: el de otro plan señala otro sitio.
+  const r = calculadoPara(estado, p) ? estado!.result : null;
   if (r?.vessels_evaluated && r.clearance_point) {
-    markers.push({ pos: [r.clearance_point.x, r.clearance_point.y, r.clearance_point.z], color: COLOR });
+    markers.push({ pos: [r.clearance_point.x, r.clearance_point.y, r.clearance_point.z], color: HOLGURA_RGB });
   }
   let contornoAcople: Vec3[] | null = null;
   if (cil.c) {

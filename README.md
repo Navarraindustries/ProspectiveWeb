@@ -2570,14 +2570,17 @@ the entries that must not come back.
 
 A research prototype for planning a straight tubular port (a retractor tube
 with a dock at the skull) on a CT angiogram. You mark three points on one axis:
-the **entrance A**, where the tube meets the skull, the **mouth B**, the centre
-of the opening it points at, and the **dock C**, outside A at a set distance.
+the **entrance A**, where the tube enters the brain and the depth starts, the
+**mouth B**, the centre of the opening it points at, and the **dock C**, the
+part that rests on the skull, on the axis outside A at a set distance.
 The tool reports the **depth** (A to B) and the **dock-to-mouth length** (C to
 B, depth plus the A-to-C distance), draws a generic straight cylinder in the 3D
 view and in the three slice views, and, when a vessel mesh exists, reports the
 **minimum clearance** between the port wall and the vessels, where it happens
 (depth along the axis from A) and the vessels the cylinder crosses, each with
-its calibre. «Look along the axis» sets an oblique cut perpendicular to the
+its calibre. In the 3D view the point of minimum clearance has a white marker of
+its own, apart from A, B and C, and only while the measurement belongs to the
+plan on screen. «Look along the axis» sets an oblique cut perpendicular to the
 axis, with a depth slider from C to 10 mm past B and the inner and outer
 circles drawn over it. A one-page **PDF dimension sheet** carries the numbers,
 a drawn diagram and no patient data (code, series UID, modality and spacing
@@ -2586,7 +2589,13 @@ only).
 It is a panel on the right, next to Annotations, available in every step once a
 study is loaded; it does not need an aneurysm. A and B are marked with a click
 on a slice (a click in a slice arms the next point; it does not create an
-annotation). Every change saves the plan and recalculates on the server.
+annotation). Every change saves the plan and recalculates on the server; two
+saves of the same port that overlap there are taken one at a time, and the one
+that arrived last is the one kept. Saving a plan that changes its revision, and
+removing it, mark the session as having unsaved changes, as the trajectory
+does: the port is stored at once in the live session, but a saved session is a
+snapshot that only takes it with «Guardar progreso». The «Ficha PDF» button is
+enabled only while the figures on screen belong to the plan as written.
 
 | Value | Default | Range |
 |---|---|---|
@@ -2601,15 +2610,22 @@ where the axis leaves the skull: walking outwards from A in 0.5 mm steps, up to
 80 mm, the last voxel at or above 300 HU before 3 mm in a row of air. There is
 no proposal on other modalities, if the axis leaves the image first, if it does
 not leave the head within 80 mm or if it meets no bone; then the distance is
-typed by hand. Until it has a value the port is the cylinder from A to B.
+typed by hand. Until it has a value the port is the cylinder from A to B. A
+proposed distance is labelled «estimado sobre el hueso de la TC» (estimated on
+the CT bone) beside the field and in the sheet; a typed one is not.
 
 The tool gives **no verdict and no traffic light**, only measured figures. The
 clearance is reported as intersection, contact or separation against the mesh
 resolution (95th percentile of the edge length), which is shown beside the
-number. A change of mesh drops the stored measurement and keeps the plan, which
-is recalculated when the panel opens. Preprocessing the volume keeps the plan
-and drops the measurement (a bone-derived dock is proposed again); loading
-another series drops both, since A and B meant nothing on the other image.
+number. A change of mesh (segmenting again, cropping, the scissors, erasing,
+undoing) drops the measurement and keeps the plan, on the server and in the
+browser at once, so the panel and the sheet never disagree. Whenever the panel
+holds a plan without a measurement that matches it — straight away if it is
+open, otherwise when it is opened — it shows «calculando…» and saves the plan
+once more to measure it on the new mesh; a save still in flight from before the
+change is discarded. Preprocessing the volume or restoring the original does
+the same, and that save proposes a bone-derived dock again. Loading another
+series drops both, since A and B meant nothing on the other image.
 
 Limits. It is **not a device and not a drawing to manufacture from**, and it is
 not clinically validated. The port is a generic round cylinder. Crossings are
@@ -2617,6 +2633,14 @@ detected from the mesh vertices, so a vessel thinner than the mesh triangles
 can go undetected, which is why the mesh resolution is shown with the figure.
 Distances come from the pre-operative image and the brain shifts when the skull
 is opened. There is no tumour MRI, no CT–MRI overlay and no oval section.
+The cylinder in the 3D view needs the vessel mesh: without a segmentation the
+port is seen only in the slices, and the panel says so. The sheet lists at most
+four crossed vessels and sums up the rest («y N más»); the full list is in the
+panel. An air sinus or mastoid cell of 3 mm or more on the axis stops the bone
+search early, so the proposed dock can fall short of the outer face of the
+skull. The clearance is measured from the dock to the mouth, so if the vessel
+mesh drags some bone along, the state can read «intersección» at a negative
+depth (between C and A).
 
 Pinned by `test_puerto.py`, `test_puerto_acople.py`, `test_puerto_vasos.py`,
 `test_puerto_api.py`, `test_puerto_ficha.py`, `test_puerto_invalidacion.py`,
@@ -3128,6 +3152,9 @@ answer 429 until the oldest expires (`services/login_throttle.py`).
 | `POST` | `/api/stent-tres-clics/{sid}` | P10: flow diverter in three clicks (proximal, distal, sac) — extracts the centreline (replacing the current one), locates the neck, sizes and deploys the first option that fits |
 | `POST` | `/api/web-sizing/{sid}` | WEB sizing: sac width and height on the neck plane, catalogue SL/SLS sizes by the +1/−1 rule |
 | `POST` `DELETE` | `/api/trajectory/{sid}` | Surgical trajectory |
+| `GET` `POST` `DELETE` | `/api/port/{sid}` | Tubular port: the plan, its last measurement and revision · save and measure · remove |
+| `POST` | `/api/port/{sid}/proponer-acople` | Tubular port: A-to-C distance where the axis leaves the bone (CT only) |
+| `GET` | `/api/port/{sid}/ficha` | Tubular port: one-page PDF dimension sheet, no patient data |
 
 **WEB sizing** («WEB» tab). From the isolated sac and the neck plane it
 measures the average width (mean of the widest and narrowest caliper in the

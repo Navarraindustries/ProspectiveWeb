@@ -36,7 +36,11 @@ import { promote, rotate, setPreset, toggleEqual, togglePane, toggleSolo, visibl
 import { alMarcarPuerto, esModoDePuerto, textoDeMarcado } from "./puertoModo";
 import { cilindroDe, ejeEnCorte, enTubo, formasDelPuerto, puntoEnEje, PUERTO_HEX, toleranciaRedondeoMm } from "./puerto";
 import { HudPuerto } from "./hud/HudPuerto";
-import { escenaDelPuerto } from "./puertoEscena";
+import { HudTubo } from "./hud/HudTubo";
+import { cilindroEnEscena, escenaDelPuerto, HOLGURA_RGB } from "./puertoEscena";
+import { capaDelModelo, ID_MODELO_PUERTO, modeloElegido, piezaALaVista } from "./puertoModelo";
+import { useModelosPuerto } from "./useModelosPuerto";
+import { camaraPorElTubo } from "./puertoVista";
 import { ViewerGrid, type PaneContext } from "./ViewerGrid";
 import { layoutActionForKey } from "./layoutShortcuts";
 import { gridFor, shortcutPane } from "./layoutGrid";
@@ -44,7 +48,7 @@ import { flushSync } from "react-dom";
 import { api } from "../api/client";
 import { usePersistWindow } from "./windowPersist";
 import { STEPS } from "../pipeline/steps";
-import { captureWithLayout, type CaptureFn } from "./captureWithLayout";
+import { captureWithLayout, fotoSinContexto, type CaptureFn } from "./captureWithLayout";
 import type { SceneFramer } from "./captureRenderWindow";
 import { browserDeps, composeCapture, type PaneShot } from "./composeCapture";
 import {
@@ -91,6 +95,8 @@ import { HudReadout, type HudLine } from "./hud/HudReadout";
 import { HudToggleGroup } from "./hud/HudToggleGroup";
 import { ViewerHeader } from "./ViewerHeader";
 import { conCapa, estadoCapas, type Capa } from "./capas";
+import { capasCabeza, type EstadoCabeza } from "./cabeza";
+import { useCabeza } from "./useCabeza";
 import { CAMPO_CALIBRE, conCalibre, pedirCalibre, RANGO_CALIBRE_MM } from "./mapaCalibre";
 import { LeyendaCalibre, type EstadoCalibre } from "./hud/LeyendaCalibre";
 import { LeyendaRed, type EstadoRed } from "./hud/LeyendaRed";
@@ -291,12 +297,12 @@ export function ViewerWorkspace({ step }: { step: string }) {
     annotations, setAnnotations, annotationDraft, setAnnotationDraft, selectedAnnotation, setSelectedAnnotation, setNoteFocusRequest, previewBand, previewMeshUrl,
     cropCenter, setCropCenter, setErasePick, lesionMark, setLesionMark, followup,
     cropRadius, cropInvert, boxCut,
-    trajEntry, trajTarget, setTrajEntry, setTrajTarget, sacFrame, puerto, puertoEstado, setPuerto,
+    trajEntry, trajTarget, setTrajEntry, setTrajTarget, sacFrame, puerto, puertoEstado, setPuerto, avisarModeloPuertoEnEscena,
     morphometry, morphoOverlay, setMorphoOverlay, setCaptureViewport, perforators, visiblePerforators, perforatorZones,
     clipRehearsal, registerClipParts, clipField, showClipField, setShowClipField,
     mprWl, setMprWl, takeRestoredWl,
     viewerLayout, setViewerLayout, syncViews, setSyncViews, orientationManual, setOrientationManual,
-    setCenterOnLesion, setVerPorElEje, registerSceneFramer, volumeVersion, mipPlane: storeMipPlane, setMipPlane,
+    setCenterOnLesion, setVerPorElEje, vistaTubo, setVistaTubo, setPuedeVerPorElTubo, profundidadPuerto, registerSceneFramer, volumeVersion, mipPlane: storeMipPlane, setMipPlane,
     volumeMode, volumePreset, setVolumePreset, freePlane, setFreePlane, clipMode, cutFaceVisible, volumeWindows,
     slices3dMeshVisible, setSlices3dMeshVisible, cine, setCine, focusedPane, setFocusedPane,
     imagingStudyId, setCaptureCase, setViewerRecording,
@@ -483,6 +489,36 @@ export function ViewerWorkspace({ step }: { step: string }) {
       ? candidate.dome_mesh_url
       : undefined;
   const { meta, forSession: metaFor, error: metaError, retry: retryMeta } = useVolumeMeta(sessionId, volumeVersion);
+  // «Cabeza» (deslizador de Capas): la piel y el cráneo de la TC alrededor de
+  // los vasos. Como las capas ocultas, es del visor y no se guarda; se olvida
+  // con la sesión o el volumen, que es de quien son las mallas (useCabeza).
+  // Dentro de la vista por el tubo y para la foto del informe (`captureScene`,
+  // que pone `fotoInforme`: el modo foto del visor) van a opacidad 0, sin salir
+  // de la escena.
+  const cabeza = useCabeza(sessionId, volumeVersion, meta?.modality);
+  const [fotoInforme, setFotoInforme] = useState(false);
+  const capasDeCabeza = useMemo(() => capasCabeza(cabeza.superficies, cabeza.t, vistaTubo || fotoInforme), [cabeza.superficies, cabeza.t, vistaTubo, fotoInforme]);
+  // Para la foto del informe cuenta el deslizador, no lo que se ve en ese
+  // instante: dentro de la vista por el tubo la cabeza está oculta y vuelve en
+  // cuanto se sale, y la foto sale de ella.
+  const cabezaPedida = useRef(false);
+  cabezaPedida.current = cabeza.t < 1;
+  // Lo mismo con la pieza del modelo del puerto: la que hay en la escena, se
+  // pinte o no. La pone la sección del modelo, más abajo.
+  const piezaEnEscena = useRef(false);
+  const fotosEnCurso = useRef(0);
+  const vistaTuboAhora = useRef(vistaTubo);
+  vistaTuboAhora.current = vistaTubo;
+  // Cómo se sale del tubo para la foto; lo pone la sección de la vista por el tubo.
+  const salirDelTuboYa = useRef<() => void>(() => undefined);
+  // Lo que pinta el deslizador. Sin malla no hay escena 3D donde verlas: moverlo
+  // haría calcular al servidor para no enseñar nada.
+  const estadoCabeza: EstadoCabeza = cabeza.disponible && !meshVisible
+    ? { t: 1, disponible: false, motivo: "Hace falta la malla 3D de los vasos: la piel y el cráneo se ven alrededor de ella", calculando: false, aviso: "" }
+    : {
+        t: cabeza.t, disponible: cabeza.disponible, motivo: cabeza.motivo, calculando: cabeza.calculando,
+        aviso: cabeza.aviso || (vistaTubo && cabeza.t < 1 ? "No se pintan dentro de la vista por el tubo: vuelven al salir" : ""),
+      };
   // Banda de vasos del volumen: una para los preajustes de los cortes y, en
   // VOLUMEN, para «VASOS» (Tarea 2) — spec §3.1.
   const vesselBand = useVesselBand(sessionId, segmentation, volumeVersion);
@@ -604,22 +640,48 @@ export function ViewerWorkspace({ step }: { step: string }) {
   setLayoutRef.current = setViewerLayout;
   const captureScene = useCallback((): Promise<string | null> => {
     const before = layoutRef.current;
+    // Dos fotogramas, no uno: el ResizeObserver que redimensiona el lienzo
+    // de vtk.js se entrega DESPUÉS de los requestAnimationFrame del mismo
+    // fotograma. En el primero se recoloca y redimensiona; en el segundo ya
+    // se puede leer a tamaño completo.
+    const dosFotogramas = () => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
     // La rejilla no remonta la escena al subirla: la captura que ya tenía
     // registrada sigue valiendo; solo hay que dejar que el lienzo tome el
     // tamaño del hueco grande antes de leerlo.
-    return captureWithLayout({
+    const enGrande = () => captureWithLayout({
       sceneIsMain: () => layoutRef.current.main === "scene",
       current: () => meshCapture.current,
       // flushSync: la celda tiene que estar ya en el hueco grande cuando
       // empiece a contar el fotograma, no cuando React encuentre turno.
       promote: () => flushSync(() => setLayoutRef.current(promote(before, "scene"))),
       restore: () => setLayoutRef.current(before),
-      // Dos fotogramas, no uno: el ResizeObserver que redimensiona el lienzo
-      // de vtk.js se entrega DESPUÉS de los requestAnimationFrame del mismo
-      // fotograma. En el primero se recoloca y redimensiona; en el segundo ya
-      // se puede leer a tamaño completo.
-      nextFrame: () => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))),
+      nextFrame: dosFotogramas,
     });
+    // Esta captura es la foto del informe, y la piel y el cráneo no entran en
+    // el informe: son contexto, y la piel es la cara del paciente. Se apagan
+    // para la foto y vuelven después (las capturas y grabaciones de la barra
+    // superior van por otro camino y sí las llevan). Con el mismo modo, la
+    // pieza del modelo del puerto deja su sitio al cilindro translúcido: casi
+    // opaca, taparía la lesión que queda junto a la boca. Tampoco se toma desde
+    // dentro del tubo: se sale antes. Qué se hace y en qué orden lo lleva
+    // `fotoSinContexto`, con su prueba; aquí van las piezas.
+    return fotoSinContexto({
+      cabezaPedida: () => cabezaPedida.current,
+      piezaDelPuerto: () => piezaEnEscena.current,
+      modoFoto: () => {
+        // La cuenta: dos fotos seguidas (informe corto y completo) no se
+        // devuelven la escena la una a la otra a mitad.
+        fotosEnCurso.current += 1;
+        if (fotosEnCurso.current === 1) flushSync(() => setFotoInforme(true));
+        return () => {
+          fotosEnCurso.current -= 1;
+          if (fotosEnCurso.current === 0) setFotoInforme(false);
+        };
+      },
+      enTubo: () => vistaTuboAhora.current,
+      salirDelTubo: () => salirDelTuboYa.current(),
+      nextFrame: dosFotogramas,
+    }, enGrande);
   }, []);
   const sceneHasMesh = meshScene && meshVisible;
   useEffect(() => {
@@ -869,7 +931,9 @@ export function ViewerWorkspace({ step }: { step: string }) {
   // que la capa enseña ESE fichero, los colores siguen siendo los de antes.
   const onLayerLoaded = useCallback((id: string, url: string) => {
     if (id === "clip-field") setFieldMeshUrl(url);
-  }, [setFieldMeshUrl]);
+    // La pieza del puerto ya está en la escena: el ensayo de colocación puede moverla.
+    if (id === ID_MODELO_PUERTO) avisarModeloPuertoEnEscena();
+  }, [setFieldMeshUrl, avisarModeloPuertoEnEscena]);
   // «Enseñado» = la capa está en un 3D a la vista: con la 3D minimizada no habrá
   // aviso que esperar.
   const sceneMounted = sceneHasMesh && !viewerLayout.hidden.includes("scene");
@@ -949,6 +1013,24 @@ export function ViewerWorkspace({ step }: { step: string }) {
   const showCenterline = hayLinea && ver("linea");
   // El saco medido está en la escena (o su mapa de calor): lo que «Saco aislado» esconde.
   const haySaco = !!morphometry?.sac_mesh_url && step !== "segment" && step !== "upload";
+
+  // El modelo del puerto tubular: con uno elegido y A y B marcados, la malla de
+  // la pieza real, colocada, en lugar del cilindro genérico (que deja de
+  // pintarse en `lines`). El catálogo lo trae el panel al abrirse; aquí se pide
+  // solo si el plan llegó con un modelo (al reanudar) y aún no lo hay. Dentro
+  // de la vista por el tubo va a opacidad 0, sin salir de la escena: taparía lo
+  // que se mira, y ahí sigue el túnel del cilindro. En la foto del informe
+  // también, y el cilindro translúcido vuelve a su sitio mientras dura
+  // (`piezaALaVista`); el ensayo que hubiera no se entera.
+  const modelosPuerto = useModelosPuerto(!!sessionId && puerto.modeloId !== null);
+  const piezaVisible = piezaALaVista(vistaTubo, fotoInforme);
+  const capaModeloPuerto = useMemo(
+    () => capaDelModelo(puerto, modeloElegido(modelosPuerto, puerto.modeloId), !piezaVisible),
+    [puerto, modelosPuerto, piezaVisible],
+  );
+  piezaEnEscena.current = capaModeloPuerto.length > 0;
+  // La pieza pintada en lugar del cilindro: en la escena y a la vista.
+  const piezaDelPuerto = capaModeloPuerto.length > 0 && piezaVisible;
 
   const layers = useMemo<MeshLayer[]>(() => {
     if (!displayMeshUrl) return [];
@@ -1049,8 +1131,14 @@ export function ViewerWorkspace({ step }: { step: string }) {
                  scalars: { name: "cambio_mm", range: followup.range, deadband: followup.noise } });
       if (followup.ghostUrl) out.push({ url: followup.ghostUrl, color: FOLLOWUP_GHOST_COLOR, opacity: 0.3, id: "saco-anterior" });
     }
+    // La piel y el hueso, al final: capas de entorno, que MeshView pone y quita
+    // sin rehacer la escena, no deja pinchar y no cuenta al encuadrar.
+    out.push(...capasDeCabeza);
+    // La pieza del puerto, también de entorno: no se pincha (envuelve los vasos),
+    // no encuadra y se mueve con su matriz, sin volver a descargarse.
+    out.push(...capaModeloPuerto);
     return out;
-  }, [followup, stentMap, displayMeshUrl, vesselUrl, calibreOn, redOn, redUrl, meshUrl, candidate?.dome_mesh_url, candidates, rejectedCandidates, selectedCandidate, showRejectedIn3d, morphometry?.sac_mesh_url, step, showDevice, devices, showCenterline, centerlineMesh, lineaSinPuntos, pickMode, clipRehearsal, sacFrame, scissorsPreview, showField, clipField, fieldStale, clipsMatrix, viewMode, slices3dMeshVisible, ver]);
+  }, [capasDeCabeza, capaModeloPuerto, followup, stentMap, displayMeshUrl, vesselUrl, calibreOn, redOn, redUrl, meshUrl, candidate?.dome_mesh_url, candidates, rejectedCandidates, selectedCandidate, showRejectedIn3d, morphometry?.sac_mesh_url, step, showDevice, devices, showCenterline, centerlineMesh, lineaSinPuntos, pickMode, clipRehearsal, sacFrame, scissorsPreview, showField, clipField, fieldStale, clipsMatrix, viewMode, slices3dMeshVisible, ver]);
 
   // ── Recorrido por dentro del vaso (vesselWalk) ─────────────────────── #
   // Lo pide el panel de la línea central (o DENTRO en la cinta DESDE) por el
@@ -1522,7 +1610,9 @@ export function ViewerWorkspace({ step }: { step: string }) {
     if (trajEntry) out.push({ pos: trajEntry, color: TRAJ_ENTRY_COLOR });
     if (trajTarget) out.push({ pos: trajTarget, color: TRAJ_TARGET_COLOR });
     if (overlay) out.push(...overlay.markers);
-    out.push(...escenaPuerto.markers);
+    // Por el tubo, A cae sobre el plano cercano y B en el centro de la boca: sus
+    // bolas taparían justo lo que se mira. El punto de menor holgura se queda.
+    out.push(...(vistaTubo ? escenaPuerto.markers.filter((m) => m.color === HOLGURA_RGB) : escenaPuerto.markers));
     // Where each perforator actually is — but only the ones switched on in the
     // list. The panel gave distances with nothing to say WHICH vessel a row
     // meant; the marker answers that, one at a time, on request.
@@ -1537,7 +1627,7 @@ export function ViewerWorkspace({ step }: { step: string }) {
       });
     }
     return out;
-  }, [clSource, clTarget, stentSac, centerlineMesh, showCenterline, centerline, bifPuntos, bifResultado, pickMode, step, annotationDraft, annotations, selectedAnnotation, neckOrigin, neckDome, neckRim, scissorsPoints, cropCenter, lesionMark, trajEntry, trajTarget, overlay, escenaPuerto, perforators, visiblePerforators, ver]);
+  }, [clSource, clTarget, stentSac, centerlineMesh, showCenterline, centerline, bifPuntos, bifResultado, pickMode, step, annotationDraft, annotations, selectedAnnotation, neckOrigin, neckDome, neckRim, scissorsPoints, cropCenter, lesionMark, trajEntry, trajTarget, overlay, escenaPuerto, vistaTubo, perforators, visiblePerforators, ver]);
 
   const trazoLinea = useMemo<MeshTrazo | null>(
     () => (showCenterline && centerline
@@ -1591,7 +1681,9 @@ export function ViewerWorkspace({ step }: { step: string }) {
                  radiusMm: CORRIDOR_RADIUS_MM, opacity: CORRIDOR_OPACITY });
     }
     if (overlay) out.push(...overlay.lines);
-    out.push(...escenaPuerto.lines);
+    // Por el tubo, la pared casi opaca (que no se lea lo de fuera a través de ella) y sin
+    // tapas; fuera, el cilindro solo si no lo sustituye la pieza del modelo.
+    out.push(...cilindroEnEscena(escenaPuerto.lines, vistaTubo, piezaDelPuerto));
     // Ángulo de bifurcación: las dos líneas centrales madre → hija, finas.
     if (bifResultado) {
       for (const [linea, color] of [[bifResultado.linea_1, BIF_LINEA_1_COLOR], [bifResultado.linea_2, BIF_LINEA_2_COLOR]] as const) {
@@ -1605,7 +1697,7 @@ export function ViewerWorkspace({ step }: { step: string }) {
       out.push(...measureDial(overlay.dial.center, overlay.dial.axis, overlay.dial.radius, dialProgress));
     }
     return out;
-  }, [annotationDraft, annotations, selectedAnnotation, trajEntry, trajTarget, overlay, step, dialProgress, morphometry?.reliable, bifResultado, escenaPuerto]);
+  }, [annotationDraft, annotations, selectedAnnotation, trajEntry, trajTarget, overlay, step, dialProgress, morphometry?.reliable, bifResultado, escenaPuerto, vistaTubo, piezaDelPuerto]);
 
   // Entrada de los candidatos (candidateReveal): una por cada lista nueva que
   // llega a Detección. Volver a Detección con la misma lista no la repite.
@@ -1634,9 +1726,10 @@ export function ViewerWorkspace({ step }: { step: string }) {
       ...candidateLabels,
       ...annotations.filter((a) => a.visible && a.points.length > 0)
         .map((a) => ({ pos: labelAnchor(a), text: labelFor(a, false), color: ANNOTATION_HEX[a.kind] })),
-      ...escenaPuerto.labels,
+      // Por el tubo las letras de A, B y C caerían en el centro de la vista, como sus bolas.
+      ...(vistaTubo ? [] : escenaPuerto.labels),
     ],
-    [candidateLabels, annotations, escenaPuerto],
+    [candidateLabels, annotations, escenaPuerto, vistaTubo],
   );
 
   // Translucent preview of the crop ROI so the user SEES what will be kept
@@ -1799,6 +1892,66 @@ export function ViewerWorkspace({ step }: { step: string }) {
                  profundidadMm={e.profundidadMm} />
     );
   };
+
+  // ── Vista por el tubo (puerto tubular) ─────────────────────────────── #
+  // La cámara 3D sobre el eje, mirando de la entrada a la boca, con el plano
+  // cercano a la profundidad del store (`profundidadPuerto`, la que mueve el
+  // deslizador del panel; puertoVista la acota al tubo). Ocupa la celda de la
+  // escena, como el corte de «Ver por el eje»: es una o el otro.
+  // Lo que la cámara no puede hacer mientras dura (girar, seguir al foco) y
+  // cómo la suelta otra vista lo lleva MeshView (`porElTubo`).
+  // Hace falta la malla: sin ella la escena es el corte axial y no hay cámara 3D.
+  const canVerTubo = !!cilindroPuerto && meshVisible;
+  useEffect(() => { setPuedeVerPorElTubo(canVerTubo); }, [canVerTubo, setPuedeVerPorElTubo]);
+  useEffect(() => () => { setPuedeVerPorElTubo(false); setVistaTubo(false); }, [setPuedeVerPorElTubo, setVistaTubo]);
+  const salirDelTubo = useCallback(() => setVistaTubo(false), [setVistaTubo]);
+  const enRecorrido = !!recorrido;
+  // Dentro del vaso la cámara es del recorrido: la vista espera a que la suelte.
+  const camaraTubo = useMemo(
+    () => (vistaTubo && cilindroPuerto && !enRecorrido
+      ? camaraPorElTubo(cilindroPuerto.a, cilindroPuerto.fin, profundidadPuerto, cilindroPuerto.radioInteriorMm) : null),
+    [vistaTubo, cilindroPuerto, enRecorrido, profundidadPuerto],
+  );
+  // La cámara ya entró en esta vista: desde entonces, perder la escena 3D es salir.
+  const tuboDentro = useRef(false);
+  useEffect(() => {
+    if (!vistaTubo) { tuboDentro.current = false; return; }
+    // Sin A o B (o quitado el puerto) no hay tubo; sin malla no hay escena 3D.
+    if (!canVerTubo) { setVistaTubo(false); return; }
+    // Entrar desde dentro del vaso termina el recorrido. Al revés (VINI 3D pedido
+    // desde dentro del tubo) no se toca: MeshView le da la cámara y avisa de la salida.
+    if (recorridoVaso) { if (!tuboDentro.current) setRecorridoVaso(false); return; }
+    if (meshScene && camera) return;
+    // Empezar: hace falta la escena 3D; desde el Oblicuo se vuelve a ella, como
+    // hace el recorrido. Ya dentro, que se desmonte («Ver por el eje», Oblicuo) es salir.
+    if (tuboDentro.current) setVistaTubo(false);
+    else if (!meshScene) setViewMode("default");
+  }, [vistaTubo, canVerTubo, recorridoVaso, meshScene, camera, setVistaTubo, setRecorridoVaso]);
+  // Declarativo, como el giro: si la escena se rehace, la cámara nueva vuelve a entrar.
+  useEffect(() => {
+    if (!camera) return;
+    if (!camaraTubo) { camera.porElTubo(null); return; }
+    camera.porElTubo(camaraTubo, salirDelTubo);
+    tuboDentro.current = true;
+  }, [camera, camaraTubo, salirDelTubo]);
+  // Otro paso, otra vista principal u otra sesión: la vista era de lo que se estaba mirando.
+  useEffect(() => { setVistaTubo(false); }, [step, viewerLayout.main, sessionId, setVistaTubo]);
+  // Para la foto del informe se sale de golpe: la salida normal vuelve volando y
+  // la foto no puede esperar a un vuelo. Dentro del tubo `getState` da la cámara
+  // de antes de entrar, y ponerla sin vuelo termina la vista en MeshView con la
+  // cámara ya en su sitio. El flushSync deja la escena de fuera (marcas, tapas,
+  // pared translúcida) pedida antes de que la foto cuente sus fotogramas.
+  salirDelTuboYa.current = () => {
+    const antes = tuboDentro.current ? camera?.getState() : null;
+    if (antes) camera?.setState(antes);
+    flushSync(() => setVistaTubo(false));
+  };
+  const escDelTubo = useCallback(() => {
+    // Con un marcado armado (dentro solo caben los de los cortes: A y B del puerto,
+    // la región) Esc es suyo («ESC · CANCELAR»); el siguiente sale de la vista.
+    if (pickModeNow.current) { setPickMode(null); return; }
+    setVistaTubo(false);
+  }, [setPickMode, setVistaTubo]);
 
   // ── Modo presentación (sesión clínica) ─────────────────────────────── #
   // La celda de la escena a pantalla completa, sin paneles ni HUD de trabajo:
@@ -2451,11 +2604,11 @@ export function ViewerWorkspace({ step }: { step: string }) {
       // marcado armado o una medida a mano en Morfometría se conserva la cámara.
       body = (
         <Suspense fallback={<ViewerLoading label="Cargando visor…" />}>
-          <MeshView layers={layers} markers={recorrido ? SIN_MARCAS : markers} trazo={recorrido ? null : trazoLinea} focus={recorrido ? null : focusMarker} planes={recorrido ? SIN_PLANOS : planesConPuerto}
+          <MeshView layers={layers} markers={recorrido ? SIN_MARCAS : markers} trazo={recorrido ? null : trazoLinea} focus={recorrido || vistaTubo ? null : focusMarker} planes={recorrido ? SIN_PLANOS : planesConPuerto}
             lines={recorrido ? SIN_LINEAS : lines} labels={recorrido ? SIN_ROTULOS : meshLabels} cropPreview={cropPreview}
             boxPreview={step === "segment" ? boxCut : null} referenceDiameterMm={referenceDiameterMm} pickMode={(pickMode !== null && !esModoDePuerto(pickMode)) || candidatePick} onPick={onPick} onPickMiss={onPickMiss} focusUrl={focusUrl} registerCapture={registerMeshCapture} registerCamera={registerCamera} registerParts={registerClipParts}
-            preserveCamera={step === "devices" || camaraPorMapa || !cameraMayMove({ pickMode, justMeasuredManually: step === "morpho" && !!hudManualTag(morphometry) })}
-            handles={recorrido ? SIN_ASAS : sceneHandles} onHandleDrag={onSceneHandleDrag} onHandleDoubleClick={onHandleDoubleClick}
+            preserveCamera={step === "devices" || camaraPorMapa || vistaTubo || !cameraMayMove({ pickMode, justMeasuredManually: step === "morpho" && !!hudManualTag(morphometry) })}
+            handles={recorrido || vistaTubo ? SIN_ASAS : sceneHandles} onHandleDrag={onSceneHandleDrag} onHandleDoubleClick={onHandleDoubleClick}
             onLayerLoaded={onLayerLoaded} slicePlanes={slicePlanesProp}
             orientation={orientation} onCameraChange={onCameraChange} insetRaised={insetRaised} showInset={hudLevel !== "limpio" && !presentando}
             entrada={entradaCandidatos} barrido={barridoMalla} />
@@ -2515,11 +2668,25 @@ export function ViewerWorkspace({ step }: { step: string }) {
     // la escalera de cortes y las lecturas de nivel. SINCRO y los demás
     // conmutadores del visor van en la banda de cabecera (ViewerHeader).
     const togglesTop = 22 + tl.length * 16 + 8;
+    // Arriba y centrado van las instrucciones: la del marcado armado y, en la
+    // vista por el tubo, su rótulo (debajo del aviso si coinciden, y de las
+    // lecturas de la izquierda, que en una celda estrecha llegan al centro). La
+    // fila «DESDE ▸» de los conmutadores también llega hasta ahí en una celda
+    // corriente: la columna se aparta con cualquiera de las dos, como dentro del vaso.
+    const avisoDeMarcado = !!pickMode && (!!meshUrl || esModoDePuerto(pickMode));
+    const porElTubo = isMesh && !!camaraTubo;
 
     return (
       <div ref={escenaRef} data-presentacion={presentacion?.modo === "fija" ? "fija" : undefined}
         style={{ position: "relative", width: "100%", height: "100%", background: "var(--viewer-bg)", overflow: "hidden" }}>
         {body}
+        {/* Justo encima del lienzo y debajo del resto del HUD: el velo oscurece la
+            escena de fuera del círculo, no las lecturas. */}
+        {porElTubo && (
+          <HudTubo profundidadMm={camaraTubo.profundidadMm} largoMm={camaraTubo.largoMm}
+                   diametroInteriorMm={puerto.diametroInteriorMm} bajoAviso={avisoDeMarcado}
+                   lecturasHastaPx={compact || presentando ? 0 : togglesTop} onSalir={escDelTubo} />
+        )}
         {/* Con el corte axial o el oblicuo dentro, su HudFrame ya dibuja esquinas
             y rótulo; aquí solo queda la lectura del paso (y, para el oblicuo, el
             nivel del volumen, que SliceView ya pinta por su cuenta). */}
@@ -2576,14 +2743,16 @@ export function ViewerWorkspace({ step }: { step: string }) {
             anterior={followup?.previousSessionId ?? null} marcas={marcasLinea} onMarcar={marcarEnRecorrido}
             registrarCopia={registrarCopiaIvus} />
         )}
-        {/* Dentro del vaso las vistas DESDE pelearían con el recorrido: se esconden hasta salir. */}
+        {/* Dentro del vaso las vistas DESDE pelearían con el recorrido: se esconden hasta salir.
+            Por el tubo también: cada una se llevaría la cámara y terminaría la vista, y la
+            fila pisa el rótulo de arriba. Esc o el botón del panel salen. */}
         {presentacion && (
           <HudPresentacion titulo={caseLabel || "Caso sin paciente"}
             subtitulo={candidate ? candidateNameAt(candidates, rejectedCandidates, selectedCandidate) : null}
             cifras={cifrasClave(morphometry, candidate)} escenas={escenasPres} escena={presentacion.escena}
             girando={escenaGira ? girando : null} onEscena={irAEscenaEstable} onGiro={alternarGiro} onSalir={salirEstable} />
         )}
-        {!compact && sessionId && meta && !pickMode && !recorrido && !presentando && (
+        {!compact && sessionId && meta && !pickMode && !recorrido && !porElTubo && !presentando && (
           <div className="hud-controls-col" style={{ position: "absolute", top: togglesTop, left: 14, maxWidth: "calc(100% - 28px)", zIndex: 5, display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 6, fontFamily: "var(--font-mono)" }}>
             {/* Cortes 3D solo con malla: sin ella la escena es el corte axial
                 y no hay escena en la que colocar los cortes. */}
@@ -2615,7 +2784,7 @@ export function ViewerWorkspace({ step }: { step: string }) {
                   // F1-150: acerca al candidato ELEGIDO, que no tiene por qué ser la lesión.
                   ...(lesion ? [{ key: "lesion", label: "CANDIDATO", title: "Acercar la cámara al candidato elegido" }] : []),
                   ...(trajEntry && trajTarget ? [{ key: "abordaje", label: "ABORDAJE", title: "Mirar a lo largo del corredor; el plano Oblicuo se pone perpendicular a él" }] : []),
-                  ...(centerline ? [{ key: "dentro", label: "VINI 3D", title: "VINI 3D (Virtual Intravascular Navigation Imaging): recorrer la línea central por dentro del vaso, con el IVUS virtual al lado" }] : []),
+                  ...(centerline ? [{ key: "dentro", label: "VINI 3D", title: "VINI 3D (Virtual Intravascular Navigation Imaging): recorrer la línea central por dentro del vaso, con el SONAR al lado" }] : []),
                 ]}
                 value="" onChange={(k) => (k === "lesion" ? centerOnLesion() : k === "abordaje" ? viewApproach() : k === "dentro" ? setRecorridoVaso(true) : camera.setView(k as CameraView, { volar: true }))} />
             )}
@@ -2631,7 +2800,7 @@ export function ViewerWorkspace({ step }: { step: string }) {
         {/* Aviso de marcado: pasa a «clic fuera» un momento si se falla la malla.
             `hud-prompt`: es la instrucción de una herramienta armada, no una
             lectura de esquina; se ve también en limpio. */}
-        {pickMode && (meshUrl || esModoDePuerto(pickMode)) && (
+        {avisoDeMarcado && pickMode && (
           <div className={`hud-readout hud-prompt${pickMiss ? " hud-err" : ""}`}
                style={{ top: 40, left: "50%", transform: "translateX(-50%)", textAlign: "center", fontFamily: "var(--font-mono)", fontSize: 12, color: pickMiss ? undefined : "var(--hud-text)", pointerEvents: "none", zIndex: 5 }}>
             {(esModoDePuerto(pickMode) ? textoDeMarcado(pickMode) ?? "" : pickMiss ? "Clic fuera de la malla — haz clic sobre la superficie 3D" : pickText(pickMode, annotationDraft.length, pickMode === "scissors" ? scissorsPoints.length : neckRim.length)).toUpperCase()}
@@ -2689,7 +2858,8 @@ export function ViewerWorkspace({ step }: { step: string }) {
           linea: hayLinea, saco: haySaco || (step === "devices" && hayDispositivos && !!clipField),
           dispositivos: hayDispositivos,
         }, morphoOverlay)}
-        onCapaChange={onCapaChange} />
+        onCapaChange={onCapaChange}
+        cabeza={estadoCabeza} onCabezaChange={cabeza.setT} />
       <ShortcutsSheet open={sheetOpen} onClose={closeSheet} />
       {annotationDeleteDialog}
       {/* Alt+1/2/3 cambian la distribución mientras el foco está en el visor;

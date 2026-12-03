@@ -1,9 +1,10 @@
 """Puerto tubular: lo que entra y sale por la API. Milímetros en el marco de la aplicación."""
 from __future__ import annotations
 
+import math
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, field_validator
 
 from .detection import Position3D
 
@@ -15,6 +16,26 @@ class PortPlanRequest(BaseModel):
     dock_source: Literal["manual", "hueso"] = "manual"
     inner_diameter_mm: float = 13.5
     wall_mm: float = 1.0
+    # El modelo de la pieza que se pinta (None: el cilindro genérico) y su giro
+    # alrededor del eje. Solo se guardan: la medida es la del cilindro. Un plan
+    # guardado antes de que existieran se lee con estos valores por defecto.
+    model_id: str | None = Field(None, max_length=120)
+    roll_deg: float = Field(0.0, allow_inf_nan=False)   # grados, en [0, 360)
+
+    @field_validator("model_id")
+    @classmethod
+    def _sin_modelo(cls, v: str | None) -> str | None:
+        # Una sola manera de decir «genérico»: dos harían dos planes del mismo.
+        return (v or "").strip() or None
+
+    @field_validator("roll_deg")
+    @classmethod
+    def _una_vuelta(cls, v: float) -> float:
+        giro = math.fmod(v, 360.0)
+        if giro < 0:
+            giro += 360.0
+        # −1e-20 + 360 redondea a 360; y «+ 0.0» quita el signo a un −0.0.
+        return 0.0 if giro >= 360.0 else giro + 0.0
 
 
 class PortVesselOut(BaseModel):
@@ -52,3 +73,18 @@ class PortState(BaseModel):
 class DockProposalOut(BaseModel):
     distance_mm: float | None
     reason: str
+
+
+class PortModelOut(BaseModel):
+    """Un modelo del puerto de la carpeta de modelos (`services/puerto_modelos.py`)."""
+    id: str                             # estable mientras el fichero conserve su nombre
+    name: str                           # «13 × 8 × 30 mm», o el nombre del fichero
+    lumen_mm: list[float] | None        # [mayor, menor], del nombre del fichero
+    tube_length_mm: float | None        # del nombre del fichero
+    tip_outer_mm: list[float] | None    # [mayor, menor] de la sección exterior de la punta, medida
+    total_length_mm: float | None       # de la punta al tope del cabezal, medido
+    measured_tube_length_mm: float | None   # de la punta a donde empieza el cabezal, medido
+    triangles: int
+    valid: bool                         # cumple la convención del fichero: su malla se sirve
+    reason: str                         # por qué no, si no la cumple
+    mesh_url: str | None                # la malla en el marco canónico (VTP); None si no es válido

@@ -27,6 +27,8 @@ import type {
   IvusResult,
   IvusCompareResult,
   CenterlineResult,
+  ClipAlignRequest,
+  ClipAlignResult,
   ClipAnimationResult,
   ClipOrder,
   ClipOrderIn,
@@ -124,9 +126,11 @@ import type {
   SuggestedBand,
   SuggestCorridorsRequest,
   SuggestCorridorsResult,
+  PortModelOut,
   PortPlanRequest,
   PortState,
   DockProposalOut,
+  HeadSurfacesOut,
   TrajectoryRequest,
   TrajectoryResult,
   TreatmentDecisionRequest,
@@ -792,6 +796,13 @@ export const api = {
     post<DockProposalOut>(`/api/port/${sessionId}/proponer-acople`, req),
   /** La ficha en PDF, para abrirla en otra pestaña. */
   portSheetUrl: (sessionId: string) => `/api/port/${sessionId}/ficha`,
+  /** Los modelos del puerto de la carpeta del servidor. Sin carpeta, una lista
+   *  vacía: no hay catálogo y el puerto es el cilindro genérico. */
+  portModels: () => get<PortModelOut[]>("/api/port/models"),
+  /** La piel y el hueso de la TC para el 3D. El servidor los saca la primera
+   *  vez que se piden (segundos) y después los reutiliza. Sin TC o sin volumen
+   *  responde `available: false` con el motivo, no un error. */
+  getHead: (sessionId: string) => get<HeadSurfacesOut>(`/api/head/${sessionId}`),
   /** Las anotaciones de la sesión, ya con los puntos como tuplas del visor. */
   getAnnotations: async (sessionId: string): Promise<Annotation[]> =>
     (await get<AnnotationsResult>(`/api/annotations/${sessionId}`)).annotations.map(fromWire),
@@ -923,6 +934,8 @@ export const api = {
   /** The body + two blades, the hinge and the approach run, for the rehearsal. */
   clipAnimation: (sessionId: string, req: ClipPlanRequest) =>
     post<ClipAnimationResult>(`/api/clips/animation/${sessionId}`, req),
+  /** El giro que deja el mango del clip hacia la entrada del corredor. No coloca ni guarda nada. */
+  alignClip: (req: ClipAlignRequest) => post<ClipAlignResult>("/api/clips/align", req),
 
   /* ── Pedidos de clip ─────────────────────────────────────────────────── */
 

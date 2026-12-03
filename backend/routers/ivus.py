@@ -193,7 +193,7 @@ async def ivus_virtual(
         raise HTTPException(status_code=422, detail=str(exc))
     except Exception as exc:  # noqa: BLE001
         logger.exception("IVUS virtual falló en %s", session_id)
-        raise HTTPException(status_code=500, detail=mensaje_error(f"No se pudo calcular el IVUS virtual", exc))
+        raise HTTPException(status_code=500, detail=mensaje_error(f"No se pudo calcular el SONAR", exc))
     ramas, suelo = await asyncio.to_thread(ramas_de_la_linea, session_id)
     pila_path = session_subdir(session_id, "meshes") / PILA
     url = f"{mesh_url(session_id, PILA)}?v={int(pila_path.stat().st_mtime * 1000)}"

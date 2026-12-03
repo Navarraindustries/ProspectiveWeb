@@ -9,6 +9,10 @@ interna.
 
 Tampoco lleva veredicto: da la separación a los vasos como medida y dice lo que
 esa medida no garantiza. Los números van con coma decimal y una cifra.
+
+Si el plan lleva un modelo del puerto que está en el catálogo, una fila más de
+la tabla de medidas lo nombra con su giro. Las medidas no cambian con él: son
+las del cilindro.
 """
 from __future__ import annotations
 
@@ -71,14 +75,23 @@ def _fecha_local(ahora: datetime | None = None) -> str:
     return f"{ahora:%Y-%m-%d %H:%M} (UTC{desfase[:3]}:{desfase[3:5]})"
 
 
+def _grados(valor: float) -> str:
+    """«40°», «22,5°»: los grados enteros sin decimal, que es como se eligen."""
+    return _n(valor).removesuffix(",0") + "°"
+
+
 def datos_de_ficha(session_id: str, revision: int, plan, medidas, vasos,
                    serie_uid: str, modalidad: str, espaciado,
-                   a_paciente: np.ndarray | None, ahora: datetime | None = None) -> dict:
+                   a_paciente: np.ndarray | None, ahora: datetime | None = None,
+                   modelo: str | None = None, giro_deg: float = 0.0) -> dict:
     """Todo lo que lleva la ficha, ya medido; `render_ficha` solo lo coloca.
 
     `a_paciente` es el afín 4×4 de mm de la aplicación a paciente (LPS); sin él
     la ficha da el marco de la aplicación y dice que no hay geometría de serie.
-    `ahora` es para los tests; por defecto, la hora local de quien la genera."""
+    `ahora` es para los tests; por defecto, la hora local de quien la genera.
+    `modelo` es el nombre del modelo del puerto elegido, si está en el catálogo;
+    sin él la ficha es la del cilindro genérico y el giro no se nombra (un
+    cilindro no tiene)."""
     puntos = []
     for nombre, p in (("A", plan.a), ("B", plan.b), ("C", medidas.c)):
         p = tuple(float(v) for v in p) if p is not None else None
@@ -103,6 +116,7 @@ def datos_de_ficha(session_id: str, revision: int, plan, medidas, vasos,
         "pared_mm": plan.pared_mm,
         "diametro_exterior_mm": medidas.diametro_exterior_mm,
         "vasos": vasos,
+        "modelo": f"{modelo} · giro {_grados(giro_deg)}" if modelo else None,
     }
 
 
@@ -234,6 +248,10 @@ def render_ficha(datos: dict, salida: Path) -> Path:
                ["Ø interior", f"{_n(datos['diametro_interior_mm'])} mm"],
                ["Pared", f"{_n(datos['pared_mm'])} mm"],
                ["Ø exterior", f"{_n(datos['diametro_exterior_mm'])} mm"]]
+    if datos.get("modelo"):
+        # Una fila más de la misma tabla, la última: las de arriba son la
+        # medida, que es la del cilindro, y el modelo no la cambia.
+        medidas.append(["Modelo", datos["modelo"]])
     story += [Paragraph("Medidas", st["h"]), _table(medidas, [70 * mm, 100 * mm])]
 
     separacion, atravesados = _filas_vasos(datos["vasos"])

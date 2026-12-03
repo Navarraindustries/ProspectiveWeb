@@ -2094,7 +2094,7 @@ class ReportGenerator:
         r = d.get("summary") or {}
         out: list = [
             Spacer(1, 0.2*cm),
-            Paragraph("VINI 3D · IVUS virtual a lo largo de la línea central", self._style_h2),
+            Paragraph("VINI 3D · SONAR a lo largo de la línea central", self._style_h2),
             Paragraph(
                 "Una sección perpendicular a la línea central cada ~0,5 mm, como el «pullback» de un "
                 "IVUS: la imagen del volumen en ese plano y el contorno de la luz cortado de la "

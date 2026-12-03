@@ -44,8 +44,17 @@ describe("Reanudar con un puerto tubular guardado", () => {
     expect(result.current.puerto).toEqual({
       a: [1, 2, 3], b: [4, 5, 6], distanciaAcopleMm: 18, origenAcople: "hueso",
       diametroInteriorMm: 14, paredMm: 1.5,
+      // Un plan guardado antes de que hubiera modelos: el genérico, sin girar.
+      modeloId: null, giroGrados: 0,
     });
     expect(result.current.puertoEstado).toEqual(estado);
+  });
+
+  it("con un modelo y su giro en el plan, vuelven también: el visor pinta la pieza sin abrir el panel", async () => {
+    const { result } = montar();
+    const conModelo = { ...estado, plan: { ...estado.plan!, model_id: "tubo-70", roll_deg: 135 } };
+    await act(async () => { await rehydrateSession(result.current, restaurada(conModelo)); });
+    expect(result.current.puerto).toMatchObject({ modeloId: "tubo-70", giroGrados: 135 });
   });
 
   it("sin plan guardado no toca el puerto", async () => {

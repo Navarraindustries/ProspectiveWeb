@@ -127,7 +127,7 @@ export function HudIvus({ sessionId, claveLinea, claveMedida = "", progreso, onI
     setPb(null); setError(null);
     cargar(sessionId, claveLinea)
       .then((r) => { if (vivo) setPb(r); })
-      .catch((e: unknown) => { if (vivo) setError(e instanceof Error ? e.message : "No se pudo calcular el IVUS virtual. Vuelve a intentarlo."); });
+      .catch((e: unknown) => { if (vivo) setError(e instanceof Error ? e.message : "No se pudo calcular el SONAR. Vuelve a intentarlo."); });
     return () => { vivo = false; };
   }, [sessionId, claveLinea]);
   // El plan solo hace falta si no hay stent desplegado (con stent se ve el real).
@@ -229,11 +229,11 @@ export function HudIvus({ sessionId, claveLinea, claveMedida = "", progreso, onI
     <>
     {/* UX-29: en pantallas de 640 px o menos el panel no cabe; antes desaparecía
         sin decir nada. */}
-    <p className="hud-ivus-estrecho" role="status">El IVUS virtual necesita más ancho: gira el dispositivo o amplía la ventana.</p>
-    <div ref={caja} className="hud-ivus" role="region" aria-label="IVUS virtual" onPointerDown={stop} onDoubleClick={stop} onWheel={stop}>
+    <p className="hud-ivus-estrecho" role="status">El SONAR necesita más ancho: gira el dispositivo o amplía la ventana.</p>
+    <div ref={caja} className="hud-ivus" role="region" aria-label="SONAR" onPointerDown={stop} onDoubleClick={stop} onWheel={stop}>
       <div className="hud-ivus-cabecera">
-        <span className="hud-ivus-titulo">IVUS VIRTUAL</span>
-        <button type="button" title="Ocultar el IVUS virtual" aria-label="Ocultar el IVUS virtual" onClick={onCerrar}>✕</button>
+        <span className="hud-ivus-titulo">SONAR</span>
+        <button type="button" title="Ocultar el SONAR" aria-label="Ocultar el SONAR" onClick={onCerrar}>✕</button>
       </div>
       {error && <p className="hud-ivus-nota" role="alert">{error}</p>}
       {!pb && !error && <p className="hud-ivus-nota" aria-live="polite">Calculando las secciones del vaso…</p>}

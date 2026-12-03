@@ -8,6 +8,10 @@ GET    /api/port/{session_id}/ficha            ficha dimensional en PDF (reports
 
 Generar la ficha y quitar el plan dejan bloque en la auditoría; guardar no.
 
+El plan lleva también el modelo de la pieza y su giro (`model_id`, `roll_deg`):
+se guardan y se devuelven, y no entran en la medida, que es la del cilindro. El
+catálogo de modelos y sus mallas están en `routers/puerto_modelos.py`.
+
 Vive en el estado de la sesión con claves `port.*`, que no están en
 `_PLAN_PREFIXES` del informe: guardar un puerto no desactualiza ningún PDF.
 Las cuentas son las de `services/puerto.py`; aquí solo se juntan con la malla
@@ -35,6 +39,7 @@ from models.puerto import (
     PortVesselOut,
 )
 from services import puerto as calculo
+from services import puerto_modelos
 from services.access import session_patient_id
 from services.audit import (
     ACT_PORT_PLAN_DELETED,
@@ -250,11 +255,67 @@ def clear_port(session_id: str) -> None:
     _quitar(session_id, _turno())
 
 
+def _se_mide_lo_mismo(guardado: PortPlanRequest, req: PortPlanRequest) -> bool:
+    """¿Los dos planes dan la misma medida? Es decir: mismos A, B, acople y diámetros.
+
+    El modelo y el giro no entran: la medida es la del cilindro. Con el acople
+    sobre el hueso la distancia la pone el servidor en cada guardado, y la que
+    trae la petición no cuenta (el navegador la manda vacía).
+    """
+    if guardado.dock_source != req.dock_source:
+        return False
+    campos = ["a", "b", "inner_diameter_mm", "wall_mm"]
+    if req.dock_source == "manual":
+        campos.append("dock_distance_mm")
+    return all(getattr(guardado, c) == getattr(req, c) for c in campos)
+
+
+def _guardar_sin_medir(session_id: str, req: PortPlanRequest, turno: int) -> PortState | None:
+    """Si del plan guardado solo cambian el modelo o el giro, los guarda y deja la medida.
+
+    Medir otra vez tardaría lo que tarde la malla para dar el mismo número, y
+    mientras tanto el panel enseñaría la medida como pendiente por girar la
+    pieza. Devuelve None cuando hay que medir: no hay plan o no hay medida,
+    cambió algo que sí se mide, o no cambió nada (guardar el mismo plan otra
+    vez es la manera de pedir la medida de nuevo).
+
+    Todo bajo `_HOJA`, de una vez: la medida que se deja es la que hay en ese
+    momento. Si la malla cambia después, `clear_port_result` la quita como a
+    cualquier otra; si cambió antes, ya no hay medida que dejar y se mide.
+    """
+    with cerrojo_de_sesion(session_id, _HOJA):
+        if _superado(session_id, turno):
+            return _estado(session_id)
+        crudo = read_state(session_id, PLAN_KEY, "")
+        if not crudo or not read_state(session_id, RESULT_KEY, ""):
+            return None
+        # Entró antes de que la malla cambiara: su medida no se guarda (ver arriba),
+        # tampoco la que encuentre escrita.
+        if turno <= _MEDIDA_DESCARTADA.get(session_id, 0):
+            return None
+        guardado = PortPlanRequest.model_validate_json(crudo)
+        if not _se_mide_lo_mismo(guardado, req):
+            return None
+        if (guardado.model_id, guardado.roll_deg) == (req.model_id, req.roll_deg):
+            return None
+        # Sobre el plan guardado, no sobre la petición: con el acople del hueso
+        # la distancia buena es la que el servidor propuso al medir.
+        nuevo = guardado.model_copy(update={"model_id": req.model_id, "roll_deg": req.roll_deg})
+        # La ficha nombra el modelo y el giro: es otra revisión.
+        write_states(session_id, {PLAN_KEY: nuevo.model_dump_json(),
+                                  REVISION_KEY: str(_revision(session_id) + 1)})
+        _apuntar(session_id, turno)
+        return _estado(session_id)
+
+
 def _guardar(session_id: str, req: PortPlanRequest, turno: int) -> PortState:
     """Mide y guarda el plan; plan, resultado y revisión salen del mismo guardado."""
     with cerrojo_de_sesion(session_id, _RECURSO):
         if _superado(session_id, turno):
             return _estado(session_id)
+        sin_medir = _guardar_sin_medir(session_id, req, turno)
+        if sin_medir is not None:
+            return sin_medir
         volumen, espaciado = _volumen(session_id)
         nota = ""
         try:
@@ -275,7 +336,10 @@ def _guardar(session_id: str, req: PortPlanRequest, turno: int) -> PortState:
             medida_vigente = turno > _MEDIDA_DESCARTADA.get(session_id, 0)
             nuevo = req.model_dump_json()
             revision = _revision(session_id)
-            if nuevo != read_state(session_id, PLAN_KEY, ""):
+            # Se comparan los planes, no su texto: uno guardado antes de que
+            # hubiera modelo y giro no los lleva escritos y es el mismo plan.
+            anterior = read_state(session_id, PLAN_KEY, "")
+            if not anterior or PortPlanRequest.model_validate_json(anterior) != req:
                 revision += 1
             write_states(session_id, {
                 PLAN_KEY: nuevo,
@@ -347,6 +411,22 @@ def _vasos_guardados(resultado: PortResultOut | None) -> ResultadoVasos:
                           for v in resultado.crossed))
 
 
+def _modelo_de_la_ficha(plan: PortPlanRequest) -> str | None:
+    """El nombre del modelo del plan, si sigue en el catálogo y su malla se sirve.
+
+    Si ya no está, o no cumple la convención, el navegador pinta el genérico:
+    la ficha no nombra una pieza que no se ha visto.
+    """
+    if not plan.model_id:
+        return None
+    try:
+        modelo = puerto_modelos.buscar(plan.model_id)
+    except Exception as exc:  # noqa: BLE001 — la ficha sale igual, sin la línea del modelo
+        logger.warning("Port sheet without model name: %s", exc)
+        return None
+    return modelo.nombre if modelo is not None and modelo.valido else None
+
+
 @router.get("/{session_id}/ficha", summary="Ficha dimensional del puerto tubular en PDF")
 def get_ficha(
     session_id: str,
@@ -375,7 +455,8 @@ def get_ficha(
         session_id, estado.revision, plan, medidas, _vasos_guardados(estado.result),
         serie_uid=read_state(session_id, "dicom.series_id", ""),
         modalidad=read_state(session_id, "dicom.modality", ""),
-        espaciado=espaciado, a_paciente=_geometria_de_serie(session_id))
+        espaciado=espaciado, a_paciente=_geometria_de_serie(session_id),
+        modelo=_modelo_de_la_ficha(estado.plan), giro_deg=estado.plan.roll_deg)
     try:
         salida = render_ficha(datos, session_subdir(session_id, "reports") / "puerto_ficha.pdf")
     except Exception as exc:

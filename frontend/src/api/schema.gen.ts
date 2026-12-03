@@ -1126,6 +1126,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/clips/align": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Giro que deja el mango del clip hacia la entrada del corredor
+         * @description Calcula el giro alrededor de la normal que pone el mango del clip mirando a la entrada de la trayectoria de abordaje. Solo el giro: las hojas siguen en el plano del cuello y la pieza no cambia. Hacia dónde sale el mango se MIDE en la malla de la pieza, porque no es el mismo lado en todas las familias.
+         *
+         *     `residual_deg` es lo que el giro no puede cerrar: el ángulo que queda entre el mango y el corredor. Si el corredor llega por la normal del cuello, o el mango de la pieza sale por ella, ningún giro lo orienta: `applicable` es false, `reason` dice por qué y `rotation_deg` es el que venía.
+         *
+         *     No coloca ni guarda nada, y no comprueba que el aplicador quepa por el corredor.
+         */
+        post: operations["align_clip_api_clips_align_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/clips/animation/{session_id}": {
         parameters: {
             query?: never;
@@ -1763,6 +1787,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/head/{session_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Piel y hueso de la TC para el visor 3D */
+        get: operations["get_head_api_head__session_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/longitudinal/{session_id}": {
         parameters: {
             query?: never;
@@ -2337,6 +2378,40 @@ export interface paths {
          * @description Places the selected stent at the aneurysm neck and checks whether it can bridge that neck. Returns the deployed mesh URL, how much of the neck plus its landing zones the device spans, and what this planner does not compute.
          */
         post: operations["compute_plan_api_plan_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/port/models": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Modelos del puerto tubular */
+        get: operations["list_models_api_port_models_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/port/models/{model_id}/mesh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Malla de un modelo del puerto tubular (VTP) */
+        get: operations["get_model_mesh_api_port_models__model_id__mesh_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -4833,6 +4908,48 @@ export interface components {
             site: "Desconocida / No especificada" | "ACM — Arteria Cerebral Media" | "ACA / ACoA — Arteria Comunicante Anterior" | "ACI proximal (segm. cavernoso / clinoideo)" | "ACI distal (PCOM / oftálmica)" | "ACoP — Arteria Comunicante Posterior" | "Punta basilar" | "Tronco basilar" | "AICA" | "PICA / Vertebral" | "Otra localización" | "Basilar (punta, tronco o AICA)";
         };
         /**
+         * ClipAlignRequest
+         * @description Pedir el giro que deja el mango del clip mirando a la entrada del corredor.
+         */
+        ClipAlignRequest: {
+            /** @description El clip tal como se manda al plan: la normal ya inclinada y su giro de ahora */
+            placement: components["schemas"]["ClipPlacement"];
+            /** Session Id */
+            session_id: string;
+            /** @description Entrada del corredor de abordaje, en el espacio del paciente (mm) */
+            trajectory_entry: components["schemas"]["Position3D"];
+        };
+        /**
+         * ClipAlignResult
+         * @description El giro pedido y lo que el giro no puede cerrar.
+         *
+         *     Solo cambia el giro alrededor de la normal: las hojas siguen en el plano
+         *     del cuello. No dice si el aplicador cabe por el corredor.
+         */
+        ClipAlignResult: {
+            /**
+             * Applicable
+             * @description False cuando ningún giro orienta el mango hacia la entrada; `reason` dice por qué
+             */
+            applicable: boolean;
+            /**
+             * Reason
+             * @description Por qué no aplica, en una frase; vacío si aplica
+             * @default
+             */
+            reason: string;
+            /**
+             * Residual Deg
+             * @description Ángulo que queda entre el mango ya girado y la dirección a la entrada: lo que una acodadura distinta o abrir el campo tendrían que absorber. Null si no aplica.
+             */
+            residual_deg?: number | null;
+            /**
+             * Rotation Deg
+             * @description Giro alrededor de la normal que pone el mango hacia la entrada. Si no aplica, el que venía en la petición
+             */
+            rotation_deg: number;
+        };
+        /**
          * ClipAnimationResult
          * @description Everything a viewer needs to play the clip going on.
          *
@@ -6597,6 +6714,17 @@ export interface components {
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /** HeadSurfacesOut */
+        HeadSurfacesOut: {
+            /** Available */
+            available: boolean;
+            /** Bone Url */
+            bone_url: string | null;
+            /** Reason */
+            reason: string;
+            /** Skin Url */
+            skin_url: string | null;
         };
         /**
          * IvusBranch
@@ -9296,6 +9424,34 @@ export interface components {
              */
             warning?: string | null;
         };
+        /**
+         * PortModelOut
+         * @description Un modelo del puerto de la carpeta de modelos (`services/puerto_modelos.py`).
+         */
+        PortModelOut: {
+            /** Id */
+            id: string;
+            /** Lumen Mm */
+            lumen_mm: number[] | null;
+            /** Measured Tube Length Mm */
+            measured_tube_length_mm: number | null;
+            /** Mesh Url */
+            mesh_url: string | null;
+            /** Name */
+            name: string;
+            /** Reason */
+            reason: string;
+            /** Tip Outer Mm */
+            tip_outer_mm: number[] | null;
+            /** Total Length Mm */
+            total_length_mm: number | null;
+            /** Triangles */
+            triangles: number;
+            /** Tube Length Mm */
+            tube_length_mm: number | null;
+            /** Valid */
+            valid: boolean;
+        };
         /** PortPlanRequest */
         PortPlanRequest: {
             a: components["schemas"]["Position3D"];
@@ -9313,6 +9469,13 @@ export interface components {
              * @default 13.5
              */
             inner_diameter_mm: number;
+            /** Model Id */
+            model_id?: string | null;
+            /**
+             * Roll Deg
+             * @default 0
+             */
+            roll_deg: number;
             /**
              * Wall Mm
              * @default 1
@@ -14346,6 +14509,39 @@ export interface operations {
             };
         };
     };
+    align_clip_api_clips_align_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClipAlignRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClipAlignResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     clip_animation_api_clips_animation__session_id__post: {
         parameters: {
             query?: never;
@@ -15393,6 +15589,37 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_head_api_head__session_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HeadSurfacesOut"];
+                };
             };
             /** @description Validation Error */
             422: {
@@ -16471,6 +16698,71 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["PlanResult"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_models_api_port_models_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortModelOut"][];
+                };
+            };
+        };
+    };
+    get_model_mesh_api_port_models__model_id__mesh_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                model_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/xml": unknown;
+                };
+            };
+            /** @description No hay un modelo con ese id */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description El fichero no cumple la convención */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

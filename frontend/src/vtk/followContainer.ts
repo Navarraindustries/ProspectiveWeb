@@ -11,8 +11,14 @@ export interface Resizable {
 }
 
 /** Redimensiona y repinta `fsrw` cada vez que cambia el tamaño de `container`.
- *  Devuelve la función que deja de vigilarlo. */
-export function followContainer(container: HTMLElement, fsrw: Resizable): () => void {
+ *  Devuelve la función que deja de vigilarlo.
+ *
+ *  `alCambiar` recibe el tamaño nuevo justo antes: lo que dependa de la
+ *  proporción de la celda (el ángulo de la vista por el tubo) se corrige ahí y
+ *  sale ya bien en ese mismo repintado. */
+export function followContainer(
+  container: HTMLElement, fsrw: Resizable, alCambiar?: (r: { width: number; height: number }) => void,
+): () => void {
   if (typeof ResizeObserver === "undefined") return () => {};
   let frame = 0;
   const ro = new ResizeObserver(() => {
@@ -27,6 +33,7 @@ export function followContainer(container: HTMLElement, fsrw: Resizable): () => 
       const r = container.getBoundingClientRect();
       if (r.width < 1 || r.height < 1) return;
       try {
+        alCambiar?.(r);
         fsrw.resize();
         fsrw.getRenderWindow().render();
       } catch { /* la ventana ya se borró */ }

@@ -222,6 +222,114 @@ function NumField({ label, value, onChange, step = 1, min, max }: { label: strin
   );
 }
 
+/** El giro a (−180, 180], como lo escribe el asa del 3D. «Rot°» admite teclear
+ *  cualquier número y `/clips/align` rechaza (422) lo que salga de ±180: 200° y
+ *  −160° son la misma pose, así que se manda la segunda. */
+const giroEnvuelto = (d: number) => { const w = ((d + 180) % 360 + 360) % 360 - 180; return w === -180 ? 180 : w; };
+
+/** «Alinear con el abordaje»: gira el clip alrededor de su normal para que el
+ *  mango salga hacia la Entrada del corredor. OPCIONAL: sin Entrada y Diana no
+ *  se pinta nada, y colocar un clip no depende de haber marcado la trayectoria.
+ *
+ *  Solo cambia el giro (las hojas siguen cruzadas sobre el cuello) y solo al
+ *  pulsar: marcar o mover la trayectoria nunca mueve un clip ya colocado. Lo
+ *  que el giro no cierra se dice debajo. No comprueba que el aplicador quepa
+ *  por el corredor. */
+function AlinearConAbordaje({ clip, onGiro }: { clip: PlacedClip; onGiro: (deg: number) => void }) {
+  const { sessionId, morphometry, trajEntry, trajTarget, clipRehearsal, setClipRehearsal } = usePlanning();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  // Lo dicho vale para UNA pose y UNA entrada: al mover el clip o la
+  // trayectoria «Mango a 12°» ya no describe nada, y se quita.
+  const [dicho, setDicho] = useState<{ para: string; aplica: boolean; texto: string; ensayoTirado?: boolean } | null>(null);
+  const clave = (c: PlacedClip, entrada: readonly number[] | null) => `${poseKey([c])}@${entrada?.join(",") ?? ""}`;
+  const para = clave(clip, trajEntry);
+  // Lo de AHORA, para cuando vuelva la respuesta: el giro se calculó para la
+  // pose que se mandó, y aplicarlo a un clip que ya se movió lo dejaría mirando
+  // a otro sitio.
+  const ahora = useRef({ para, vivo: true });
+  ahora.current.para = para;
+  useEffect(() => {
+    const a = ahora.current;
+    a.vivo = true;
+    return () => { a.vivo = false; };
+  }, []);
+
+  if (!sessionId || !trajEntry || !trajTarget) return null;
+
+  const alinear = async () => {
+    const pedidoPara = ahora.current.para;
+    setBusy(true);
+    setError(null);
+    setDicho(null);
+    try {
+      const r = await api.alignClip({
+        session_id: sessionId,
+        placement: { ...toPlacement(morphometry, clip), rotation_deg: giroEnvuelto(clip.rotation_deg) },
+        trajectory_entry: { x: trajEntry[0], y: trajEntry[1], z: trajEntry[2] },
+      });
+      if (!ahora.current.vivo) return;
+      if (ahora.current.para !== pedidoPara) {
+        setError("El clip o la trayectoria cambiaron mientras se calculaba. Vuelve a pulsar.");
+        return;
+      }
+      if (!r.applicable) {
+        setDicho({ para: pedidoPara, aplica: false, texto: `${r.reason.replace(/\.$/, "")}. El clip queda como estaba.` });
+        return;
+      }
+      // El servidor redondea a centésimas: menos que eso no es otro giro.
+      const gira = Math.abs(giroEnvuelto(r.rotation_deg - clip.rotation_deg)) >= 0.005;
+      // Mientras hay ensayo el 3D enseña sus tres piezas en lugar del clip
+      // colocado, con el giro con el que se preparó: sin tirarlo, alinear no se
+      // vería y el ensayo seguiría bajando de lado.
+      const tiraEnsayo = gira && clipRehearsal !== null;
+      if (gira) onGiro(r.rotation_deg);
+      if (tiraEnsayo) setClipRehearsal(null);
+      setDicho({
+        para: clave(gira ? { ...clip, rotation_deg: r.rotation_deg } : clip, trajEntry),
+        aplica: true,
+        texto: `Mango a ${cifraCorta(r.residual_deg)}° del corredor`,
+        ensayoTirado: tiraEnsayo,
+      });
+    } catch (e) {
+      if (ahora.current.vivo) setError(e instanceof Error ? e.message : "No se pudo alinear el clip. Vuelve a intentarlo.");
+    } finally {
+      if (ahora.current.vivo) setBusy(false);
+    }
+  };
+
+  const vigente = dicho && dicho.para === para ? dicho : null;
+  return (
+    <div style={{ marginTop: 8 }}>
+      <Button
+        size="sm" variant="outline" disabled={busy}
+        title="Gira el clip alrededor de su normal para que el mango salga hacia la Entrada del corredor. Solo cambia el giro. No comprueba que el aplicador quepa por el corredor"
+        onClick={(e) => { e.stopPropagation(); void alinear(); }}
+        leadingIcon={<Icon name="TRAJECTORY" size={13} />}
+      >
+        {busy ? "Alineando…" : "Alinear con el abordaje"}
+      </Button>
+      {vigente && (
+        <div role="status" style={{ fontSize: 12, marginTop: 6, lineHeight: 1.5, color: vigente.aplica ? "var(--foreground)" : "var(--muted-foreground)" }}>
+          {vigente.texto}
+          {/* Qué es esa cifra: lo que el giro no puede cerrar. */}
+          {vigente.aplica && (
+            <div style={{ color: "var(--muted-foreground)" }}>
+              Es lo que el giro no cierra: lo absorben otra acodadura o abrir el campo.
+            </div>
+          )}
+          {vigente.ensayoTirado && (
+            <div style={{ color: "var(--warning)" }}>
+              El ensayo que había acababa en el giro de antes: prepara el ensayo otra vez.
+            </div>
+          )}
+        </div>
+      )}
+      <ErrorNote>{error}</ErrorNote>
+    </div>
+  );
+}
+
 /** «Qué clip» y «dónde va» son dos tareas, y se hacían en la misma columna. */
 const CLIP_STEPS = ["Elegir", "Colocar"] as const;
 
@@ -805,6 +913,13 @@ function ClipsTab() {
                       </button>
                       <button onClick={(e) => { e.stopPropagation(); setAskingRemove({ key: c.key, rotulo: `#${i + 1} · ${c.name}` }); }} title="Quitar" aria-label={`Quitar el clip #${i + 1}`} style={{ background: "transparent", border: "none", cursor: "pointer", color: "var(--destructive, #ef4444)", fontSize: 14 }}>✕</button>
                     </div>
+                    {/* Solo en el clip elegido (el de las asas y el del ensayo),
+                        y solo con Entrada y Diana marcadas: sin trayectoria el
+                        componente no pinta nada. El giro entra por el mismo
+                        camino que teclear «Rot°». */}
+                    {c.key === activeKey && (
+                      <AlinearConAbordaje clip={c} onGiro={(deg) => updateClip(c.key, { rotation_deg: deg })} />
+                    )}
                     {fineOpen.has(c.key) && (<>
                     <div style={{ display: "flex", gap: 6, margin: "8px 0 6px" }}>
                       <NumField label="X" value={c.position[0]} onChange={(v) => updateClip(c.key, { position: [v, c.position[1], c.position[2]] })} />
@@ -1598,7 +1713,7 @@ export function AppositionSummary({ a }: { a: ClStentApposition }) {
         {/* Mismo dato que el IVUS, resumido distinto: sin decirlo, las cifras
             de los dos paneles parecían contradecirse. */}
         {" "}La separación máxima es el percentil 99 de toda la pared y la de cada extremo, el
-        percentil 90 de sus 3 mm, para no contar picos sueltos de la malla. El IVUS virtual da el
+        percentil 90 de sus 3 mm, para no contar picos sueltos de la malla. El SONAR da el
         máximo de cada corte, por eso allí salen algo mayores.
         {a.notes.map((n) => ` ${n}`)}
       </div>

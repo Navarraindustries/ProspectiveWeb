@@ -2424,6 +2424,71 @@
     "title": "ClinicalSiteResult",
     "type": "object"
    },
+   "ClipAlignRequest": {
+    "description": "Pedir el giro que deja el mango del clip mirando a la entrada del corredor.",
+    "properties": {
+     "placement": {
+      "$ref": "#/components/schemas/ClipPlacement",
+      "description": "El clip tal como se manda al plan: la normal ya inclinada y su giro de ahora"
+     },
+     "session_id": {
+      "title": "Session Id",
+      "type": "string"
+     },
+     "trajectory_entry": {
+      "$ref": "#/components/schemas/Position3D",
+      "description": "Entrada del corredor de abordaje, en el espacio del paciente (mm)"
+     }
+    },
+    "required": [
+     "session_id",
+     "placement",
+     "trajectory_entry"
+    ],
+    "title": "ClipAlignRequest",
+    "type": "object"
+   },
+   "ClipAlignResult": {
+    "description": "El giro pedido y lo que el giro no puede cerrar.\n\nSolo cambia el giro alrededor de la normal: las hojas siguen en el plano\ndel cuello. No dice si el aplicador cabe por el corredor.",
+    "properties": {
+     "applicable": {
+      "description": "False cuando ningún giro orienta el mango hacia la entrada; `reason` dice por qué",
+      "title": "Applicable",
+      "type": "boolean"
+     },
+     "reason": {
+      "default": "",
+      "description": "Por qué no aplica, en una frase; vacío si aplica",
+      "title": "Reason",
+      "type": "string"
+     },
+     "residual_deg": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Ángulo que queda entre el mango ya girado y la dirección a la entrada: lo que una acodadura distinta o abrir el campo tendrían que absorber. Null si no aplica.",
+      "title": "Residual Deg"
+     },
+     "rotation_deg": {
+      "description": "Giro alrededor de la normal que pone el mango hacia la entrada. Si no aplica, el que venía en la petición",
+      "maximum": 180.0,
+      "minimum": -180.0,
+      "title": "Rotation Deg",
+      "type": "number"
+     }
+    },
+    "required": [
+     "applicable",
+     "rotation_deg"
+    ],
+    "title": "ClipAlignResult",
+    "type": "object"
+   },
    "ClipAnimationResult": {
     "description": "Everything a viewer needs to play the clip going on.\n\nThree meshes rather than one: the body never moves, and each blade turns\nabout the hinge. The viewer animates actor transforms, so the geometry is\nfetched once and the motion costs nothing per frame.",
     "properties": {
@@ -5241,6 +5306,48 @@
      }
     },
     "title": "HTTPValidationError",
+    "type": "object"
+   },
+   "HeadSurfacesOut": {
+    "properties": {
+     "available": {
+      "title": "Available",
+      "type": "boolean"
+     },
+     "bone_url": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Bone Url"
+     },
+     "reason": {
+      "title": "Reason",
+      "type": "string"
+     },
+     "skin_url": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Skin Url"
+     }
+    },
+    "required": [
+     "available",
+     "reason",
+     "skin_url",
+     "bone_url"
+    ],
+    "title": "HeadSurfacesOut",
     "type": "object"
    },
    "IvusBranch": {
@@ -9516,6 +9623,118 @@
     "title": "PlanResult",
     "type": "object"
    },
+   "PortModelOut": {
+    "description": "Un modelo del puerto de la carpeta de modelos (`services/puerto_modelos.py`).",
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "lumen_mm": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "number"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Lumen Mm"
+     },
+     "measured_tube_length_mm": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Measured Tube Length Mm"
+     },
+     "mesh_url": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Mesh Url"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "reason": {
+      "title": "Reason",
+      "type": "string"
+     },
+     "tip_outer_mm": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "number"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Tip Outer Mm"
+     },
+     "total_length_mm": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Total Length Mm"
+     },
+     "triangles": {
+      "title": "Triangles",
+      "type": "integer"
+     },
+     "tube_length_mm": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Tube Length Mm"
+     },
+     "valid": {
+      "title": "Valid",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "id",
+     "name",
+     "lumen_mm",
+     "tube_length_mm",
+     "tip_outer_mm",
+     "total_length_mm",
+     "measured_tube_length_mm",
+     "triangles",
+     "valid",
+     "reason",
+     "mesh_url"
+    ],
+    "title": "PortModelOut",
+    "type": "object"
+   },
    "PortPlanRequest": {
     "properties": {
      "a": {
@@ -9547,6 +9766,23 @@
      "inner_diameter_mm": {
       "default": 13.5,
       "title": "Inner Diameter Mm",
+      "type": "number"
+     },
+     "model_id": {
+      "anyOf": [
+       {
+        "maxLength": 120,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Model Id"
+     },
+     "roll_deg": {
+      "default": 0.0,
+      "title": "Roll Deg",
       "type": "number"
      },
      "wall_mm": {
@@ -17736,6 +17972,53 @@
     ]
    }
   },
+  "/api/clips/align": {
+   "post": {
+    "description": "Calcula el giro alrededor de la normal que pone el mango del clip mirando a la entrada de la trayectoria de abordaje. Solo el giro: las hojas siguen en el plano del cuello y la pieza no cambia. Hacia dónde sale el mango se MIDE en la malla de la pieza, porque no es el mismo lado en todas las familias.\n\n`residual_deg` es lo que el giro no puede cerrar: el ángulo que queda entre el mango y el corredor. Si el corredor llega por la normal del cuello, o el mango de la pieza sale por ella, ningún giro lo orienta: `applicable` es false, `reason` dice por qué y `rotation_deg` es el que venía.\n\nNo coloca ni guarda nada, y no comprueba que el aplicador quepa por el corredor.",
+    "operationId": "align_clip_api_clips_align_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ClipAlignRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ClipAlignResult"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Giro que deja el mango del clip hacia la entrada del corredor",
+    "tags": [
+     "clips"
+    ]
+   }
+  },
   "/api/clips/animation/{session_id}": {
    "post": {
     "description": "Splits the chosen clip into the body and its two blades, and returns the hinge, the swing and the approach run, so the viewer can play the manoeuvre: down the corridor with the jaw open, astride the neck, then closed.\n\nThe hinge and the opening axis are DERIVED from the mesh, so they hold for any clip. How far the jaw opens is ASSUMED from how commercial clips behave, because a closed STL records no mechanism; `mechanics_assumed` says so and the figures live in one place to be replaced.\n\nFor rehearsal, not simulation: no tissue yields, no applier is modelled, and nothing here says the corridor can be reached with human hands.",
@@ -19508,6 +19791,53 @@
     ]
    }
   },
+  "/api/head/{session_id}": {
+   "get": {
+    "operationId": "get_head_api_head__session_id__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HeadSurfacesOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Piel y hueso de la TC para el visor 3D",
+    "tags": [
+     "head"
+    ]
+   }
+  },
   "/api/longitudinal/{session_id}": {
    "get": {
     "description": "Returns all historical planning sessions for the patient linked to this session, ordered by date, plus computed deltas against the previous session.\n\n**Prerequisite:** the session must have been saved via `POST /api/sessions/save` with a `patient_id` to enable longitudinal comparison. Without a saved record, returns only the current session's morphometry snapshot.",
@@ -21247,6 +21577,85 @@
     "summary": "Compute stent deployment plan",
     "tags": [
      "planning"
+    ]
+   }
+  },
+  "/api/port/models": {
+   "get": {
+    "operationId": "list_models_api_port_models_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/PortModelOut"
+         },
+         "title": "Response List Models Api Port Models Get",
+         "type": "array"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Modelos del puerto tubular",
+    "tags": [
+     "port"
+    ]
+   }
+  },
+  "/api/port/models/{model_id}/mesh": {
+   "get": {
+    "operationId": "get_model_mesh_api_port_models__model_id__mesh_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "model_id",
+      "required": true,
+      "schema": {
+       "title": "Model Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/xml": {}
+      },
+      "description": "Successful Response"
+     },
+     "404": {
+      "description": "No hay un modelo con ese id"
+     },
+     "409": {
+      "description": "El fichero no cumple la convención"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Malla de un modelo del puerto tubular (VTP)",
+    "tags": [
+     "port"
     ]
    }
   },

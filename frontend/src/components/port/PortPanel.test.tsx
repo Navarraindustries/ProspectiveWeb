@@ -1,11 +1,15 @@
 /* Panel «Puerto tubular»: marca A y B, guarda con espera, y enseña solo lo que
    el servidor midió. El servidor se simula; la espera de 400 ms, con reloj falso. */
 
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { StrictMode, useEffect, useState, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { PortPlanRequest, PortResultOut, PortState } from "../../api/types";
-import type { PuertoLocal } from "../../vtk/puerto";
+import type { PortModelOut, PortPlanRequest, PortResultOut, PortState } from "../../api/types";
+import { toColumnMajor } from "../../vtk/layerMatrix";
+import type { PartsHandle } from "../../vtk/MeshView";
+import { cilindroDe, type PuertoLocal } from "../../vtk/puerto";
+import { ID_MODELO_PUERTO, matrizDelModelo } from "../../vtk/puertoModelo";
+import { camaraPorElTubo } from "../../vtk/puertoVista";
 
 const { api, ApiError } = vi.hoisted(() => {
   class ApiError extends Error {
@@ -15,7 +19,7 @@ const { api, ApiError } = vi.hoisted(() => {
   return {
     ApiError,
     api: {
-      getPort: vi.fn(), savePort: vi.fn(), clearPort: vi.fn(),
+      getPort: vi.fn(), savePort: vi.fn(), clearPort: vi.fn(), portModels: vi.fn(),
       portSheetUrl: (id: string) => `/api/port/${id}/ficha`,
     },
   };
@@ -46,6 +50,7 @@ const eco = (extra: Partial<PortState> = {}) => (_sid: string, req: PortPlanRequ
 
 const conAB: PuertoLocal = {
   a: [1, 2, 3], b: [1, 2, 45], distanciaAcopleMm: null, origenAcople: "hueso", diametroInteriorMm: 12, paredMm: 1,
+  modeloId: null, giroGrados: 0,
 };
 
 let visto: ReturnType<typeof usePlanning> | null = null;
@@ -76,6 +81,9 @@ beforeEach(() => {
   visto = null;
   api.getPort.mockReset(); api.savePort.mockReset(); api.clearPort.mockReset();
   api.getPort.mockResolvedValue({ plan: null, revision: 0, result: null, stale: false, dock_note: "" });
+  // Sin carpeta de modelos en el servidor: el panel de siempre.
+  api.portModels.mockReset();
+  api.portModels.mockResolvedValue([]);
 });
 afterEach(() => { vi.useRealTimers(); });
 
@@ -383,6 +391,209 @@ describe("PortPanel: ver por el eje", () => {
     expect(api.savePort).not.toHaveBeenCalled();
     expect(visto!.puerto).toBe(antes);
     expect(screen.queryByText("calculando…")).toBeNull();
+  });
+});
+
+describe("PortPanel: vista por el tubo", () => {
+  const conAcople = { origenAcople: "manual", distanciaAcopleMm: 20 } as const;
+  const deslizador = () => screen.getByRole("slider", { name: "Profundidad del corte (mm)" });
+  const entrar = () => screen.getByRole("button", { name: "Vista por el tubo" });
+  const salir = () => screen.getByRole("button", { name: "Salir de la vista por el tubo" });
+
+  it("sin A y B no hay botón", async () => {
+    montar(undefined);
+    await pasar(400);
+    expect(screen.queryByRole("button", { name: "Vista por el tubo" })).toBeNull();
+  });
+
+  it("con A y B pero sin escena 3D que la enseñe (el visor no la ofrece) está apagado y dice por qué", async () => {
+    api.savePort.mockImplementation(eco());
+    montar(conAcople);
+    await pasar(400);
+    expect(entrar()).toBeDisabled();
+    expect(entrar()).toHaveAttribute("title", expect.stringContaining("malla"));
+    expect(visto!.vistaTubo).toBe(false);
+  });
+
+  it("entra con la profundidad del deslizador y el mismo botón sale", async () => {
+    api.savePort.mockImplementation(eco());
+    montar(conAcople);   // A→B = 42 mm
+    await pasar(400);
+    const eje = vi.fn();
+    act(() => { visto!.setVerPorElEje(eje); visto!.setPuedeVerPorElTubo(true); });
+    fireEvent.change(deslizador(), { target: { value: "12.5" } });
+    eje.mockClear();
+    expect(entrar()).toBeEnabled();
+    expect(entrar()).toHaveAttribute("aria-pressed", "false");
+
+    fireEvent.click(entrar());
+    // La cámara lee la profundidad del store: la del deslizador, sin copia.
+    expect(visto!.profundidadPuerto).toBe(12.5);
+    expect(visto!.vistaTubo).toBe(true);
+    expect(salir()).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByRole("button", { name: "Vista por el tubo" })).toBeNull();
+    // Entrar no pone el corte oblicuo: ocupa la misma celda que la escena 3D.
+    expect(eje).not.toHaveBeenCalled();
+
+    fireEvent.click(salir());
+    expect(visto!.vistaTubo).toBe(false);
+    expect(entrar()).toBeInTheDocument();
+  });
+
+  it("el deslizador mueve la vista que hay: el corte fuera del tubo, la cámara dentro", async () => {
+    api.savePort.mockImplementation(eco());
+    montar(conAcople);
+    await pasar(400);
+    const eje = vi.fn();
+    act(() => { visto!.setVerPorElEje(eje); visto!.setPuedeVerPorElTubo(true); });
+
+    fireEvent.change(deslizador(), { target: { value: "10" } });
+    expect(eje).toHaveBeenLastCalledWith(10);
+    expect(visto!.profundidadPuerto).toBe(10);
+
+    fireEvent.click(entrar());
+    eje.mockClear();
+    fireEvent.change(deslizador(), { target: { value: "30" } });
+    expect(visto!.profundidadPuerto).toBe(30);
+    // El corte oblicuo desmontaría la escena 3D y sacaría de la vista en el primer paso.
+    expect(eje).not.toHaveBeenCalled();
+
+    // Al salir, «Ver por el eje» parte de la misma profundidad.
+    fireEvent.click(salir());
+    fireEvent.click(screen.getByRole("button", { name: "Ver por el eje" }));
+    expect(eje).toHaveBeenLastCalledWith(30);
+  });
+
+  it("dentro del tubo el deslizador va de A a B: ni el tramo del acople ni el margen tras la boca", async () => {
+    api.savePort.mockImplementation(eco());
+    montar(conAcople);   // fuera: de −20 a 52
+    await pasar(400);
+    act(() => { visto!.setVerPorElEje(vi.fn()); visto!.setPuedeVerPorElTubo(true); });
+    fireEvent.click(entrar());
+    expect(deslizador()).toHaveAttribute("min", "0");
+    expect(deslizador()).toHaveAttribute("max", "42");
+    fireEvent.click(salir());
+    expect(deslizador()).toHaveAttribute("min", "-20");
+    expect(deslizador()).toHaveAttribute("max", "52");
+  });
+
+  it("entrar con el deslizador en el tramo del acople lleva la cámara a la entrada (0 mm)", async () => {
+    api.savePort.mockImplementation(eco());
+    montar(conAcople);
+    await pasar(400);
+    act(() => { visto!.setVerPorElEje(vi.fn()); visto!.setPuedeVerPorElTubo(true); });
+    fireEvent.change(deslizador(), { target: { value: "-5" } });
+    fireEvent.click(entrar());
+    expect(deslizador()).toHaveValue("0");
+    expect(screen.getByText("0,0 mm")).toBeInTheDocument();
+    // La cámara acota la misma profundidad al mismo tramo (puertoVista): también 0.
+    const c = cilindroDe(visto!.puerto)!;
+    expect(camaraPorElTubo(c.a, c.fin, visto!.profundidadPuerto, c.radioInteriorMm).profundidadMm).toBe(0);
+    // Al salir, el corte sigue donde estaba: en el tramo del acople.
+    fireEvent.click(salir());
+    expect(deslizador()).toHaveValue("-5");
+  });
+
+  it("plegar y volver a abrir el panel dentro de la vista no mueve el deslizador: sigue donde está la cámara", async () => {
+    api.savePort.mockImplementation(eco());
+    montar(conAcople);
+    await pasar(400);
+    act(() => { visto!.setVerPorElEje(vi.fn()); visto!.setPuedeVerPorElTubo(true); });
+    fireEvent.click(entrar());
+    fireEvent.change(deslizador(), { target: { value: "27.5" } });
+    act(() => plegar(false));
+    expect(screen.queryByRole("slider")).toBeNull();
+    // La vista sigue encendida y la cámara no se ha movido.
+    expect(visto!.vistaTubo).toBe(true);
+    expect(visto!.profundidadPuerto).toBe(27.5);
+    act(() => plegar(true));
+    await pasar(0);
+    expect(deslizador()).toHaveValue("27.5");
+    expect(screen.getByText("27,5 mm")).toBeInTheDocument();
+    expect(salir()).toHaveAttribute("aria-pressed", "true");
+    // Y «Ver por el eje», ya fuera, parte de la misma.
+    const eje = vi.fn();
+    act(() => visto!.setVerPorElEje(eje));
+    fireEvent.click(salir());
+    fireEvent.click(screen.getByRole("button", { name: "Ver por el eje" }));
+    expect(eje).toHaveBeenLastCalledWith(27.5);
+  });
+
+  it("fuera de la vista también: plegar el panel no devuelve el corte a la entrada", async () => {
+    api.savePort.mockImplementation(eco());
+    montar(conAcople);
+    await pasar(400);
+    act(() => visto!.setVerPorElEje(vi.fn()));
+    fireEvent.change(deslizador(), { target: { value: "18" } });
+    act(() => plegar(false));
+    act(() => plegar(true));
+    await pasar(0);
+    expect(deslizador()).toHaveValue("18");
+  });
+
+  it("armar A o B desde el panel no saca de la vista: se marcan en un corte", async () => {
+    api.savePort.mockImplementation(eco());
+    montar(conAcople);
+    await pasar(400);
+    act(() => { visto!.setVerPorElEje(vi.fn()); visto!.setPuedeVerPorElTubo(true); });
+    fireEvent.click(entrar());
+    fireEvent.click(screen.getByRole("button", { name: "Marcar boca B" }));
+    expect(visto!.pickMode).toBe("port_b");
+    expect(visto!.vistaTubo).toBe(true);
+  });
+
+  it("entrar o mover la cámara no guarda nada: no es parte del plan", async () => {
+    api.savePort.mockImplementation(eco());
+    montar(conAcople);
+    await pasar(400);
+    act(() => { visto!.setVerPorElEje(vi.fn()); visto!.setPuedeVerPorElTubo(true); });
+    api.savePort.mockClear();
+    const antes = visto!.puerto;
+    fireEvent.click(entrar());
+    fireEvent.change(deslizador(), { target: { value: "20" } });
+    await pasar(1000);
+    expect(api.savePort).not.toHaveBeenCalled();
+    expect(visto!.puerto).toBe(antes);
+  });
+
+  it("quitar el puerto saca de la vista", async () => {
+    api.savePort.mockImplementation(eco());
+    api.clearPort.mockResolvedValue({ plan: null, revision: 2, result: null, stale: false, dock_note: "" });
+    montar(conAcople);
+    await pasar(400);
+    act(() => { visto!.setVerPorElEje(vi.fn()); visto!.setPuedeVerPorElTubo(true); });
+    fireEvent.click(entrar());
+    expect(visto!.vistaTubo).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Quitar" }));
+    fireEvent.click(screen.getByRole("button", { name: "Quitar puerto" }));
+    await pasar(0);
+    expect(visto!.vistaTubo).toBe(false);
+    expect(screen.queryByRole("button", { name: "Salir de la vista por el tubo" })).toBeNull();
+  });
+
+  it("cambiar de sesión también: la vista era de otro estudio", async () => {
+    api.savePort.mockImplementation(eco());
+    montar(conAcople);
+    await pasar(400);
+    act(() => { visto!.setVerPorElEje(vi.fn()); visto!.setPuedeVerPorElTubo(true); });
+    fireEvent.click(entrar());
+    expect(visto!.vistaTubo).toBe(true);
+    act(() => visto!.reset());
+    expect(visto!.vistaTubo).toBe(false);
+  });
+
+  it("el botón sigue a lo que dice el visor: sin escena 3D se apaga, y dentro sigue sirviendo para salir", async () => {
+    api.savePort.mockImplementation(eco());
+    montar(conAcople);
+    await pasar(400);
+    act(() => visto!.setPuedeVerPorElTubo(true));
+    expect(entrar()).toBeEnabled();
+    act(() => visto!.setPuedeVerPorElTubo(false));
+    expect(entrar()).toBeDisabled();
+    act(() => visto!.setPuedeVerPorElTubo(true));
+    fireEvent.click(entrar());
+    act(() => visto!.setPuedeVerPorElTubo(false));
+    expect(salir()).toBeEnabled();
   });
 });
 
@@ -767,3 +978,460 @@ describe("PortPanel: lo propuesto y lo tecleado no se confunden", () => {
     expect(screen.getByText("calculando…")).toBeInTheDocument();
   });
 });
+
+/* ── El modelo real del puerto: selector, giro y ensayo de colocación ──── */
+
+const modelo = (id: string, largoMm: number, extra: Partial<PortModelOut> = {}): PortModelOut => ({
+  id, name: `Tubo ${largoMm} mm`, lumen_mm: [13, 8], tube_length_mm: largoMm, tip_outer_mm: [15.6, 10.6],
+  total_length_mm: largoMm + 26, measured_tube_length_mm: largoMm - 0.2, triangles: 70000, valid: true, reason: "",
+  mesh_url: `/api/port/models/${id}/mesh?v=1`, ...extra,
+});
+const MODELOS: PortModelOut[] = [
+  modelo("tubo-30", 30), modelo("tubo-50", 50), modelo("tubo-70", 70),
+  modelo("roto", 0, {
+    name: "Roto", lumen_mm: null, tube_length_mm: null, tip_outer_mm: null, total_length_mm: null,
+    measured_tube_length_mm: null, valid: false, reason: "El tubo no va a lo largo de Y", mesh_url: null,
+  }),
+];
+const selector = () => screen.getByRole("combobox", { name: "Modelo del puerto" });
+const giro = () => screen.getByRole("slider", { name: "Giro del modelo (°)" });
+const sinGiro = () => expect(screen.queryByRole("slider", { name: "Giro del modelo (°)" })).toBeNull();
+const elegir = (id: string) => fireEvent.change(selector(), { target: { value: id } });
+const NOTA_MEDIDA = "La medida usa un cilindro del ancho de la punta; el modelo se ensancha hacia el cabezal y eso no se mide";
+
+/** El panel con A y B (A→B = 42 mm), su medida ya hecha y el catálogo cargado. */
+async function conCatalogo() {
+  api.portModels.mockResolvedValue(MODELOS);
+  api.savePort.mockImplementation(eco());
+  montar({});
+  await pasar(400);
+  api.savePort.mockClear();
+}
+
+describe("PortPanel: sin modelos en el servidor", () => {
+  it("con el catálogo vacío no hay selector, giro ni ensayo, y se guarda el genérico sin girar", async () => {
+    api.savePort.mockImplementation(eco());
+    montar({});
+    await pasar(400);
+    expect(api.portModels).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("combobox")).toBeNull();
+    sinGiro();
+    expect(screen.queryByText(/Ensayar colocación/)).toBeNull();
+    expect(screen.queryByText(NOTA_MEDIDA)).toBeNull();
+    expect(screen.getByText(/genérico · provisional/)).toBeInTheDocument();
+    expect(api.savePort.mock.calls[0][1]).toMatchObject({ model_id: null, roll_deg: 0 });
+  });
+
+  it("si el catálogo no se puede pedir, tampoco: el panel sigue como siempre", async () => {
+    api.portModels.mockRejectedValue(new ApiError(0, "sin conexión"));
+    api.savePort.mockImplementation(eco());
+    montar({});
+    await pasar(400);
+    expect(screen.queryByRole("combobox")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByText("42,0 mm")).toBeInTheDocument();
+  });
+});
+
+describe("PortPanel: modelo y giro", () => {
+  it("ofrece «Genérico» y los modelos; el que no cumple la convención, apagado y con su motivo", async () => {
+    await conCatalogo();
+    const opciones = within(selector()).getAllByRole("option");
+    expect(opciones.map((o) => o.textContent)).toEqual(["Genérico", "Tubo 30 mm", "Tubo 50 mm", "Tubo 70 mm", "Roto"]);
+    expect(selector()).toHaveValue("");
+    expect(opciones[1]).not.toBeDisabled();
+    expect(opciones[4]).toBeDisabled();
+    expect(opciones[4]).toHaveAttribute("title", "El tubo no va a lo largo de Y");
+  });
+
+  it("el rótulo de arriba dice qué puerto es: el nombre del modelo elegido, y «genérico · provisional» con el genérico", async () => {
+    await conCatalogo();
+    const rotulo = screen.getByText("genérico · provisional");
+    elegir("tubo-70");
+    // El mismo rótulo, en su sitio y con su estilo: solo cambia lo que dice.
+    expect(rotulo).toHaveTextContent(/^Tubo 70 mm$/);
+    expect(screen.queryByText(/genérico · provisional/)).toBeNull();
+    elegir("tubo-30");
+    expect(rotulo).toHaveTextContent(/^Tubo 30 mm$/);
+    elegir("");
+    expect(rotulo).toHaveTextContent(/^genérico · provisional$/);
+  });
+
+  it("el giro solo existe con un modelo elegido: de 0 a 359°, grado a grado", async () => {
+    await conCatalogo();
+    sinGiro();
+    elegir("tubo-70");
+    expect(visto?.puerto.modeloId).toBe("tubo-70");
+    expect(giro()).toHaveAttribute("min", "0");
+    expect(giro()).toHaveAttribute("max", "359");
+    expect(giro()).toHaveAttribute("step", "1");
+    expect(giro()).toHaveValue("0");
+    fireEvent.change(giro(), { target: { value: "270" } });
+    expect(visto?.puerto.giroGrados).toBe(270);
+    expect(screen.getByText("270°")).toBeInTheDocument();
+    elegir("");
+    expect(visto?.puerto.modeloId).toBeNull();
+    sinGiro();
+  });
+
+  it("elegir un modelo guarda con su model_id aunque A y B no cambien, con la espera de siempre", async () => {
+    await conCatalogo();
+    elegir("tubo-70");
+    await pasar(399);
+    expect(api.savePort).not.toHaveBeenCalled();
+    await pasar(1);
+    expect(api.savePort).toHaveBeenCalledTimes(1);
+    expect(api.savePort.mock.calls[0][1]).toMatchObject({
+      a: { x: 1, y: 2, z: 3 }, b: { x: 1, y: 2, z: 45 }, model_id: "tubo-70", roll_deg: 0,
+    });
+    // Guardado: no se repite.
+    await pasar(3000);
+    expect(api.savePort).toHaveBeenCalledTimes(1);
+    expect(visto?.puertoEstado?.plan?.model_id).toBe("tubo-70");
+  });
+
+  it("las cifras no se van al cambiar de modelo o de giro: la medida es la del cilindro, que no ha cambiado", async () => {
+    await conCatalogo();
+    api.savePort.mockImplementation(() => new Promise(() => { /* en vuelo */ }));
+    elegir("tubo-70");
+    expect(screen.queryByText("calculando…")).toBeNull();
+    expect(screen.getByText("42,0 mm")).toBeInTheDocument();
+    fireEvent.change(giro(), { target: { value: "45" } });
+    await pasar(400);
+    expect(screen.queryByText("calculando…")).toBeNull();
+    expect(screen.getByText(/2,3 mm · a 31,0 mm de profundidad/)).toBeInTheDocument();
+  });
+
+  it("mover el giro guarda con roll_deg, una sola vez al parar", async () => {
+    await conCatalogo();
+    elegir("tubo-70");
+    await pasar(400);
+    api.savePort.mockClear();
+    fireEvent.change(giro(), { target: { value: "45" } });
+    await pasar(100);
+    fireEvent.change(giro(), { target: { value: "90" } });
+    await pasar(399);
+    expect(api.savePort).not.toHaveBeenCalled();
+    await pasar(1);
+    expect(api.savePort).toHaveBeenCalledTimes(1);
+    expect(api.savePort.mock.calls[0][1]).toMatchObject({ model_id: "tubo-70", roll_deg: 90 });
+    await pasar(3000);
+    expect(api.savePort).toHaveBeenCalledTimes(1);
+  });
+
+  it("todo guardado los manda: también al cambiar otra cosa y al rehacer una medida que volvió sin ella (stale)", async () => {
+    // El POST sustituye el plan entero: un guardado sin ellos devolvería el puerto al genérico.
+    await conCatalogo();
+    elegir("tubo-70");
+    fireEvent.change(giro(), { target: { value: "90" } });
+    await pasar(400);
+    api.savePort.mockClear();
+    api.savePort.mockImplementationOnce(eco({ result: null, stale: true }));
+    escribir("Pared (mm)", "1,5");
+    await pasar(400);
+    expect(api.savePort).toHaveBeenCalledTimes(1);
+    expect(api.savePort.mock.calls[0][1]).toMatchObject({ wall_mm: 1.5, model_id: "tubo-70", roll_deg: 90 });
+    await pasar(400);
+    expect(api.savePort).toHaveBeenCalledTimes(2);
+    expect(api.savePort.mock.calls[1][1]).toMatchObject({ wall_mm: 1.5, model_id: "tubo-70", roll_deg: 90 });
+    expect(screen.queryByText("calculando…")).toBeNull();
+  });
+
+  it("y al volver a medir porque la malla cambió", async () => {
+    await conCatalogo();
+    elegir("tubo-50");
+    await pasar(400);
+    api.savePort.mockClear();
+    act(() => { visto!.olvidarLoDeLaMalla(); });
+    await pasar(400);
+    expect(api.savePort).toHaveBeenCalledTimes(1);
+    expect(api.savePort.mock.calls[0][1]).toMatchObject({ model_id: "tubo-50", roll_deg: 0 });
+  });
+
+  it("cambiar solo el modelo es un cambio del plan: marca la sesión con cambios y la ficha espera a que se guarde", async () => {
+    await conCatalogo();
+    act(() => visto!.markSaved());
+    const ficha = screen.getByRole("button", { name: "Ficha PDF" });
+    expect(ficha).toBeEnabled();
+    elegir("tubo-70");
+    // La ficha nombra el modelo: antes de guardarlo abriría la del genérico.
+    expect(ficha).toBeDisabled();
+    await pasar(400);
+    expect(ficha).toBeEnabled();
+    expect(visto!.dirty).toBe(true);
+  });
+
+  it("dice si el tubo del modelo alcanza la profundidad marcada, y que la medida sigue siendo la del cilindro", async () => {
+    await conCatalogo();   // A→B = 42 mm
+    expect(screen.queryByText(/este tubo mide/)).toBeNull();
+    expect(screen.queryByText(NOTA_MEDIDA)).toBeNull();
+    elegir("tubo-50");
+    expect(screen.getByText("Profundidad 42,0 mm: este tubo mide 50 mm, alcanza, sobran 8,0 mm")).toBeInTheDocument();
+    expect(screen.getByText(NOTA_MEDIDA)).toBeInTheDocument();
+    elegir("tubo-30");
+    expect(screen.getByText("Profundidad 42,0 mm: este tubo mide 30 mm, se queda 12,0 mm corto")).toBeInTheDocument();
+    elegir("");
+    expect(screen.queryByText(/este tubo mide/)).toBeNull();
+    expect(screen.queryByText(NOTA_MEDIDA)).toBeNull();
+  });
+
+  it("un modelo guardado que ya no está en el catálogo: se lee «Genérico», lo dice, y no reescribe el plan por su cuenta", async () => {
+    api.portModels.mockResolvedValue(MODELOS);
+    api.getPort.mockResolvedValue(estado({}, { ...PLAN, model_id: "tubo-90", roll_deg: 120 }));
+    montar(undefined);
+    await pasar(0);
+    expect(selector()).toHaveValue("");
+    expect(screen.getByText(/«tubo-90».*no está en el catálogo.*genérico/)).toBeInTheDocument();
+    // Lo que se pinta es el genérico, y el rótulo de arriba lo dice.
+    expect(screen.getByText("genérico · provisional")).toBeInTheDocument();
+    sinGiro();
+    expect(screen.queryByText(/Ensayar colocación/)).toBeNull();
+    expect(screen.queryByText(NOTA_MEDIDA)).toBeNull();
+    await pasar(2000);
+    expect(api.savePort).not.toHaveBeenCalled();
+    expect(visto?.puerto.modeloId).toBe("tubo-90");
+    // Elegir uno que sí está lo sustituye y quita el aviso.
+    api.savePort.mockImplementation(eco());
+    elegir("tubo-50");
+    expect(screen.queryByText(/no está en el catálogo/)).toBeNull();
+    await pasar(400);
+    expect(api.savePort.mock.calls[0][1]).toMatchObject({ model_id: "tubo-50", roll_deg: 120 });
+  });
+
+  it("lo mismo con uno que sigue en la carpeta pero no cumple la convención", async () => {
+    api.portModels.mockResolvedValue(MODELOS);
+    api.getPort.mockResolvedValue(estado({}, { ...PLAN, model_id: "roto" }));
+    montar(undefined);
+    await pasar(0);
+    expect(selector()).toHaveValue("");
+    expect(screen.getByText(/«roto».*no está en el catálogo.*genérico/)).toBeInTheDocument();
+    expect(screen.getByText("genérico · provisional")).toBeInTheDocument();
+    sinGiro();
+  });
+
+  it("en un servidor sin modelos, el modelo guardado se conserva en el plan: lo dice y lo sigue mandando", async () => {
+    api.getPort.mockResolvedValue(estado({}, { ...PLAN, model_id: "tubo-70", roll_deg: 30 }));
+    api.savePort.mockImplementation(eco());
+    montar(undefined);
+    await pasar(0);
+    expect(screen.queryByRole("combobox")).toBeNull();
+    expect(screen.getByText(/«tubo-70».*no está en el catálogo.*genérico/)).toBeInTheDocument();
+    escribir("Pared (mm)", "1,5");
+    await pasar(400);
+    expect(api.savePort.mock.calls[0][1]).toMatchObject({ wall_mm: 1.5, model_id: "tubo-70", roll_deg: 30 });
+  });
+
+  it("mientras el catálogo no ha llegado no se dice que falte el modelo", async () => {
+    api.portModels.mockImplementation(() => new Promise(() => { /* aún no responde */ }));
+    api.getPort.mockResolvedValue(estado({}, { ...PLAN, model_id: "tubo-70" }));
+    montar(undefined);
+    await pasar(0);
+    expect(visto?.puerto.modeloId).toBe("tubo-70");
+    expect(screen.queryByText(/no está en el catálogo/)).toBeNull();
+  });
+});
+
+describe("PortPanel: ensayar colocación", () => {
+  const ensayar = () => screen.getByRole("button", { name: "Ensayar colocación" });
+  const momento = () => screen.getByRole("slider", { name: "Momento de la maniobra" });
+  const sinEnsayo = () => expect(screen.queryByRole("slider", { name: "Momento de la maniobra" })).toBeNull();
+  /** Lo que el visor publica para mover la pieza; apunta cada matriz y cada pintado. */
+  function pieza(enEscena = true) {
+    const estadoPieza = { enEscena };
+    const matrices: number[][] = [];
+    const pintados: (boolean | undefined)[] = [];
+    const parts: PartsHandle = {
+      has: (id) => estadoPieza.enEscena && id === ID_MODELO_PUERTO,
+      setMatrix: (id, m) => { if (id === ID_MODELO_PUERTO && m) matrices.push([...m]); },
+      render: (abarcar) => { pintados.push(abarcar); },
+    };
+    return { estadoPieza, matrices, pintados, parts };
+  }
+  /** La punta de la pieza: la traslación de la matriz, que va por columnas (como la lee vtk.js). */
+  const punta = (m: number[] | undefined) => [m![12], m![13], m![14]];
+  /** La matriz de la pieza ya colocada para el puerto que hay en el store. */
+  const colocada = () => toColumnMajor(matrizDelModelo(visto!.puerto.a!, visto!.puerto.b!, visto!.puerto.giroGrados));
+  const cerca = (p: number[], q: number[]) => p.forEach((x, i) => expect(x).toBeCloseTo(q[i], 6));
+
+  /** A=(1,2,3), B=(1,2,45), el modelo de 70 mm elegido y guardado, y la pieza en la escena. */
+  async function preparado(enEscena = true) {
+    await conCatalogo();
+    elegir("tubo-70");
+    await pasar(400);
+    api.savePort.mockClear();
+    const p = pieza(enEscena);
+    act(() => visto!.registerClipParts(p.parts));
+    return p;
+  }
+
+  it("con el puerto genérico no hay ensayo", async () => {
+    await conCatalogo();
+    act(() => visto!.registerClipParts(pieza().parts));
+    expect(screen.queryByText(/Ensayar colocación/)).toBeNull();
+  });
+
+  it("con un modelo pero sin la pieza en la escena 3D está apagado y dice por qué", async () => {
+    await conCatalogo();
+    elegir("tubo-70");
+    expect(ensayar()).toBeDisabled();
+    expect(ensayar()).toHaveAttribute("title", expect.stringContaining("escena 3D"));
+  });
+
+  it("la malla del modelo llega después que la escena: se enciende cuando el visor avisa de que ya está", async () => {
+    const p = await preparado(false);
+    expect(ensayar()).toBeDisabled();
+    p.estadoPieza.enEscena = true;
+    act(() => visto!.avisarModeloPuertoEnEscena());
+    expect(ensayar()).toBeEnabled();
+  });
+
+  it("empieza con la punta 80 mm antes de A, sobre el eje, y el deslizador la lleva hasta la boca", async () => {
+    const p = await preparado();
+    expect(ensayar()).toBeEnabled();
+    sinEnsayo();
+    fireEvent.click(ensayar());
+    expect(momento()).toHaveValue("0");
+    cerca(punta(p.matrices.at(-1)), [1, 2, 3 - 80]);
+    // El recorte de la cámara abarca adonde va la pieza: empieza fuera de lo que había en escena.
+    expect(p.pintados.at(-1)).toBe(true);
+    fireEvent.change(momento(), { target: { value: "50" } });
+    const medio = punta(p.matrices.at(-1));
+    expect(medio[2]).toBeGreaterThan(3 - 80);
+    expect(medio[2]).toBeLessThan(45);
+    fireEvent.change(momento(), { target: { value: "100" } });
+    // Acaba exactamente donde el plan pone la pieza.
+    cerca(p.matrices.at(-1)!, colocada());
+    expect(screen.getByRole("button", { name: "Repetir" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Al inicio" }));
+    expect(momento()).toHaveValue("0");
+    cerca(punta(p.matrices.at(-1)), [1, 2, 3 - 80]);
+  });
+
+  it("«Reproducir» la lleva sola hasta su sitio, sin retroceder, y ofrece repetir", async () => {
+    const p = await preparado();
+    fireEvent.click(ensayar());
+    const desde = p.matrices.length;
+    fireEvent.click(screen.getByRole("button", { name: "Reproducir" }));
+    expect(screen.getByRole("button", { name: "Pausar" })).toBeInTheDocument();
+    await pasar(9000);   // 80 + 42 mm a 20 mm/s: 6,1 s
+    expect(screen.getByRole("button", { name: "Repetir" })).toBeInTheDocument();
+    expect(momento()).toHaveValue("100");
+    const z = p.matrices.slice(desde).map((m) => m[14]);
+    expect(z.length).toBeGreaterThan(10);
+    for (let i = 1; i < z.length; i++) expect(z[i]).toBeGreaterThanOrEqual(z[i - 1] - 1e-9);
+    cerca(p.matrices.at(-1)!, colocada());
+  });
+
+  it("dice cómo se graba el vídeo: con el botón de la barra superior, sin otro botón aquí", async () => {
+    await preparado();
+    expect(screen.getByText(/«● Grabar».*barra superior/)).toBeInTheDocument();
+    fireEvent.click(ensayar());
+    expect(screen.getByText(/«● Grabar».*barra superior/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Grabar/ })).toBeNull();
+  });
+
+  it("ensayar no guarda nada: no es parte del plan", async () => {
+    const p = await preparado();
+    const antes = visto!.puerto;
+    fireEvent.click(ensayar());
+    fireEvent.change(momento(), { target: { value: "70" } });
+    await pasar(2000);
+    expect(api.savePort).not.toHaveBeenCalled();
+    expect(visto!.puerto).toBe(antes);
+    expect(p.matrices.length).toBeGreaterThan(0);
+  });
+
+  it("«Salir del ensayo» deja la pieza en su sitio", async () => {
+    const p = await preparado();
+    fireEvent.click(ensayar());
+    fireEvent.change(momento(), { target: { value: "30" } });
+    fireEvent.click(screen.getByRole("button", { name: "Salir del ensayo" }));
+    sinEnsayo();
+    expect(ensayar()).toBeEnabled();
+    cerca(p.matrices.at(-1)!, colocada());
+  });
+
+  it.each([
+    ["mover A", () => act(() => visto!.setPuerto({ ...visto!.puerto, a: [4, 2, 3] }))],
+    ["mover B", () => act(() => visto!.setPuerto({ ...visto!.puerto, b: [1, 6, 50] }))],
+    ["cambiar de modelo", () => elegir("tubo-50")],
+    ["mover el giro", () => fireEvent.change(giro(), { target: { value: "45" } })],
+  ])("se tira al %s: vuelve «Ensayar colocación», lo dice, y la pieza queda donde el puerto de ahora", async (_que, cambiar) => {
+    api.savePort.mockImplementation(eco());
+    const p = await preparado();
+    fireEvent.click(ensayar());
+    fireEvent.change(momento(), { target: { value: "30" } });
+    cambiar();
+    sinEnsayo();
+    expect(ensayar()).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("El puerto cambió");
+    cerca(p.matrices.at(-1)!, colocada());
+    // Prepararlo otra vez quita el aviso y empieza de nuevo desde fuera.
+    fireEvent.click(ensayar());
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(momento()).toHaveValue("0");
+  });
+
+  it("no resucita si el giro vuelve al valor con el que se preparó", async () => {
+    await preparado();
+    fireEvent.click(ensayar());
+    fireEvent.change(giro(), { target: { value: "45" } });
+    fireEvent.change(giro(), { target: { value: "0" } });
+    sinEnsayo();
+  });
+
+  it("se tira al entrar en la vista por el tubo, y dentro no se puede ensayar: la pieza no se pinta", async () => {
+    const p = await preparado();
+    act(() => { visto!.setVerPorElEje(vi.fn()); visto!.setPuedeVerPorElTubo(true); });
+    fireEvent.click(ensayar());
+    fireEvent.change(momento(), { target: { value: "30" } });
+    fireEvent.click(screen.getByRole("button", { name: "Vista por el tubo" }));
+    sinEnsayo();
+    cerca(p.matrices.at(-1)!, colocada());
+    expect(ensayar()).toBeDisabled();
+    expect(ensayar()).toHaveAttribute("title", expect.stringContaining("vista por el tubo"));
+    fireEvent.click(screen.getByRole("button", { name: "Salir de la vista por el tubo" }));
+    expect(ensayar()).toBeEnabled();
+    sinEnsayo();
+  });
+
+  it("se tira al quitar el puerto", async () => {
+    api.clearPort.mockResolvedValue({ plan: null, revision: 2, result: null, stale: false, dock_note: "" });
+    await preparado();
+    fireEvent.click(ensayar());
+    fireEvent.click(screen.getByRole("button", { name: "Quitar" }));
+    fireEvent.click(screen.getByRole("button", { name: "Quitar puerto" }));
+    await pasar(0);
+    sinEnsayo();
+    expect(screen.queryByText(/Ensayar colocación/)).toBeNull();
+  });
+
+  it("se tira al cambiar de sesión", async () => {
+    await preparado();
+    fireEvent.click(ensayar());
+    act(() => visto!.reset());
+    sinEnsayo();
+    expect(screen.queryByText(/Ensayar colocación/)).toBeNull();
+  });
+
+  it("si la escena 3D se va (se rehace o se oculta) también, y no deja el botón encendido", async () => {
+    const p = await preparado();
+    fireEvent.click(ensayar());
+    p.estadoPieza.enEscena = false;
+    act(() => visto!.registerClipParts(null));
+    sinEnsayo();
+    expect(ensayar()).toBeDisabled();
+  });
+
+  it("plegar el panel a mitad del ensayo deja la pieza en su sitio, no flotando fuera de la cabeza", async () => {
+    const p = await preparado();
+    fireEvent.click(ensayar());
+    fireEvent.change(momento(), { target: { value: "20" } });
+    act(() => plegar(false));
+    cerca(p.matrices.at(-1)!, colocada());
+    act(() => plegar(true));
+    await pasar(0);
+    sinEnsayo();
+  });
+});
+

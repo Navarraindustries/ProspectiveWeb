@@ -14,18 +14,30 @@
 
    La regla correcta: una capa CON NOMBRE (`id`) es la misma capa aunque cambie
    de fichero; su geometría se sustituye en el actor que ya está en escena. Solo
-   entrar o salir una capa, o cambiar el orden, justifica reconstruir. */
+   entrar o salir una capa, o cambiar el orden, justifica reconstruir.
+
+   Salvo las capas de ENTORNO (la piel y el hueso de la TC): llegan segundos
+   después de pedirlas, con la escena ya en uso, y no son de lo que la escena
+   trata. Entran y salen en sitio, como cambia la geometría de una capa con
+   nombre, y por eso no cuentan en la clave de reconstrucción. */
 
 /** Lo único que estas claves miran de una capa. */
 export interface KeyedLayer {
   url: string;
   /** Nombre estable: la capa sobrevive a un cambio de fichero. */
   id?: string;
+  /** Capa de entorno (ver `MeshLayer.entorno`). Solo vale con `id`. */
+  entorno?: boolean;
+}
+
+/** Una capa de entorno de verdad: sin nombre no hay actor que añadir o quitar en sitio. */
+export function esDeEntorno(l: KeyedLayer): boolean {
+  return !!l.entorno && !!l.id;
 }
 
 /** Reconstruir la escena entera: capas que entran, salen o cambian de orden. */
 export function sceneKey(layers: KeyedLayer[], focusUrl?: string | null): string {
-  return layers.map((l) => l.id ?? l.url).join(";") + `#${focusUrl ?? ""}`;
+  return layers.filter((l) => !esDeEntorno(l)).map((l) => l.id ?? l.url).join(";") + `#${focusUrl ?? ""}`;
 }
 
 /** Cambiar la geometría en sitio: qué fichero tiene cada capa con nombre. */

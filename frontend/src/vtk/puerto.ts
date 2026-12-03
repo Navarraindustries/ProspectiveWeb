@@ -10,10 +10,17 @@ export interface PuertoLocal {
   a: Vec3 | null; b: Vec3 | null
   distanciaAcopleMm: number | null; origenAcople: "manual" | "hueso"
   diametroInteriorMm: number; paredMm: number
+  /** El modelo de la pieza que se pinta en el 3D (un id del catálogo del
+   *  servidor); null = el cilindro genérico. Con su giro alrededor del eje se
+   *  guarda con el plan, pero no entra en la medida: esa es la del cilindro. */
+  modeloId: string | null
+  /** Grados, en [0, 360). Solo se ve con un modelo: el cilindro es de revolución. */
+  giroGrados: number
 }
 
 export const PUERTO_VACIO: PuertoLocal = {
   a: null, b: null, distanciaAcopleMm: null, origenAcople: "hueso", diametroInteriorMm: 13.5, paredMm: 1,
+  modeloId: null, giroGrados: 0,
 };
 
 /** `inicio` es C si hay acople y A si no; `a` se guarda aparte porque la
@@ -216,33 +223,58 @@ export function aNumero(texto: string): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
-/** Identifica lo que se manda al servidor: dos puertos con la misma clave dan el
- *  mismo plan. Con el origen en hueso la distancia la pone el servidor, así que no cuenta. */
-export function claveDe(p: PuertoLocal): string {
-  return JSON.stringify([
-    p.a, p.b, p.origenAcople, p.origenAcople === "manual" ? p.distanciaAcopleMm : null,
-    p.diametroInteriorMm, p.paredMm,
-  ]);
+/** El giro como lo deja el servidor: una sola vuelta, en [0, 360). */
+function unaVuelta(grados: number): number {
+  if (!Number.isFinite(grados)) return 0;
+  const g = grados % 360;
+  // «+ 0» quita el signo a un −0: JSON lo escribe «0», pero así tampoco viaja.
+  return (g < 0 ? g + 360 : g) + 0;
 }
 
-/** La misma clave, a partir del plan que devolvió el servidor. */
-function claveDePlan(pl: PortPlanRequest): string {
+/** Lo que se MIDE: el cilindro. Dos puertos con lo mismo aquí dan la misma
+ *  medida. Con el origen en hueso la distancia la pone el servidor, así que no
+ *  cuenta. El modelo y el giro no entran: no cambian el cilindro. */
+function loMedido(p: PuertoLocal): unknown[] {
+  return [
+    p.a, p.b, p.origenAcople, p.origenAcople === "manual" ? p.distanciaAcopleMm : null,
+    p.diametroInteriorMm, p.paredMm,
+  ];
+}
+
+/** Lo mismo, a partir del plan que devolvió el servidor. */
+function loMedidoDelPlan(pl: PortPlanRequest): unknown[] {
   const manual = (pl.dock_source ?? "manual") === "manual";
-  return JSON.stringify([
+  return [
     [pl.a.x, pl.a.y, pl.a.z], [pl.b.x, pl.b.y, pl.b.z], pl.dock_source ?? "manual",
     manual ? pl.dock_distance_mm ?? null : null, pl.inner_diameter_mm ?? 13.5, pl.wall_mm ?? 1,
-  ]);
+  ];
+}
+
+/** Identifica lo que se manda al servidor: dos puertos con la misma clave dan el
+ *  mismo plan. Es lo medido más el modelo y el giro, que se guardan con el plan
+ *  aunque no cambien la medida. */
+export function claveDe(p: PuertoLocal): string {
+  return JSON.stringify([...loMedido(p), p.modeloId ?? null, unaVuelta(p.giroGrados)]);
+}
+
+/** La misma clave, a partir del plan que devolvió el servidor. Un plan de antes
+ *  de que hubiera modelo y giro no los trae: es el genérico sin girar. */
+function claveDePlan(pl: PortPlanRequest): string {
+  return JSON.stringify([...loMedidoDelPlan(pl), pl.model_id ?? null, unaVuelta(pl.roll_deg ?? 0)]);
 }
 
 /** ¿El resultado que hay en el store es el de este puerto? Se compara con el plan
  *  que el servidor devolvió junto a él: un resultado de otro plan (o ya quitado
- *  porque cambió la malla) no se enseña como vigente, ni en el panel ni en el 3D. */
+ *  porque cambió la malla) no se enseña como vigente, ni en el panel ni en el 3D.
+ *  Solo mira lo que se mide: cambiar de modelo o girarlo no toca el cilindro, y
+ *  las cifras que hay siguen siendo las suyas mientras ese cambio se guarda. */
 export function calculadoPara(e: PortState | null, p: PuertoLocal): boolean {
-  return !!e?.result && planGuardadoEs(e, p);
+  return !!e?.result && !!e.plan && JSON.stringify(loMedidoDelPlan(e.plan)) === JSON.stringify(loMedido(p));
 }
 
-/** ¿El plan que el servidor dijo tener es este puerto? Sin mirar si hay medida:
- *  guardarlo otra vez solo la rehace, no cambia nada de lo guardado. */
+/** ¿El plan que el servidor dijo tener es este puerto, con su modelo y su giro?
+ *  Sin mirar si hay medida: guardarlo otra vez solo la rehace, no cambia nada
+ *  de lo guardado. */
 export function planGuardadoEs(e: PortState | null, p: PuertoLocal): boolean {
   return !!e?.plan && claveDePlan(e.plan) === claveDe(p);
 }
@@ -255,5 +287,7 @@ export function puertoDesdePlan(plan: PortPlanRequest): PuertoLocal {
     origenAcople: plan.dock_source ?? "manual",
     diametroInteriorMm: plan.inner_diameter_mm ?? PUERTO_VACIO.diametroInteriorMm,
     paredMm: plan.wall_mm ?? PUERTO_VACIO.paredMm,
+    modeloId: plan.model_id ?? null,
+    giroGrados: unaVuelta(plan.roll_deg ?? 0),
   };
 }

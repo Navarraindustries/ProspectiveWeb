@@ -38,6 +38,7 @@ import { clampPlane, DEFAULT_FREE_PLANE, type FreePlane } from "../vtk/freePlane
 import { clampTilt } from "../vtk/clipPose";
 import type { Annotation } from "../vtk/annotations";
 import { PUERTO_VACIO, type PuertoLocal } from "../vtk/puerto";
+import { marcaEnLaMalla } from "../vtk/puertoModo";
 import type { CenterlineTrack } from "../vtk/centerlineWalk";
 import type {
   AneurysmCandidate,
@@ -54,6 +55,7 @@ import type {
   TreatmentDecisionRequest,
   TreatmentDecisionResult,
   ClipPlanResult,
+  PortModelOut,
   PortState,
   TrajectoryResult,
   VolumeMeta,
@@ -281,6 +283,18 @@ interface PlanningState {
   setPuerto: (p: PuertoLocal) => void;
   puertoEstado: PortState | null;
   setPuertoEstado: (s: PortState | null) => void;
+  /** Puerto tubular: el catálogo de modelos del servidor (el mismo para todas
+   *  las sesiones). null mientras no se ha pedido o si no se pudo pedir, y
+   *  entonces el puerto es el genérico. Lo pide el panel al abrirse, y el visor
+   *  si el plan trae un modelo y aún no hay catálogo (`useModelosPuerto`). */
+  modelosPuerto: PortModelOut[] | null;
+  setModelosPuerto: (m: PortModelOut[] | null) => void;
+  /** Sube cada vez que la malla del modelo del puerto entra en la escena 3D.
+   *  `clipParts` se publica antes de que esa malla termine de cargar y no avisa
+   *  después: el ensayo de colocación mira esta cuenta para volver a preguntarle
+   *  si la pieza ya está, y para recolocarla si la escena se rehízo. */
+  modeloPuertoEnEscena: number;
+  avisarModeloPuertoEnEscena: () => void;
   /** La trayectoria guardada con su ángulo y su corredor. En el store y no en
    *  el panel para que «Reanudar» la devuelva y el botón diga «Guardada ✓»
    *  (F1-247). */
@@ -320,6 +334,25 @@ interface PlanningState {
   /** Puerto tubular: pone el corte oblicuo perpendicular al eje, a esa profundidad
    *  desde A. Lo registra el visor; null sin A y B marcados. */
   verPorElEje: ((profundidadMm: number) => void) | null;
+  /** Puerto tubular, vista por el tubo: la cámara 3D va sobre el eje, mirando de
+   *  la entrada a la boca. Estado de la vista, no del plan: no se guarda. La
+   *  enciende el panel y la apaga quien haga falta (Esc, quitar el puerto, otra
+   *  sesión, otra vista); mientras dura, el visor no pinta la piel ni el hueso.
+   *  No convive con un marcado sobre la malla 3D (dentro, la cámara no se toca y
+   *  el clic no llegaría): armar uno saca de la vista, y entrar desarma el que
+   *  hubiera. Los que se marcan en un corte (A y B del puerto, la región) sí. */
+  vistaTubo: boolean;
+  setVistaTubo: (v: boolean) => void;
+  /** ¿Hay escena 3D que enseñe la vista por el tubo? Lo dice el visor: false
+   *  sin A y B o sin malla. */
+  puedeVerPorElTubo: boolean;
+  /** Puerto tubular: la profundidad a lo largo del eje, en mm desde A, del corte
+   *  de «Ver por el eje» y de la cámara de la vista por el tubo. Una sola, aquí:
+   *  el deslizador del panel y la cámara leen esta y no pueden decir cosas
+   *  distintas. Sin acotar: cada vista la acota a su tramo al leerla. Estado de
+   *  la vista, no del plan: no se guarda, y se va con el puerto. */
+  profundidadPuerto: number;
+  setProfundidadPuerto: (mm: number) => void;
   /** F1-222: encuadra la lesión en el 3D para la foto del informe y devuelve
    *  cómo dejar la cámara como estaba. Lo registra el visor; null sin lesión. */
   sceneFramer: SceneFramer | null;
@@ -490,6 +523,7 @@ interface PlanningState {
   setCaptureViewport: (fn: (() => Promise<string | null>) | null) => void;
   setCenterOnLesion: (fn: (() => void) | null) => void;
   setVerPorElEje: (fn: ((profundidadMm: number) => void) | null) => void;
+  setPuedeVerPorElTubo: (v: boolean) => void;
   registerSceneFramer: (fn: SceneFramer | null) => void;
   /** Called after a successful save — the session on disk now matches the store. */
   markSaved: () => void;
@@ -653,11 +687,22 @@ export function PlanningProvider({ children }: { children: ReactNode }) {
   // nada y se quedarían pintados en el visor. Con ref para comparar con el
   // modo vigente aunque haya dos llamadas en el mismo tick.
   const pickModeRef = useRef<PickMode>(null);
+  const [vistaTubo, _setVistaTubo] = useState(false);
+  // La vista por el tubo y un marcado sobre la malla no conviven: dentro la
+  // cámara no se toca (MeshView corta el clic antes de que llegue a la malla) y
+  // el marcado armado no hacía nada, sin avisar. Manda lo último que se pide:
+  // armar uno saca de la vista (la cámara vuelve y el clic cae donde debe) y
+  // entrar desarma el que hubiera.
   const setPickMode = useCallback((m: PickMode) => {
     if (m !== pickModeRef.current) setAnnotationDraft([]);
     pickModeRef.current = m;
     _setPickMode(m);
+    if (marcaEnLaMalla(m)) _setVistaTubo(false);
   }, []);
+  const setVistaTubo = useCallback((v: boolean) => {
+    if (v && marcaEnLaMalla(pickModeRef.current)) setPickMode(null);
+    _setVistaTubo(v);
+  }, [setPickMode]);
   const [clSource, setClSource] = useState<Vec3 | null>(null);
   const [clTarget, setClTarget] = useState<Vec3 | null>(null);
   const [stentSac, setStentSac] = useState<Vec3 | null>(null);
@@ -727,6 +772,9 @@ export function PlanningProvider({ children }: { children: ReactNode }) {
   const [trajTarget, setTrajTarget] = useState<Vec3 | null>(null);
   const [puerto, setPuerto] = useState<PuertoLocal>(PUERTO_VACIO);
   const [puertoEstado, setPuertoEstado] = useState<PortState | null>(null);
+  const [modelosPuerto, setModelosPuerto] = useState<PortModelOut[] | null>(null);
+  const [modeloPuertoEnEscena, setModeloPuertoEnEscena] = useState(0);
+  const avisarModeloPuertoEnEscena = useCallback(() => setModeloPuertoEnEscena((n) => n + 1), []);
   const [morphoOverlay, setMorphoOverlay] = useState(false);
   // Encendido por defecto: los descartados son justo los sitios donde podría
   // esconderse algo que nadie miró. Se apaga si estorban en un caso con muchos.
@@ -744,6 +792,8 @@ export function PlanningProvider({ children }: { children: ReactNode }) {
   const setCenterOnLesion = useCallback((fn: (() => void) | null) => _setCenterOnLesion(() => fn), []);
   const [verPorElEje, _setVerPorElEje] = useState<((profundidadMm: number) => void) | null>(null);
   const setVerPorElEje = useCallback((fn: ((profundidadMm: number) => void) | null) => _setVerPorElEje(() => fn), []);
+  const [puedeVerPorElTubo, setPuedeVerPorElTubo] = useState(false);
+  const [profundidadPuerto, setProfundidadPuerto] = useState(0);
   const [sceneFramer, _setSceneFramer] = useState<SceneFramer | null>(null);
   const registerSceneFramer = useCallback((fn: SceneFramer | null) => _setSceneFramer(() => fn), []);
   const [dirty, setDirty] = useState(false);
@@ -989,6 +1039,9 @@ export function PlanningProvider({ children }: { children: ReactNode }) {
   const olvidarPuerto = () => {
     setPuerto(PUERTO_VACIO);
     setPuertoEstado(null);
+    // Sin puerto no hay tubo por el que mirar, y la profundidad era de ese tubo.
+    setVistaTubo(false);
+    setProfundidadPuerto(0);
   };
 
   const reset = () => {
@@ -1050,7 +1103,7 @@ export function PlanningProvider({ children }: { children: ReactNode }) {
         patient, caseId, caseLabel, imagingStudyId, sessionId, urgencia, urgenciaAbiertaEn, urgenciaRef, marcarUrgencia, desmarcarUrgencia, series, previewBand, previewMeshUrl, segmentation, candidates, rejectedCandidates, allCandidates,
         selectedCandidate, morphoInvalidatedNotice, morphometry, aneurysmSite, setAneurysmSite, treatment, deviceMeshes,
         centerlineMesh, centerline, setCenterline, obliqueWalk, setObliqueWalk, recorridoVaso, setRecorridoVaso, segmentando, setSegmentando, centerlineArcMm, stentMap, setStentMap, mprWl, restoreWl, takeRestoredWl, pickMode, clSource, clTarget, stentSac, neckOrigin, neckDome,
-        annotations, annotationDraft, selectedAnnotation, annotationsSync, annotationsFlushRef, annotationsLoadedRef, annotationsLoadState, noteFocusRequest, neckRim, scissorsPoints, scissorsPreview, scissorsKeepSide, perforators, visiblePerforators, perforatorZones, clipRehearsal, clipField, showClipField, placedClips, plannedClips, clipPlan, setClipPlan, fieldClips, fieldMeshOnScreen, clipsTabActive, selectedClipKey, clipParts, sacFrame, setSacFrame, cropCenter, lesionMark, setLesionMark, followup, setFollowup, erasePick, boxCut, setBoxCut, cropRadius, cropInvert, trajEntry, trajTarget, puerto, setPuerto, puertoEstado, setPuertoEstado, trajSaved, setTrajSaved: setTrajSavedConCambios, trajectorySavedAt, setTrajectorySavedAt, pickMiss, setPickMiss, reportUrls, setReportUrls, morphoOverlay, showRejectedIn3d, captureViewport, captureCase, setCaptureCase, viewerRecording, setViewerRecording, centerOnLesion, verPorElEje, sceneFramer, dirty,
+        annotations, annotationDraft, selectedAnnotation, annotationsSync, annotationsFlushRef, annotationsLoadedRef, annotationsLoadState, noteFocusRequest, neckRim, scissorsPoints, scissorsPreview, scissorsKeepSide, perforators, visiblePerforators, perforatorZones, clipRehearsal, clipField, showClipField, placedClips, plannedClips, clipPlan, setClipPlan, fieldClips, fieldMeshOnScreen, clipsTabActive, selectedClipKey, clipParts, sacFrame, setSacFrame, cropCenter, lesionMark, setLesionMark, followup, setFollowup, erasePick, boxCut, setBoxCut, cropRadius, cropInvert, trajEntry, trajTarget, puerto, setPuerto, puertoEstado, setPuertoEstado, modelosPuerto, setModelosPuerto, modeloPuertoEnEscena, avisarModeloPuertoEnEscena, trajSaved, setTrajSaved: setTrajSavedConCambios, trajectorySavedAt, setTrajectorySavedAt, pickMiss, setPickMiss, reportUrls, setReportUrls, morphoOverlay, showRejectedIn3d, captureViewport, captureCase, setCaptureCase, viewerRecording, setViewerRecording, centerOnLesion, verPorElEje, sceneFramer, dirty,
         viewerLayout, syncViews, orientationManual, mipMode, mipSlabMm, mipPlane, volumeMode, volumePreset, volumeVersion, volumeReady, setVolumeReady,
         freePlane, clipMode, cutFaceVisible, slices3dMeshVisible, volumeWindows, mipWindow, mipLocal, cine, focusedPane,
         setPatient, setCase, setImagingStudyId, setSession, setSeries, seriesList, setSeriesList, setPreviewBand, setPreviewMeshUrl, setSegmentation,
@@ -1060,7 +1113,7 @@ export function PlanningProvider({ children }: { children: ReactNode }) {
         setPickMode, setClSource, setClTarget, setStentSac, setNeckRim, setScissorsPoints, setScissorsPreview, setScissorsKeepSide, setPerforators, togglePerforator, setVisiblePerforators, setClipRehearsal, setClipField, setShowClipField, setFieldMeshShown, setFieldMeshUrl, setClipsTabActive, setPlacedClips, setPlannedClips, setSelectedClipKey, registerClipParts,
         setNeckOrigin, setNeckDome, bifPuntos, bifResultado, setBifPunto, setBifPuntos, setBifResultado,
         setAnnotations, setAnnotationDraft, setSelectedAnnotation, setAnnotationsSync, setAnnotationsLoaded, setAnnotationsLoadState, clearAnnotations, setNoteFocusRequest, setCropCenter, setErasePick, setCropRadius, setCropInvert, setTrajEntry, setTrajTarget, setMorphoOverlay, setShowRejectedIn3d,
-        setCaptureViewport, setCenterOnLesion, setVerPorElEje, registerSceneFramer, markSaved, marcarCambios, registerSaver, saveNow,
+        setCaptureViewport, setCenterOnLesion, setVerPorElEje, vistaTubo, setVistaTubo, puedeVerPorElTubo, setPuedeVerPorElTubo, profundidadPuerto, setProfundidadPuerto, registerSceneFramer, markSaved, marcarCambios, registerSaver, saveNow,
         setViewerLayout, setSyncViews, setOrientationManual, setMipMode, setMipSlabMm, setMipPlane, setVolumeMode, setVolumePreset, bumpVolumeVersion,
         setFreePlane, setClipMode, setCutFaceVisible, setSlices3dMeshVisible, setVolumeWindow, setMipWindow, setMipLocal, setCine, setFocusedPane,
         reset, resetDownstream, olvidarPuerto, olvidarMedidaPuerto, olvidarLoDeLaMalla, epoca, epocaActual,

@@ -13,7 +13,8 @@ Aquí se decide una sola vez qué cuelga de qué:
   borrar, deshacer). Los puntos que eligió el cirujano (entrada y destino del
   abordaje, clips a medida de su biblioteca) se quedan.
 - `olvidar_lo_hecho_sobre_el_volumen`: el volumen cambió (otra serie,
-  preprocesar). Todo lo anterior, y además la malla misma.
+  preprocesar). Todo lo anterior, y además la malla misma y la piel y el hueso
+  del visor (`routers/cabeza.py`), que salen del volumen y no de la malla.
 """
 from __future__ import annotations
 
@@ -92,9 +93,15 @@ def olvidar_lo_medido_en_la_malla(session_id: str) -> list[str]:
 
 def olvidar_lo_hecho_sobre_el_volumen(session_id: str) -> list[str]:
     """La malla y todo lo medido sobre ella. Devuelve los ficheros borrados."""
+    from routers.cabeza import olvidar_superficies
     from services import mesh_backup
 
-    borrados = olvidar_lo_medido_en_la_malla(session_id)
+    # La piel y el hueso del visor salieron de este volumen. Los tira su router,
+    # que además avisa al cálculo que esté a medias; no espera a ese cálculo
+    # (preprocesar llega aquí con el cerrojo del volumen cogido). Lo primero:
+    # no depende de lo demás, y si algo de abajo falla el volumen ya es otro.
+    borrados = olvidar_superficies(session_id)
+    borrados += olvidar_lo_medido_en_la_malla(session_id)
     meshes = session_subdir(session_id, "meshes")
     borrados += _borrar(meshes, ARCHIVOS_DE_LA_SEGMENTACION)
     write_states(session_id, {k: "" for k in CLAVES_DE_LA_SEGMENTACION})

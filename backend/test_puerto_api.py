@@ -404,6 +404,178 @@ class TestInvalidarConUnGuardadoEnVuelo:
         assert client.get(f"/api/port/{sid}").json()["plan"] is None
 
 
+class TestModeloYGiro:
+    """El modelo del puerto y su giro se guardan con el plan y no entran en la
+    medida, que sigue siendo la del cilindro."""
+
+    @staticmethod
+    def _sin_medir(monkeypatch) -> list:
+        """Hace que medir deje rastro: la lista crece con cada medida."""
+        import routers.puerto as rp
+
+        medidas: list = []
+        original = rp._resultado
+
+        def contar(session_id, plan, espaciado):
+            medidas.append(plan)
+            return original(session_id, plan, espaciado)
+
+        monkeypatch.setattr(rp, "_resultado", contar)
+        return medidas
+
+    def test_se_guardan_y_se_leen_de_vuelta(self):
+        sid = create_session()
+        s = _guardar(sid, model_id="tubo_15x10x30", roll_deg=40).json()
+        assert s["plan"]["model_id"] == "tubo_15x10x30" and s["plan"]["roll_deg"] == 40
+        leido = client.get(f"/api/port/{sid}").json()["plan"]
+        assert leido["model_id"] == "tubo_15x10x30" and leido["roll_deg"] == 40
+
+    def test_por_defecto_generico_y_sin_giro(self):
+        sid = create_session()
+        plan = _guardar(sid).json()["plan"]
+        assert plan["model_id"] is None and plan["roll_deg"] == 0
+
+    def test_un_plan_guardado_antes_se_lee_con_los_valores_por_defecto(self):
+        sid = create_session()
+        viejo = {"a": A, "b": B, "dock_distance_mm": 18.0, "dock_source": "manual",
+                 "inner_diameter_mm": 13.5, "wall_mm": 1.0}
+        write_state(sid, "port.plan_json", json.dumps(viejo))
+        write_state(sid, "port.revision", "3")
+        s = client.get(f"/api/port/{sid}").json()
+        assert s["plan"]["model_id"] is None and s["plan"]["roll_deg"] == 0
+        assert s["plan"]["dock_distance_mm"] == 18 and s["revision"] == 3
+        # Volver a guardarlo tal cual no es otro plan: la revisión va en el código de la ficha.
+        assert _guardar(sid, dock_distance_mm=18).json()["revision"] == 3
+
+    @pytest.mark.parametrize("enviado, guardado", [(370, 10), (-10, 350), (360, 0), (720.5, 0.5), (359.5, 359.5)])
+    def test_el_giro_se_envuelve(self, enviado, guardado):
+        sid = create_session()
+        assert _guardar(sid, roll_deg=enviado).json()["plan"]["roll_deg"] == pytest.approx(guardado)
+
+    @pytest.mark.parametrize("valor", [float("nan"), float("inf")])
+    def test_un_giro_no_finito_es_422(self, valor):
+        sid = create_session()
+        r = client.post(f"/api/port/{sid}", content=json.dumps(_plan(roll_deg=valor)),
+                        headers={"Content-Type": "application/json"})
+        assert r.status_code == 422
+        assert client.get(f"/api/port/{sid}").json()["plan"] is None
+
+    def test_un_modelo_que_no_esta_en_el_catalogo_se_conserva(self):
+        sid = create_session()
+        assert _guardar(sid, model_id="ya-no-esta").json()["plan"]["model_id"] == "ya-no-esta"
+
+    def test_un_modelo_vacio_es_el_generico(self):
+        sid = create_session()
+        assert _guardar(sid, model_id="").json()["plan"]["model_id"] is None
+
+    def test_cambiar_solo_el_giro_conserva_la_medida_y_no_vuelve_a_medir(self, monkeypatch):
+        sid = _sesion_con_vaso_cruzado()
+        antes = _guardar(sid, model_id="m", roll_deg=0).json()
+        medidas = self._sin_medir(monkeypatch)
+        s = _guardar(sid, model_id="m", roll_deg=90).json()
+        assert medidas == []
+        assert s["result"] == antes["result"] and s["result"]["vessels_evaluated"] is True
+        assert s["stale"] is False
+        assert s["plan"]["roll_deg"] == 90
+        assert s["revision"] == antes["revision"] + 1     # la ficha nombra el giro: es otra revisión
+        assert client.get(f"/api/port/{sid}").json() == s
+
+    def test_cambiar_solo_el_modelo_conserva_la_medida(self, monkeypatch):
+        sid = _sesion_con_vaso_cruzado()
+        antes = _guardar(sid).json()
+        medidas = self._sin_medir(monkeypatch)
+        s = _guardar(sid, model_id="tubo_15x10x30").json()
+        assert medidas == [] and s["result"] == antes["result"]
+        assert s["plan"]["model_id"] == "tubo_15x10x30"
+        # Y volver al genérico, igual.
+        s2 = _guardar(sid).json()
+        assert medidas == [] and s2["result"] == antes["result"] and s2["plan"]["model_id"] is None
+
+    def test_con_el_acople_del_hueso_se_conservan_la_distancia_y_la_medida(self, monkeypatch):
+        sid = _sesion_anisotropa()
+        antes = _guardar_en(sid, 40, 20, dock_source="hueso").json()
+        assert antes["plan"]["dock_distance_mm"] == pytest.approx(6.5, abs=0.01)
+        medidas = self._sin_medir(monkeypatch)
+        # El navegador manda la distancia vacía cuando la pone el servidor.
+        s = _guardar_en(sid, 40, 20, dock_source="hueso", roll_deg=30).json()
+        assert medidas == []
+        assert s["plan"]["dock_distance_mm"] == antes["plan"]["dock_distance_mm"]
+        assert s["result"] == antes["result"] and s["dock_note"] == antes["dock_note"]
+
+    def test_si_cambia_algo_que_se_mide_se_mide(self, monkeypatch):
+        sid = _sesion_con_vaso_cruzado()
+        _guardar(sid, roll_deg=10)
+        medidas = self._sin_medir(monkeypatch)
+        s = _guardar(sid, roll_deg=20, inner_diameter_mm=12).json()
+        assert len(medidas) == 1
+        assert s["result"]["outer_diameter_mm"] == pytest.approx(14)
+        assert s["plan"]["roll_deg"] == 20
+        s = _guardar(sid, roll_deg=30, inner_diameter_mm=12, dock_distance_mm=10).json()
+        assert len(medidas) == 2 and s["result"]["dock_to_mouth_mm"] == pytest.approx(52)
+
+    def test_guardar_lo_mismo_otra_vez_vuelve_a_medir(self, monkeypatch):
+        # Es la manera de pedir la medida de nuevo: no se ataja.
+        sid = _sesion_con_vaso_cruzado()
+        _guardar(sid, roll_deg=10)
+        medidas = self._sin_medir(monkeypatch)
+        assert _guardar(sid, roll_deg=10).json()["revision"] == 1
+        assert len(medidas) == 1
+
+    def test_con_la_medida_descartada_cambiar_el_giro_mide(self, monkeypatch):
+        import routers.puerto as rp
+
+        sid = _sesion_con_vaso_cruzado()
+        _guardar(sid)
+        rp.clear_port_result(sid)
+        medidas = self._sin_medir(monkeypatch)
+        s = _guardar(sid, roll_deg=45).json()
+        assert len(medidas) == 1
+        assert s["result"] is not None and s["stale"] is False and s["plan"]["roll_deg"] == 45
+
+    def test_un_giro_que_entro_antes_de_cambiar_la_malla_no_deja_medida(self):
+        import routers.puerto as rp
+        from models.puerto import PortPlanRequest
+
+        sid = _sesion_con_vaso_cruzado()
+        _guardar(sid)
+        turno = rp._turno()
+        rp.clear_port_result(sid)
+        rp._guardar(sid, PortPlanRequest.model_validate(_plan(roll_deg=45)), turno)
+        s = client.get(f"/api/port/{sid}").json()
+        assert s["plan"]["roll_deg"] == 45
+        assert s["result"] is None and s["stale"] is True
+
+    def test_un_giro_que_entro_antes_de_quitar_no_resucita_el_plan(self):
+        import routers.puerto as rp
+        from models.puerto import PortPlanRequest
+
+        sid = _sesion_con_vaso_cruzado()
+        _guardar(sid)
+        turno = rp._turno()
+        assert client.delete(f"/api/port/{sid}").status_code == 200
+        rp._guardar(sid, PortPlanRequest.model_validate(_plan(roll_deg=45)), turno)
+        assert client.get(f"/api/port/{sid}").json()["plan"] is None
+
+    def test_un_giro_que_entro_antes_no_pisa_al_plan_que_entro_despues(self):
+        import routers.puerto as rp
+        from models.puerto import PortPlanRequest
+
+        sid = _sesion_con_vaso_cruzado()
+        _guardar(sid)
+        antes, despues = rp._turno(), rp._turno()
+        rp._guardar(sid, PortPlanRequest.model_validate(_plan(roll_deg=200)), despues)
+        tardio = rp._guardar(sid, PortPlanRequest.model_validate(_plan(roll_deg=45)), antes)
+        assert tardio.plan.roll_deg == 200
+        assert client.get(f"/api/port/{sid}").json()["plan"]["roll_deg"] == 200
+
+    def test_el_giro_no_cambia_la_medida(self):
+        a, b = create_session(), create_session()
+        sin = _guardar(a, dock_distance_mm=18).json()["result"]
+        con = _guardar(b, dock_distance_mm=18, model_id="m", roll_deg=77).json()["result"]
+        sin.pop("computed_at"); con.pop("computed_at")
+        assert sin == con
+
+
 def _medico() -> tuple[int, TestClient]:
     nombre = f"med-{uuid.uuid4().hex[:8]}"
     db = SessionLocal()

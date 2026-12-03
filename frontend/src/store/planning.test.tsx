@@ -693,6 +693,86 @@ describe("puntos que se suman clic a clic", () => {
   });
 });
 
+describe("la vista por el tubo del puerto", () => {
+  // Dentro de la vista la cámara no se toca: el clic de un marcado sobre la malla
+  // no llegaría a ella, y antes se perdía sin avisar.
+  it("armar un marcado sobre la malla saca de la vista", () => {
+    const { result } = renderHook(() => usePlanning(), { wrapper });
+    for (const modo of ["traj_entry", "neck_origin", "lesion_mark", "anot_regla", "anot_marcador", "stent_prox"] as const) {
+      act(() => result.current.setVistaTubo(true));
+      expect(result.current.vistaTubo).toBe(true);
+      act(() => result.current.setPickMode(modo));
+      expect(result.current.vistaTubo, modo).toBe(false);
+      expect(result.current.pickMode).toBe(modo);
+      act(() => result.current.setPickMode(null));
+    }
+  });
+
+  it("los marcados que van en un corte (A y B del puerto, la región) no sacan, ni desarmar", () => {
+    const { result } = renderHook(() => usePlanning(), { wrapper });
+    act(() => result.current.setVistaTubo(true));
+    for (const modo of ["port_a", "port_b", "anot_region", null] as const) {
+      act(() => result.current.setPickMode(modo));
+      expect(result.current.vistaTubo, String(modo)).toBe(true);
+      expect(result.current.pickMode).toBe(modo);
+    }
+  });
+
+  it("entrar con un marcado sobre la malla armado lo desarma, con su borrador", () => {
+    const { result } = renderHook(() => usePlanning(), { wrapper });
+    act(() => { result.current.setPickMode("anot_angulo"); result.current.setAnnotationDraft([[1, 2, 3]]); });
+    act(() => result.current.setVistaTubo(true));
+    expect(result.current.vistaTubo).toBe(true);
+    expect(result.current.pickMode).toBeNull();
+    expect(result.current.annotationDraft).toEqual([]);
+  });
+
+  it("entrar con A o B del puerto armado lo deja armado; salir no toca el marcado", () => {
+    const { result } = renderHook(() => usePlanning(), { wrapper });
+    act(() => result.current.setPickMode("port_b"));
+    act(() => result.current.setVistaTubo(true));
+    expect(result.current.pickMode).toBe("port_b");
+    act(() => result.current.setVistaTubo(false));
+    expect(result.current.pickMode).toBe("port_b");
+    act(() => result.current.setPickMode("traj_target"));
+    act(() => result.current.setVistaTubo(false));
+    expect(result.current.pickMode).toBe("traj_target");
+  });
+
+  it("armar y entrar en el mismo gesto: manda lo último que se pide", () => {
+    const { result } = renderHook(() => usePlanning(), { wrapper });
+    act(() => { result.current.setPickMode("traj_entry"); result.current.setVistaTubo(true); });
+    expect(result.current.vistaTubo).toBe(true);
+    expect(result.current.pickMode).toBeNull();
+    act(() => { result.current.setVistaTubo(true); result.current.setPickMode("traj_entry"); });
+    expect(result.current.vistaTubo).toBe(false);
+    expect(result.current.pickMode).toBe("traj_entry");
+  });
+
+  it("la profundidad es una, la del store: arranca en la entrada y se va con el puerto y con la sesión", () => {
+    const { result } = renderHook(() => usePlanning(), { wrapper });
+    expect(result.current.profundidadPuerto).toBe(0);
+    act(() => result.current.setProfundidadPuerto(23.5));
+    expect(result.current.profundidadPuerto).toBe(23.5);
+    // Entrar o salir de la vista no la mueve: el corte y la cámara comparten la misma.
+    act(() => result.current.setVistaTubo(true));
+    act(() => result.current.setVistaTubo(false));
+    expect(result.current.profundidadPuerto).toBe(23.5);
+    act(() => result.current.olvidarPuerto());
+    expect(result.current.profundidadPuerto).toBe(0);
+    act(() => result.current.setProfundidadPuerto(12));
+    act(() => result.current.reset());
+    expect(result.current.profundidadPuerto).toBe(0);
+  });
+
+  it("el visor dice si hay escena 3D que la enseñe; de entrada, no", () => {
+    const { result } = renderHook(() => usePlanning(), { wrapper });
+    expect(result.current.puedeVerPorElTubo).toBe(false);
+    act(() => result.current.setPuedeVerPorElTubo(true));
+    expect(result.current.puedeVerPorElTubo).toBe(true);
+  });
+});
+
 function SoloPlanning({ onPintar }: { onPintar: () => void }) {
   usePlanning();
   onPintar();

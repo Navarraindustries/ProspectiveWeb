@@ -21,16 +21,44 @@ import { Button } from "../Button";
 import { Card, ErrorNote, SectionLabel } from "../PanelHead";
 import { Slider } from "../Slider";
 import { usePlanning } from "../../store/planning";
-import { activeClip, neckPlacement, toPlacement } from "./placedClips";
+import type { Vec3 } from "../../vtk/geometry";
+import { activeClip, neckPlacement, neckRoll, toPlacement } from "./placedClips";
+import { puntoDelRecorrido, segundosDeViaje, tramosDelRecorrido, VIAJE_MIN_SEG } from "./recorridoEnsayo";
 
-/** Seconds each phase lasts. Travel is the long one; the close is a snap. */
-const TRAVEL_SEC = 2.4;
+/** Seconds the close lasts: a snap. The travel is the long one, and how long
+ *  depends on the run (see `recorrido`). */
 const CLOSE_SEC = 1.0;
-const TOTAL_SEC = TRAVEL_SEC + CLOSE_SEC;
 
 const v = (p: Position3D) => vec3.fromValues(p.x, p.y, p.z);
+const p3 = (p: Position3D): Vec3 => [p.x, p.y, p.z];
 /** Ease so the run in settles rather than stopping dead. */
 const easeOut = (t: number) => 1 - Math.pow(1 - t, 3);
+
+/** Por dónde va ESTE ensayo y cuánto dura.
+ *
+ *  Con Entrada y Diana marcadas, dos tramos: por el eje del corredor hasta la
+ *  altura del clip y de ahí al cuello, y el viaje dura según lo que mida (un
+ *  corredor de 60 mm en los 2,4 s de siempre no se veía bajar). Con el corredor
+ *  por defecto nada cambia: recta de la entrada al clip en 2,4 s. La «diana»
+ *  es entonces el propio clip, que deja el pie sobre él y un solo tramo. */
+function recorrido(anim: ClipAnimationResult) {
+  const entrada = p3(anim.approach_entry);
+  const posicion = p3(anim.position);
+  const diana = anim.approach_is_default ? posicion : p3(anim.approach_target);
+  const { ejeMm, lateralMm } = tramosDelRecorrido(entrada, diana, posicion);
+  const total = ejeMm + lateralMm;
+  const viajeSeg = anim.approach_is_default ? VIAJE_MIN_SEG : segundosDeViaje(total);
+  return {
+    entrada, diana, posicion, viajeSeg, totalSeg: viajeSeg + CLOSE_SEC,
+    // Fracción del recorrido en la que deja el eje. Un tramo lateral de menos
+    // de medio milímetro no se cuenta como tramo: no se vería.
+    uPie: total > 1e-9 && lateralMm > 0.5 ? ejeMm / total : 1,
+  };
+}
+
+/** La trayectoria como texto: lo que se compara es dónde están los puntos, no
+ *  si el store hizo una lista nueva con los mismos números. */
+const claveTrayectoria = (entrada: Vec3 | null, diana: Vec3 | null) => JSON.stringify([entrada, diana]);
 
 /** The pose that `pose_transform` builds on the backend, as a matrix.
  *  Local +Z is turned onto the neck normal, then rolled, then translated. */
@@ -79,17 +107,21 @@ export function ClipRehearsal({ clipId, clipName }: { clipId: string; clipName: 
   const [progress, setProgress] = useState(0);
   const raf = useRef<number | null>(null);
   const startedAt = useRef(0);
+  // Con qué trayectoria se preparó el ensayo que hay, y si se tiró por haberla
+  // cambiado (para decirlo: antes había que adivinar que tocaba prepararlo otra vez).
+  const trayectoriaPreparada = useRef<string | null>(null);
+  const [trayectoriaCambio, setTrayectoriaCambio] = useState(false);
 
   /** Put the three parts where they belong at time t (0 = start, 1 = seated). */
   const poseAt = useCallback((t: number, anim: ClipAnimationResult) => {
     if (!clipParts) return;
-    const travel = Math.min(1, (t * TOTAL_SEC) / TRAVEL_SEC);
-    const close = Math.max(0, ((t * TOTAL_SEC) - TRAVEL_SEC) / CLOSE_SEC);
+    const r = recorrido(anim);
+    const travel = Math.min(1, (t * r.totalSeg) / r.viajeSeg);
+    const close = Math.max(0, ((t * r.totalSeg) - r.viajeSeg) / CLOSE_SEC);
 
-    // Along the corridor, arriving at the placed pose.
-    const from = v(anim.approach_entry);
-    const to = v(anim.position);
-    const here = vec3.lerp(vec3.create(), from, to, easeOut(travel));
+    // Down the corridor axis, then across to the placed pose. The orientation
+    // is the final one all the way: only the position travels.
+    const here = vec3.fromValues(...puntoDelRecorrido(r.entrada, r.diana, r.posicion, easeOut(travel)));
     const world = poseMatrix(here, vec3.fromValues(...(anim.normal as [number, number, number])), anim.rotation_deg);
 
     // Open on the way in, closed once seated.
@@ -121,9 +153,10 @@ export function ClipRehearsal({ clipId, clipName }: { clipId: string; clipName: 
   const play = useCallback((anim: ClipAnimationResult, fromT = 0) => {
     stop();
     setPlaying(true);
-    startedAt.current = performance.now() - fromT * TOTAL_SEC * 1000;
+    const totalMs = recorrido(anim).totalSeg * 1000;
+    startedAt.current = performance.now() - fromT * totalMs;
     const tick = () => {
-      const t = Math.min(1, (performance.now() - startedAt.current) / (TOTAL_SEC * 1000));
+      const t = Math.min(1, (performance.now() - startedAt.current) / totalMs);
       poseAt(t, anim);
       setProgress(t);
       if (t < 1) raf.current = requestAnimationFrame(tick);
@@ -141,7 +174,9 @@ export function ClipRehearsal({ clipId, clipName }: { clipId: string; clipName: 
       // colocado), con su posición, su normal inclinada y su giro tal como el
       // cirujano los dejó: un ensayo que acabara en otro sitio enseñaría una
       // maniobra que el plan no contiene. Sin clips en la lista, el centro del
-      // cuello sin inclinar ni girar, que es donde nacería el primero. El
+      // cuello sin inclinar y con el giro con el que nacería el primero (palas
+      // a lo largo de la arteria madre, `neckRoll`): con giro 0 se ensayaba un
+      // clip cruzado respecto al que «Añadir» iba a poner después. El
       // modelo también es el del clip activo: el selector de la tarjeta vuelve
       // al primero del catálogo cuando la pestaña se monta de nuevo, y el
       // ensayo enseñaría otro clip en la pose de este. Sin lista, el de la tarjeta.
@@ -149,13 +184,19 @@ export function ClipRehearsal({ clipId, clipName }: { clipId: string; clipName: 
       const neck = neckPlacement(morphometry);
       const pose = active
         ? toPlacement(morphometry, active)
-        : { position: { x: neck.position[0], y: neck.position[1], z: neck.position[2] }, normal: [...neck.normal], rotation_deg: 0 };
+        : { position: { x: neck.position[0], y: neck.position[1], z: neck.position[2] }, normal: [...neck.normal], rotation_deg: neckRoll(morphometry) };
+      // La trayectoria con la que se pide, anotada ANTES de esperar: si se
+      // mueve mientras el servidor trabaja, lo que llegue ya nace desfasado y
+      // el efecto de abajo lo tira.
+      const conTrayectoria = claveTrayectoria(trajEntry, trajTarget);
       const anim = await api.clipAnimation(sessionId, {
         session_id: sessionId,
         placements: [{ clip_id: active?.clip_id ?? clipId, position: pose.position, normal: pose.normal, rotation_deg: pose.rotation_deg }],
         trajectory_entry: trajEntry ? { x: trajEntry[0], y: trajEntry[1], z: trajEntry[2] } : null,
         trajectory_target: trajTarget ? { x: trajTarget[0], y: trajTarget[1], z: trajTarget[2] } : null,
       });
+      trayectoriaPreparada.current = conTrayectoria;
+      setTrayectoriaCambio(false);
       setClipRehearsal(anim);
       setProgress(0);
     } catch (e) {
@@ -164,6 +205,17 @@ export function ClipRehearsal({ clipId, clipName }: { clipId: string; clipName: 
       setBusy(false);
     }
   }, [sessionId, clipId, morphometry, placedClips, selectedClipKey, trajEntry, trajTarget, setClipRehearsal]);
+
+  // Marcar, mover o quitar la Entrada o la Diana tira el ensayo preparado: el
+  // que hay recorre un corredor que ya no es el dibujado. Antes seguía ahí, con
+  // el camino viejo, hasta que alguien salía y lo preparaba otra vez.
+  useEffect(() => {
+    if (!clipRehearsal || trayectoriaPreparada.current === null) return;
+    if (claveTrayectoria(trajEntry, trajTarget) === trayectoriaPreparada.current) return;
+    stop();
+    setClipRehearsal(null);
+    setTrayectoriaCambio(true);
+  }, [clipRehearsal, trajEntry, trajTarget, stop, setClipRehearsal]);
 
   // Once the viewer has loaded the three parts, put them at the start.
   useEffect(() => {
@@ -208,6 +260,11 @@ export function ClipRehearsal({ clipId, clipName }: { clipId: string; clipName: 
           Muestra cómo entra {activeClip(placedClips, selectedClipKey)?.name ?? clipName} por el corredor de abordaje, abre la mordaza
           y cierra sobre el cuello.
         </div>
+        {trayectoriaCambio && (
+          <div role="status" style={{ fontSize: 12, color: "var(--warning)", margin: "0 0 8px", lineHeight: 1.5 }}>
+            La trayectoria cambió: el ensayo que había recorría la anterior. Prepáralo otra vez.
+          </div>
+        )}
         <ErrorNote>{error}</ErrorNote>
         <Button size="sm" onClick={() => void prepare()} disabled={busy}>
           {busy ? "Preparando…" : "Preparar ensayo"}
@@ -216,7 +273,11 @@ export function ClipRehearsal({ clipId, clipName }: { clipId: string; clipName: 
     );
   }
 
-  const phase = progress * TOTAL_SEC < TRAVEL_SEC ? "Entrando por el corredor" : "Cerrando sobre el cuello";
+  const tramo = recorrido(clipRehearsal);
+  const viajado = Math.min(1, (progress * tramo.totalSeg) / tramo.viajeSeg);
+  const phase = viajado >= 1 ? "Cerrando sobre el cuello"
+    : easeOut(viajado) >= tramo.uPie ? "Del corredor al cuello"
+    : "Entrando por el corredor";
 
   return (
     <div>
@@ -231,6 +292,11 @@ export function ClipRehearsal({ clipId, clipName }: { clipId: string; clipName: 
 
         <div style={{ fontSize: 12, color: "var(--muted-foreground)", marginTop: 4, lineHeight: 1.5 }}>
           {phase} · apertura {clipRehearsal.swing_deg.toFixed(0)}° por hoja
+          {/* Qué camino es, dicho: baja por el eje de lo marcado y sale de él a
+              la altura del clip. No dice que el aplicador quepa por ahí. */}
+          {!clipRehearsal.approach_is_default && (
+            <> · baja por el eje de la trayectoria marcada{tramo.uPie < 1 ? " y de ahí va al cuello" : ""}</>
+          )}
           {clipRehearsal.approach_is_default && (
             <> · sin trayectoria marcada, entra por la normal del cuello desde el lado
               opuesto al domo. Marca Entrada y Diana para usar tu abordaje real.</>

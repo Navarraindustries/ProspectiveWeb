@@ -71,7 +71,7 @@ describe("HudIvus", () => {
     const p = montar();
     fireEvent.click(await screen.findByRole("button", { name: /MLA 3,14 mm² a 1,0 mm/ }));
     expect(p.onIrA).toHaveBeenCalledWith(1);
-    fireEvent.click(screen.getByRole("button", { name: "Ocultar el IVUS virtual" }));
+    fireEvent.click(screen.getByRole("button", { name: "Ocultar el SONAR" }));
     expect(p.onCerrar).toHaveBeenCalled();
   });
 
@@ -106,7 +106,7 @@ describe("botón IVUS de la barra de VINI 3D", () => {
     const onIvus = vi.fn();
     render(<HudRecorrido progreso={crearProgreso()} totalMm={10} diametroEn={() => 3} estado="pausa"
       onPausa={vi.fn()} onSeguir={vi.fn()} onSalir={vi.fn()} onIvus={onIvus} ivusVisible />);
-    const b = screen.getByRole("button", { name: "IVUS" });
+    const b = screen.getByRole("button", { name: "SONAR" });
     expect(b).toHaveAttribute("aria-pressed", "true");
     fireEvent.click(b);
     expect(onIvus).toHaveBeenCalled();

@@ -475,6 +475,40 @@ class ClipAnimationResult(BaseModel):
     sac_frames_note: str = ""
 
 
+class ClipAlignRequest(BaseModel):
+    """Pedir el giro que deja el mango del clip mirando a la entrada del corredor."""
+
+    session_id: str
+    placement: ClipPlacement = Field(
+        ..., description="El clip tal como se manda al plan: la normal ya inclinada y su giro de ahora")
+    trajectory_entry: Position3D = Field(
+        ..., description="Entrada del corredor de abordaje, en el espacio del paciente (mm)")
+
+
+class ClipAlignResult(BaseModel):
+    """El giro pedido y lo que el giro no puede cerrar.
+
+    Solo cambia el giro alrededor de la normal: las hojas siguen en el plano
+    del cuello. No dice si el aplicador cabe por el corredor.
+    """
+
+    applicable: bool = Field(
+        ..., description="False cuando ningún giro orienta el mango hacia la entrada; `reason` dice por qué")
+    rotation_deg: float = Field(
+        ..., ge=-180.0, le=180.0,
+        description="Giro alrededor de la normal que pone el mango hacia la entrada. "
+                    "Si no aplica, el que venía en la petición")
+    residual_deg: float | None = Field(
+        None,
+        description=(
+            "Ángulo que queda entre el mango ya girado y la dirección a la entrada: "
+            "lo que una acodadura distinta o abrir el campo tendrían que absorber. "
+            "Null si no aplica."
+        ),
+    )
+    reason: str = Field("", description="Por qué no aplica, en una frase; vacío si aplica")
+
+
 class OcclusionOut(BaseModel):
     """Cómo queda el aneurisma con el clip puesto.
 

@@ -941,6 +941,35 @@ export interface PortPlanRequest {
   dock_source?: "manual" | "hueso";
   inner_diameter_mm?: number;
   wall_mm?: number;
+  /** El modelo de la pieza que se pinta; null = el cilindro genérico. Solo se
+   *  guarda: la medida sigue siendo la del cilindro. */
+  model_id?: string | null;
+  /** Giro del modelo alrededor del eje, en grados; el servidor lo deja en [0, 360). */
+  roll_deg?: number;
+}
+
+/** Un modelo del puerto de la carpeta de modelos del servidor, con lo medido
+ *  sobre su malla. Las cifras son null en un fichero que no cumple la convención. */
+export interface PortModelOut {
+  id: string;
+  name: string;
+  /** Luz de la punta, [mayor, menor], en mm. */
+  lumen_mm: number[] | null;
+  /** Largo nominal del tubo (30, 50, 70…), de la punta al cabezal. */
+  tube_length_mm: number | null;
+  /** Sección exterior de la punta, [mayor, menor], en mm. */
+  tip_outer_mm: number[] | null;
+  /** De la punta a lo alto del cabezal. */
+  total_length_mm: number | null;
+  measured_tube_length_mm: number | null;
+  triangles: number;
+  /** false: no cumple la convención; `reason` dice por qué y no hay malla. */
+  valid: boolean;
+  reason: string;
+  /** Relativa al origen de la API y ya con `?v=…`; se usa tal cual. Malla en
+   *  el marco canónico: origen en el centro de la punta, +Z hacia el cabezal y
+   *  +X el eje mayor del óvalo. */
+  mesh_url: string | null;
 }
 
 export interface PortVesselOut {
@@ -982,6 +1011,17 @@ export interface PortState {
 export interface DockProposalOut {
   distance_mm: number | null;
   reason: string;
+}
+
+/* ── Cabeza: piel y hueso de la TC, contexto translúcido del 3D ────────── */
+export interface HeadSurfacesOut {
+  /** false: no hay ninguna de las dos (no es TC, no hay volumen…) y `reason` dice por qué. */
+  available: boolean;
+  /** Con `available`, qué malla falta si falta una; vacío si están las dos. */
+  reason: string;
+  /** Ya con `?v=…`: la malla cambia con el volumen y el nombre no. */
+  skin_url: string | null;
+  bone_url: string | null;
 }
 
 /* ── DICOM volume preprocessing ────────────────────────────────────────── */
@@ -1755,6 +1795,26 @@ export interface ClipAnimationResult {
    *  cierto del dibujo es dónde aplasta y en qué dirección. */
   sac_frames: string[];
   sac_frames_note: string;
+}
+
+/** Pedir el giro que deja el mango del clip mirando a la entrada del corredor. */
+export interface ClipAlignRequest {
+  session_id: string;
+  /** El clip tal como se manda al plan; `rotation_deg` en [−180, 180] o es un 422. */
+  placement: ClipPlacement;
+  trajectory_entry: Position3D;
+}
+
+/** El giro pedido y lo que el giro no puede cerrar. Solo cambia el giro
+ *  alrededor de la normal; no dice si el aplicador cabe por el corredor. */
+export interface ClipAlignResult {
+  /** False cuando ningún giro orienta el mango hacia la entrada: `reason` dice por qué. */
+  applicable: boolean;
+  /** El giro que pone el mango hacia la entrada; si no aplica, el que se mandó. */
+  rotation_deg: number;
+  /** Ángulo que queda entre el mango ya girado y la entrada. Null si no aplica. */
+  residual_deg: number | null;
+  reason: string;
 }
 
 export type ClipOutcome = "stock" | "marginal" | "manufacture" | "unmeasured";

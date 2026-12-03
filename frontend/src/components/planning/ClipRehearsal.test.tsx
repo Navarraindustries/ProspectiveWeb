@@ -211,6 +211,168 @@ describe("qué fotograma del saco constreñido toca", () => {
   });
 });
 
+/* El ensayo y la trayectoria de abordaje.
+ *
+ * Con Entrada y Diana marcadas el clip baja POR EL EJE del corredor hasta su
+ * altura y de ahí va al cuello. Antes iba en diagonal de la entrada al clip, y
+ * un ensayo ya preparado no se enteraba de que la trayectoria se había movido. */
+describe("el ensayo y la trayectoria marcada", () => {
+  // Corredor de 30 mm por −z → 0 y el clip 3 mm fuera del eje, a z = −10… el
+  // recorrido mide 30 + 3 = 33 mm: 3,3 s de viaje y 1 s de cierre.
+  const marcado: ClipAnimationResult = {
+    ...anim, approach_is_default: false,
+    approach_entry: { x: 0, y: 0, z: -40 }, approach_target: { x: 0, y: 0, z: 0 },
+    position: { x: 3, y: 0, z: -10 },
+  };
+
+  function conTrayectoria(seen: { rehearsal?: unknown; matrices: Record<string, number[] | null> }, morfo: MorphometryResult = morpho) {
+    function Seed({ children }: { children: ReactNode }) {
+      const { sessionId, setSession, setMorphometry, registerClipParts, setTrajEntry, setTrajTarget, clipRehearsal } = usePlanning();
+      useEffect(() => {
+        if (sessionId) return;
+        setSession("s1");
+        setMorphometry(morfo);
+        registerClipParts({ has: () => true, setMatrix: (id, m) => { seen.matrices[id] = m; }, render: () => {} });
+      }, [sessionId, setSession, setMorphometry, registerClipParts]);
+      seen.rehearsal = clipRehearsal;
+      return (
+        <>
+          <button type="button" onClick={() => setTrajEntry([0, 0, -40])}>marcar-entrada</button>
+          <button type="button" onClick={() => setTrajTarget([0, 0, 0])}>marcar-diana</button>
+          <button type="button" onClick={() => setTrajEntry([5, 0, -40])}>mover-entrada</button>
+          <button type="button" onClick={() => setTrajEntry([0, 0, -40])}>misma-entrada</button>
+          {children}
+        </>
+      );
+    }
+    return render(
+      <PlanningProvider>
+        <Seed><ClipRehearsal clipId="navarro:t1:0:10.0" clipName="NAVARRO T1 10 mm" /></Seed>
+      </PlanningProvider>,
+    );
+  }
+  const cuerpo = (seen: { matrices: Record<string, number[] | null> }) => {
+    const m = seen.matrices["clip-body"]!;
+    return [m[12], m[13], m[14]];
+  };
+
+  it("la petición lleva la entrada y la diana cuando están marcadas", async () => {
+    conTrayectoria({ matrices: {} });
+    fireEvent.click(await screen.findByText("marcar-entrada"));
+    fireEvent.click(screen.getByText("marcar-diana"));
+    fireEvent.click(screen.getByRole("button", { name: /Preparar ensayo/ }));
+    await waitFor(() => expect(clipAnimation).toHaveBeenCalled());
+    const [, req] = clipAnimation.mock.calls[0] as [string, Record<string, unknown>];
+    expect(req.trajectory_entry).toEqual({ x: 0, y: 0, z: -40 });
+    expect(req.trajectory_target).toEqual({ x: 0, y: 0, z: 0 });
+  });
+
+  it("con un solo punto marcado manda ese punto y nada más: el servidor cae al corredor por defecto, y se dice", async () => {
+    conTrayectoria({ matrices: {} });
+    fireEvent.click(await screen.findByText("marcar-entrada"));
+    fireEvent.click(screen.getByRole("button", { name: /Preparar ensayo/ }));
+    await waitFor(() => expect(clipAnimation).toHaveBeenCalled());
+    const [, req] = clipAnimation.mock.calls[0] as [string, Record<string, unknown>];
+    expect(req.trajectory_entry).toEqual({ x: 0, y: 0, z: -40 });
+    expect(req.trajectory_target).toBeNull();
+    expect(await screen.findByText("corredor por defecto")).toBeInTheDocument();
+  });
+
+  it("baja por el eje del corredor y solo al final sale hacia el clip", async () => {
+    clipAnimation.mockResolvedValue(marcado);
+    const seen = { matrices: {} as Record<string, number[] | null> };
+    conTrayectoria(seen);
+    fireEvent.click(await screen.findByText("marcar-entrada"));
+    fireEvent.click(screen.getByText("marcar-diana"));
+    fireEvent.click(screen.getByRole("button", { name: /Preparar ensayo/ }));
+    await screen.findByText(/Momento de la maniobra/);
+
+    // Recién preparado, en la entrada marcada.
+    expect(cuerpo(seen)[0]).toBeCloseTo(0, 6);
+    expect(cuerpo(seen)[2]).toBeCloseTo(-40, 6);
+
+    // Al 20 % de la maniobra (0,86 s de 4,3) lleva el 59,6 % del recorrido:
+    // 19,66 mm, todos sobre el eje. En diagonal ya iría 1,8 mm fuera de él.
+    const slider = screen.getByRole("slider");
+    fireEvent.change(slider, { target: { value: "20" } });
+    const u = 1 - Math.pow(1 - (0.2 * 4.3) / 3.3, 3);
+    expect(cuerpo(seen)[0]).toBeCloseTo(0, 6);
+    expect(cuerpo(seen)[1]).toBeCloseTo(0, 6);
+    expect(cuerpo(seen)[2]).toBeCloseTo(-40 + u * 33, 4);
+    expect(screen.getByText(/Entrando por el corredor/)).toBeInTheDocument();
+
+    // Al 65 % (2,8 s) ya dejó el eje: mismo z que el clip, a medio camino de lado.
+    fireEvent.change(slider, { target: { value: "65" } });
+    expect(cuerpo(seen)[2]).toBeCloseTo(-10, 6);
+    expect(cuerpo(seen)[0]).toBeGreaterThan(0);
+    expect(cuerpo(seen)[0]).toBeLessThan(3);
+    expect(screen.getByText(/Del corredor al cuello/)).toBeInTheDocument();
+
+    // Y termina donde el plan pone el clip.
+    fireEvent.change(slider, { target: { value: "100" } });
+    expect(cuerpo(seen)).toEqual([3, 0, -10]);
+    expect(screen.getByText(/Cerrando sobre el cuello/)).toBeInTheDocument();
+  });
+
+  it("mover la trayectoria con el ensayo preparado lo tira, y dice por qué", async () => {
+    clipAnimation.mockResolvedValue(marcado);
+    const seen = { matrices: {} as Record<string, number[] | null>, rehearsal: undefined as unknown };
+    conTrayectoria(seen);
+    fireEvent.click(await screen.findByText("marcar-entrada"));
+    fireEvent.click(screen.getByText("marcar-diana"));
+    fireEvent.click(screen.getByRole("button", { name: /Preparar ensayo/ }));
+    await screen.findByText(/Momento de la maniobra/);
+
+    fireEvent.click(screen.getByText("mover-entrada"));
+    expect(await screen.findByRole("button", { name: /Preparar ensayo/ })).toBeInTheDocument();
+    expect(seen.rehearsal).toBeNull();
+    expect(screen.getByText(/La trayectoria cambió/)).toBeInTheDocument();
+
+    // Preparado otra vez, lleva la entrada nueva y el aviso se va.
+    fireEvent.click(screen.getByRole("button", { name: /Preparar ensayo/ }));
+    await screen.findByText(/Momento de la maniobra/);
+    const [, req] = clipAnimation.mock.calls[1] as [string, Record<string, unknown>];
+    expect(req.trajectory_entry).toEqual({ x: 5, y: 0, z: -40 });
+    expect(screen.queryByText(/La trayectoria cambió/)).not.toBeInTheDocument();
+  });
+
+  it("marcar la trayectoria DESPUÉS de preparar también lo tira", async () => {
+    // Preparado sin trayectoria (corredor por defecto): al marcarla, el ensayo
+    // que hay no es el del abordaje que ahora se ve dibujado.
+    const seen = { matrices: {} as Record<string, number[] | null>, rehearsal: undefined as unknown };
+    conTrayectoria(seen);
+    fireEvent.click(await screen.findByRole("button", { name: /Preparar ensayo/ }));
+    await screen.findByText(/Momento de la maniobra/);
+    fireEvent.click(screen.getByText("marcar-entrada"));
+    expect(await screen.findByRole("button", { name: /Preparar ensayo/ })).toBeInTheDocument();
+    expect(seen.rehearsal).toBeNull();
+  });
+
+  it("volver a poner el mismo punto no tira nada", async () => {
+    clipAnimation.mockResolvedValue(marcado);
+    const seen = { matrices: {} as Record<string, number[] | null>, rehearsal: undefined as unknown };
+    conTrayectoria(seen);
+    fireEvent.click(await screen.findByText("marcar-entrada"));
+    fireEvent.click(screen.getByText("marcar-diana"));
+    fireEvent.click(screen.getByRole("button", { name: /Preparar ensayo/ }));
+    await screen.findByText(/Momento de la maniobra/);
+    fireEvent.click(screen.getByText("misma-entrada"));
+    expect(screen.getByText(/Momento de la maniobra/)).toBeInTheDocument();
+    expect(seen.rehearsal).not.toBeNull();
+  });
+
+  it("sin clip colocado manda el giro del cuello (palas a lo largo de la arteria madre), no 0", async () => {
+    // Con giro 0 el ensayo enseñaba el clip cruzado respecto a como nace al
+    // añadirlo: la maniobra ensayada no era la que luego se colocaba.
+    const conArteria = { ...morpho, parent_direction: { x: 1, y: 1, z: 0 } } as unknown as MorphometryResult;
+    conTrayectoria({ matrices: {} }, conArteria);
+    fireEvent.click(await screen.findByRole("button", { name: /Preparar ensayo/ }));
+    await waitFor(() => expect(clipAnimation).toHaveBeenCalled());
+    const [, req] = clipAnimation.mock.calls[0] as [string, { placements: Array<{ rotation_deg: number }> }];
+    expect(req.placements[0].rotation_deg).toBe(45);
+  });
+});
+
 /* Colocar y verificar con un ensayo abierto.
  *
  * Mientras hay ensayo el visor enseña sus tres piezas EN LUGAR del clip

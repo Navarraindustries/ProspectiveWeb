@@ -17,6 +17,7 @@ import { Icon } from "../components/Icon";
 import { useMediaQuery } from "../hooks/useEstrecho";
 import { MQ_MOVIL, MQ_TACTIL } from "../pipeline/puntosCorte";
 import type { ViewerLayout } from "./layout";
+import type { EstadoCabeza } from "./cabeza";
 import type { Capa, EstadoCapa } from "./capas";
 import { CapasControl } from "./hud/CapasControl";
 import { HudToggleGroup } from "./hud/HudToggleGroup";
@@ -69,6 +70,10 @@ export interface ViewerHeaderProps {
   /** UNI-175: «Capas», qué se ve en la escena 3D. Sin ellas no se pinta el control. */
   capas?: EstadoCapa[];
   onCapaChange?: (capa: Capa, visible: boolean) => void;
+  /** «Cabeza», dentro de «Capas»: la piel y el cráneo de la TC alrededor de los
+   *  vasos (cabeza.ts). Sin él no se pinta el deslizador. */
+  cabeza?: EstadoCabeza;
+  onCabezaChange?: (t: number) => void;
 }
 
 export function ViewerHeader(props: ViewerHeaderProps) {
@@ -78,7 +83,7 @@ export function ViewerHeader(props: ViewerHeaderProps) {
     hudLevel, onHudLevelChange,
     syncViews, onSyncViewsChange,
     hasClipField, showClipField, clipRehearsal, onShowClipFieldChange, onHelp,
-    levelNote, capas, onCapaChange, hasCalibre, showCalibre, onShowCalibreChange,
+    levelNote, capas, onCapaChange, cabeza, onCabezaChange, hasCalibre, showCalibre, onShowCalibreChange,
     hasRed, showRed, onShowRedChange,
   } = props;
   // Ancho de la banda para elegir el nivel y abreviar sus rótulos.
@@ -144,7 +149,7 @@ export function ViewerHeader(props: ViewerHeaderProps) {
         <HudToggleGroup label="TEXTOS ▸" title="Nivel de textos (H)" style={{ gap: 6, alignItems: "center" }}
           options={HUD_LEVELS.map((l) => ({ key: l, label: compact ? l[0].toUpperCase() : l.toUpperCase(), title: LEVEL_TITLES[l] }))}
           value={hudLevel} onChange={(k) => onHudLevelChange(k as HudLevel)} />
-        {capas && onCapaChange && <CapasControl capas={capas} onChange={onCapaChange} corto={compact} />}
+        {capas && onCapaChange && <CapasControl capas={capas} onChange={onCapaChange} corto={compact} cabeza={cabeza} onCabeza={onCabezaChange} />}
         {/* «VINCULAR» (F1-115): «SINCRO» no decía qué se sincroniza ni cuándo. */}
         <HudToggleGroup options={[{ key: "sync", label: syncViews ? "VINCULAR ●" : "VINCULAR ○", title: "Encendido: un clic en una vista centra las demás en ese punto" }]}
           value={syncViews ? "sync" : ""} onChange={() => onSyncViewsChange(!syncViews)} />

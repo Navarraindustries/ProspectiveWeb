@@ -140,8 +140,8 @@ export function HudRecorrido({
         : <button type="button" className="hud-recorrido-rec" title="Grabar el recorrido entero en video: desde fuera, la entrada, el avance y la vuelta final. Se para sola al acabar y se descarga." onClick={onGrabar}>● GRABAR</button>)}
       {onIvus && (
         <button type="button" className={ivusVisible ? "hud-recorrido-play" : undefined} aria-pressed={ivusVisible}
-          title={ivusVisible ? "Ocultar el IVUS virtual" : "Mostrar el IVUS virtual: el corte transversal donde va la cámara, la vista longitudinal y las medidas"}
-          onClick={onIvus}>IVUS</button>
+          title={ivusVisible ? "Ocultar el SONAR" : "Mostrar el SONAR: el corte transversal donde va la cámara, la vista longitudinal y las medidas"}
+          onClick={onIvus}>SONAR</button>
       )}
       {!sinSalir && <button type="button" title="Salir del vaso (Esc)" onClick={onSalir}>SALIR ✕</button>}
     </div>

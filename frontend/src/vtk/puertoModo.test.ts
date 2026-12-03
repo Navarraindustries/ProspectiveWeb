@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { alMarcarPuerto, esModoDePuerto, textoDeMarcado } from "./puertoModo";
+import { alMarcarPuerto, esModoDePuerto, marcaEnLaMalla, textoDeMarcado } from "./puertoModo";
 import { PUERTO_VACIO } from "./puerto";
 
 describe("puertoModo", () => {
@@ -30,6 +30,17 @@ describe("puertoModo", () => {
     expect(esModoDePuerto("traj_entry")).toBe(false);
     expect(esModoDePuerto("anot_regla")).toBe(false);
     expect(esModoDePuerto(null)).toBe(false);
+  });
+
+  it("marcaEnLaMalla: todo lo que se marca con un clic sobre la malla 3D; ni el puerto ni la región, que van en un corte", () => {
+    for (const m of ["traj_entry", "traj_target", "neck_origin", "neck_dome", "neck_rim", "lesion_mark", "cl_source", "stent_saco",
+      "bif_madre", "scissors", "crop_center", "erase_piece", "anot_regla", "anot_angulo", "anot_marcador"] as const) {
+      expect(marcaEnLaMalla(m), m).toBe(true);
+    }
+    expect(marcaEnLaMalla("port_a")).toBe(false);
+    expect(marcaEnLaMalla("port_b")).toBe(false);
+    expect(marcaEnLaMalla("anot_region")).toBe(false);
+    expect(marcaEnLaMalla(null)).toBe(false);
   });
 
   it("los textos del aviso hablan de un corte, no de la superficie 3D", () => {

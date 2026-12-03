@@ -229,7 +229,7 @@ export function pintarPanel(ctx: CtxPanel, rect: PaneRect, lienzos: Lienzos, t: 
   const color = (tono: Tono) => (tono === "aviso" ? col.ambar : tono === "pie" ? col.tenue : col.texto);
   const escribir = (txt: string, tono: Tono) => { ctx.fillStyle = color(tono); ctx.fillText(txt, x, y); y += lh; };
 
-  escribir("IVUS VIRTUAL", "titulo");
+  escribir("SONAR", "titulo");
   ctx.drawImage(lienzos.corte, rect.x + (rect.w - lado) / 2, y, lado, lado);
   y += lado + SEP;
   const aviso = t.posicion.some((p) => p.tono === "aviso");

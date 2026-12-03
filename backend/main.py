@@ -35,7 +35,7 @@ from routers import (
     report, session_state, mpr, phases, centerline, audit, mesh_display, ivus,
     mesh_edit, print_prep, preprocess, studies, devices, clip_library,
     clip_orders, progress, captures, ground_truth, attach, followup,
-    annotations, puerto,
+    annotations, puerto, puerto_modelos, cabeza,
 )
 from services.registro import configurar_registro
 
@@ -362,7 +362,11 @@ app.include_router(ground_truth.router,  dependencies=_private)
 app.include_router(attach.router,        dependencies=_private)
 app.include_router(followup.router,      dependencies=_private)
 app.include_router(annotations.router,   dependencies=_private)
+# Antes que el del puerto: `/api/port/models` también casa con su
+# `/api/port/{session_id}`, y responde la ruta que se incluyó primero.
+app.include_router(puerto_modelos.router, dependencies=_private)
 app.include_router(puerto.router,        dependencies=_private)
+app.include_router(cabeza.router,        dependencies=_private)
 # El WebSocket no lleva la dependencia de arriba: un navegador no puede mandar
 # la cabecera Authorization en el handshake de un WS, así que el token viaja
 # en la query y `ws_progress` lo valida él mismo con `user_for_token`.

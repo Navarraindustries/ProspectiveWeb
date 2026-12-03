@@ -37,6 +37,27 @@ describe("followContainer", () => {
     expect(FakeRO.last!.disconnected).toBe(true);
   });
 
+  it("avisa del tamaño nuevo antes de redimensionar y pintar: lo que dependa de la proporción se corrige en el mismo cuadro", () => {
+    vi.stubGlobal("ResizeObserver", FakeRO);
+    vi.stubGlobal("requestAnimationFrame", (f: () => void) => { f(); return 1; });
+    vi.stubGlobal("cancelAnimationFrame", () => {});
+    const orden: string[] = [];
+    const fsrw = { resize: () => { orden.push("resize"); }, getRenderWindow: () => ({ render: () => { orden.push("render"); } }) };
+    followContainer(conTamaño(500, 800), fsrw, (r) => { orden.push(`aviso ${r.width}x${r.height}`); });
+    FakeRO.last!.cb();
+    expect(orden).toEqual(["aviso 500x800", "resize", "render"]);
+  });
+
+  it("con el recuadro a 0 tampoco avisa: no hay proporción que leer", () => {
+    vi.stubGlobal("ResizeObserver", FakeRO);
+    vi.stubGlobal("requestAnimationFrame", (f: () => void) => { f(); return 1; });
+    vi.stubGlobal("cancelAnimationFrame", () => {});
+    const aviso = vi.fn();
+    followContainer(conTamaño(0, 600), { resize: vi.fn(), getRenderWindow: () => ({ render: vi.fn() }) }, aviso);
+    FakeRO.last!.cb();
+    expect(aviso).not.toHaveBeenCalled();
+  });
+
   it("no rompe si la ventana ya se borró", () => {
     vi.stubGlobal("ResizeObserver", FakeRO);
     vi.stubGlobal("requestAnimationFrame", (f: () => void) => { f(); return 1; });

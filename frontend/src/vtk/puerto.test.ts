@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import type { VolumeMeta } from "../api/types";
+import type { PortPlanRequest, PortState, VolumeMeta } from "../api/types";
 import { mmToVoxel, type Vec3 } from "./geometry";
 import { normalOf, originOf, planeFromNormal, upOf } from "./freePlane";
 import {
-  PUERTO_VACIO, aNumero, cilindroDe, ejeEnCorte, enTubo, toleranciaRedondeoMm, formasDelPuerto, puntoEnEje, pxPorMm, rangoProfundidad, seccionPorCorte, type PuertoLocal,
+  PUERTO_VACIO, aNumero, calculadoPara, cilindroDe, claveDe, ejeEnCorte, enTubo, toleranciaRedondeoMm, formasDelPuerto, planGuardadoEs, puertoDesdePlan, puntoEnEje, pxPorMm, rangoProfundidad, seccionPorCorte, type PuertoLocal,
 } from "./puerto";
 
 const meta = { shape: [80, 80, 80], spacing: [1, 1, 1] } as unknown as VolumeMeta;
@@ -240,6 +240,71 @@ describe("aNumero", () => {
 
 describe("PUERTO_VACIO", () => {
   it("lleva los valores por defecto", () => {
-    expect(PUERTO_VACIO).toEqual({ a: null, b: null, distanciaAcopleMm: null, origenAcople: "hueso", diametroInteriorMm: 13.5, paredMm: 1 });
+    expect(PUERTO_VACIO).toEqual({
+      a: null, b: null, distanciaAcopleMm: null, origenAcople: "hueso", diametroInteriorMm: 13.5, paredMm: 1,
+      modeloId: null, giroGrados: 0,
+    });
+  });
+});
+
+/* El modelo y el giro se guardan con el plan pero no entran en la medida: son
+   dos preguntas distintas, «¿esto es lo guardado?» y «¿estas cifras son de esto?». */
+describe("el modelo y el giro: lo guardado y lo medido", () => {
+  const planDe = (p: PuertoLocal, extra: Partial<PortPlanRequest> = {}): PortPlanRequest => ({
+    a: { x: p.a![0], y: p.a![1], z: p.a![2] }, b: { x: p.b![0], y: p.b![1], z: p.b![2] },
+    dock_distance_mm: p.distanciaAcopleMm, dock_source: p.origenAcople,
+    inner_diameter_mm: p.diametroInteriorMm, wall_mm: p.paredMm, model_id: p.modeloId, roll_deg: p.giroGrados, ...extra,
+  });
+  const estadoDe = (plan: PortPlanRequest, conMedida = true): PortState =>
+    ({ plan, revision: 1, stale: false, dock_note: "", result: conMedida ? {} : null } as unknown as PortState);
+  const conModelo: PuertoLocal = { ...ejemplo, origenAcople: "manual", modeloId: "tubo-70", giroGrados: 90 };
+
+  it("la clave de lo que se manda cambia con el modelo y con el giro", () => {
+    expect(claveDe(conModelo)).not.toBe(claveDe({ ...conModelo, modeloId: "tubo-50" }));
+    expect(claveDe(conModelo)).not.toBe(claveDe({ ...conModelo, modeloId: null }));
+    expect(claveDe(conModelo)).not.toBe(claveDe({ ...conModelo, giroGrados: 91 }));
+    expect(claveDe(conModelo)).toBe(claveDe({ ...conModelo }));
+  });
+
+  it("el giro se compara como lo deja el servidor: una sola vuelta", () => {
+    expect(claveDe({ ...conModelo, giroGrados: 360 })).toBe(claveDe({ ...conModelo, giroGrados: 0 }));
+    expect(claveDe({ ...conModelo, giroGrados: -90 })).toBe(claveDe({ ...conModelo, giroGrados: 270 }));
+    expect(claveDe({ ...conModelo, giroGrados: -0 })).toBe(claveDe({ ...conModelo, giroGrados: 0 }));
+  });
+
+  it("planGuardadoEs: el plan del servidor es este solo si también coinciden el modelo y el giro", () => {
+    const e = estadoDe(planDe(conModelo));
+    expect(planGuardadoEs(e, conModelo)).toBe(true);
+    expect(planGuardadoEs(e, { ...conModelo, giroGrados: 120 })).toBe(false);
+    expect(planGuardadoEs(e, { ...conModelo, modeloId: null })).toBe(false);
+    expect(planGuardadoEs(e, { ...conModelo, modeloId: "tubo-50" })).toBe(false);
+  });
+
+  it("calculadoPara: las cifras siguen siendo de este puerto aunque cambien el modelo o el giro", () => {
+    const e = estadoDe(planDe(conModelo));
+    expect(calculadoPara(e, conModelo)).toBe(true);
+    expect(calculadoPara(e, { ...conModelo, giroGrados: 120 })).toBe(true);
+    expect(calculadoPara(e, { ...conModelo, modeloId: null })).toBe(true);
+    // Lo que sí cambia el cilindro, no.
+    expect(calculadoPara(e, { ...conModelo, paredMm: 1.5 })).toBe(false);
+    expect(calculadoPara(e, { ...conModelo, b: [B[0], B[1], B[2] + 1] })).toBe(false);
+    // Y sin medida no hay cifras de nadie.
+    expect(calculadoPara(estadoDe(planDe(conModelo), false), conModelo)).toBe(false);
+    expect(calculadoPara(null, conModelo)).toBe(false);
+  });
+
+  it("un plan guardado antes de que hubiera modelo y giro es el genérico sin girar", () => {
+    const viejo = planDe(ejemplo);
+    delete viejo.model_id; delete viejo.roll_deg;
+    const generico: PuertoLocal = { ...ejemplo, origenAcople: "hueso" };
+    expect(planGuardadoEs(estadoDe({ ...viejo, dock_source: "hueso" }), generico)).toBe(true);
+    expect(puertoDesdePlan(viejo)).toMatchObject({ modeloId: null, giroGrados: 0 });
+  });
+
+  it("puertoDesdePlan trae el modelo y el giro del plan, y vuelve a dar la misma clave", () => {
+    const p = puertoDesdePlan(planDe(conModelo));
+    expect(p.modeloId).toBe("tubo-70");
+    expect(p.giroGrados).toBe(90);
+    expect(claveDe(p)).toBe(claveDe(conModelo));
   });
 });

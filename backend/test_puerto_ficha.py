@@ -39,11 +39,11 @@ def _plan(acople: float | None = 18.0, a=(0.0, 0.0, 42.0)) -> PlanPuerto:
     return PlanPuerto(a=a, b=(0.0, 0.0, 0.0), distancia_acople_mm=acople)
 
 
-def _datos(plan=None, vasos=NO_EVALUADO, a_paciente=None, revision=1) -> dict:
+def _datos(plan=None, vasos=NO_EVALUADO, a_paciente=None, revision=1, **modelo) -> dict:
     plan = plan or _plan()
     return datos_de_ficha(SESION, revision, plan, medir(plan), vasos,
                           serie_uid="1.2.826.0.1.3680043.8.498.1", modalidad="CT",
-                          espaciado=(0.5, 0.5, 1.0), a_paciente=a_paciente)
+                          espaciado=(0.5, 0.5, 1.0), a_paciente=a_paciente, **modelo)
 
 
 def _paginas(datos: dict, tmp_path) -> list[str]:
@@ -157,6 +157,41 @@ def test_una_lista_muy_larga_sigue_en_mas_paginas_con_su_encabezado(tmp_path):
         assert "Profundidad desde A (mm)" in pagina   # el encabezado se repite
         # Cada hoja del anexo dice de qué ficha es y qué página es.
         assert f"{datos['codigo']} · página {n}" in _sin_espacios(pagina), n
+
+
+def test_con_modelo_lleva_su_linea(tmp_path):
+    t = _sin_espacios(_texto(_datos(modelo="13 × 8 × 30 mm", giro_deg=40.0), tmp_path))
+    assert "Modelo 13 × 8 × 30 mm · giro 40°" in t
+    # La medida sigue siendo la del cilindro: sus filas no cambian.
+    assert "Ø exterior 15,5 mm" in t
+
+
+def test_el_giro_con_decimales_lleva_coma(tmp_path):
+    t = _sin_espacios(_texto(_datos(modelo="13 × 8 × 30 mm", giro_deg=22.5), tmp_path))
+    assert "Modelo 13 × 8 × 30 mm · giro 22,5°" in t
+
+
+def test_sin_modelo_la_ficha_no_cambia(tmp_path):
+    sin, con_giro = _datos(), _datos(giro_deg=40.0)   # un giro sin modelo no dice nada: el genérico es redondo
+    con_giro["fecha"] = sin["fecha"]                  # por si entre una y otra cambia el minuto
+    assert _texto(con_giro, tmp_path) == _texto(sin, tmp_path)
+    assert "Modelo" not in _texto(sin, tmp_path)
+    assert "giro" not in _texto(con_giro, tmp_path)
+
+
+def test_con_modelo_la_ficha_sigue_en_una_pagina(tmp_path):
+    # El peor caso para el tamaño, con la fila del modelo: `_texto` exige una sola página.
+    datos = _datos(plan=_plan_hueso(), vasos=_vasos_atravesados(4), a_paciente=np.eye(4),
+                   modelo="13 × 8 × 30 mm", giro_deg=359.5)
+    t = _sin_espacios(_texto(datos, tmp_path))
+    assert "Modelo 13 × 8 × 30 mm · giro 359,5°" in t
+    assert "Cautelas" in t and "104" in t
+
+
+def test_un_nombre_de_fichero_raro_no_rompe_la_ficha(tmp_path):
+    # Sin el patrón de medidas el nombre del modelo es el del fichero, tal cual.
+    t = _sin_espacios(_texto(_datos(modelo="Tubo <b>&amp; ñandú", giro_deg=0.0), tmp_path))
+    assert "Tubo <b>&amp; ñandú · giro 0°" in t
 
 
 def test_sin_vasos(tmp_path):

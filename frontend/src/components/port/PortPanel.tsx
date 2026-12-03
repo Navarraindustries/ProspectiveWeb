@@ -7,10 +7,17 @@
    cambio no tiene respuesta se lee «calculando…», nunca la medida anterior.
    Ninguna cifra se traduce en un veredicto.
 
-   Una sola regla decide cuándo guardar: con A y B y los campos válidos, si la
-   medida del store no es la del plan escrito (otro plan, o ninguna porque la
-   malla o el volumen cambiaron y el store la quitó), se guarda; una vez por
-   plan y por estado del store, para no repetir un 422 ni entrar en bucle. */
+   Una sola regla decide cuándo guardar: con A y B y los campos válidos, si lo
+   que hay en el store no es el plan escrito ya medido (otro plan, o ninguna
+   medida porque la malla o el volumen cambiaron y el store la quitó), se
+   guarda; una vez por plan y por estado del store, para no repetir un 422 ni
+   entrar en bucle.
+
+   El plan lleva también el modelo de la pieza y su giro (cuando el servidor
+   tiene modelos). Cambiarlos es cambiar el plan, y la regla lo guarda; pero no
+   cambian el cilindro que se mide, así que las cifras siguen a la vista
+   mientras tanto: «el plan es el guardado» y «las cifras son de este cilindro»
+   son dos preguntas (`planGuardadoEs` y `calculadoPara`). */
 
 import { useEffect, useRef, useState } from "react";
 import { api } from "../../api/client";
@@ -20,9 +27,11 @@ import { usePlanning } from "../../store/planning";
 import {
   aNumero, calculadoPara, cilindroDe, claveDe, planGuardadoEs, puertoDesdePlan, rangoProfundidad, type PuertoLocal,
 } from "../../vtk/puerto";
+import { alcanceDelTubo, modeloElegido } from "../../vtk/puertoModelo";
 import { textoDeMarcado } from "../../vtk/puertoModo";
 import { Button } from "../Button";
 import { ConfirmDialog } from "../ConfirmDialog";
+import { PortRehearsal } from "./PortRehearsal";
 
 /** Espera tras el último cambio antes de guardar: escribir «13,5» no manda «1» y «13». */
 export const PUERTO_ESPERA_MS = 400;
@@ -32,6 +41,10 @@ export const SIN_MALLA_TEXTO =
 
 /** Junto a una distancia propuesta (diseño 5.3): no se lee igual que una tecleada. */
 export const DESDE_HUESO_TEXTO = "estimado sobre el hueso de la TC";
+
+/** Con un modelo elegido: lo que se ve es la pieza, lo que se mide sigue siendo el cilindro. */
+export const MEDIDA_DEL_CILINDRO_TEXTO =
+  "La medida usa un cilindro del ancho de la punta; el modelo se ensancha hacia el cabezal y eso no se mide";
 
 /** Clasificación medida de la distancia a los vasos, no un veredicto. */
 const ESTADO_TEXTO: Record<string, string> = {
@@ -44,7 +57,9 @@ const mono = { fontFamily: "var(--font-mono)" } as const;
 type Campos = { dist: string; diam: string; pared: string };
 
 /** Lo que hay que guardar; con origen hueso el servidor propone la distancia,
- *  así que se manda nula (una vieja fuera de rango daría un 422 espurio). */
+ *  así que se manda nula (una vieja fuera de rango daría un 422 espurio).
+ *  El modelo y el giro van siempre: el POST sustituye el plan entero, y un
+ *  guardado sin ellos devolvería la pieza al genérico. */
 function peticion(p: PuertoLocal): PortPlanRequest | null {
   if (!p.a || !p.b) return null;
   const pos = (v: [number, number, number]) => ({ x: v[0], y: v[1], z: v[2] });
@@ -53,6 +68,7 @@ function peticion(p: PuertoLocal): PortPlanRequest | null {
     dock_distance_mm: p.origenAcople === "hueso" ? null : p.distanciaAcopleMm,
     dock_source: p.origenAcople,
     inner_diameter_mm: p.diametroInteriorMm, wall_mm: p.paredMm,
+    model_id: p.modeloId, roll_deg: p.giroGrados,
   };
 }
 
@@ -137,7 +153,8 @@ function Resultados({ r }: { r: PortResultOut }) {
 export function PortPanel() {
   const {
     sessionId, segmentation, puerto, setPuerto, puertoEstado, setPuertoEstado, olvidarPuerto, olvidarMedidaPuerto,
-    pickMode, setPickMode, verPorElEje, marcarCambios,
+    pickMode, setPickMode, verPorElEje, vistaTubo, setVistaTubo, puedeVerPorElTubo, marcarCambios,
+    profundidadPuerto: profundidad, setProfundidadPuerto, modelosPuerto, setModelosPuerto,
   } = usePlanning();
   const hayAB = !!puerto.a && !!puerto.b;
 
@@ -147,6 +164,10 @@ export function PortPanel() {
   // El resultado del store se compara con el plan que el servidor devolvió con
   // él, no con nada del componente: así sobrevive al plegado del panel.
   const calculado = calculadoPara(puertoEstado, puerto);
+  // Y el plan del servidor, con su modelo y su giro, ¿es el escrito? Con las
+  // cifras vigentes puede no serlo aún: se acaba de cambiar de modelo o de giro.
+  const guardado = planGuardadoEs(puertoEstado, puerto);
+  const alDia = calculado && guardado;
   const [error, setError] = useState<{ clave: string; texto: string } | null>(null);
   const [texto, setTexto] = useState<Campos>(() => ({
     dist: alinear("", puerto.distanciaAcopleMm, false),
@@ -154,13 +175,28 @@ export function PortPanel() {
   }));
   const [confirmando, setConfirmando] = useState(false);
   const [fallo, setFallo] = useState<string | null>(null);
-  // Profundidad del corte «Ver por el eje»: estado de la vista, no del plan (no se guarda).
-  const [profundidad, setProfundidad] = useState(0);
+  // La profundidad de «Ver por el eje» y de la vista por el tubo es una y vive
+  // en el store, de donde también la lee la cámara: con una copia aquí, plegar y
+  // abrir el panel dentro de la vista devolvía el deslizador a 0 con la cámara
+  // donde estaba. Estado de la vista, no del plan (no se guarda).
   const cilindro = cilindroDe(puerto);
-  const rango = cilindro ? rangoProfundidad(cilindro) : null;
-  // El rango cambia con A, B y el acople: el valor se acota al leerlo.
-  const profundidadAcotada = rango ? Math.min(rango.max, Math.max(rango.min, profundidad)) : 0;
-  const alProfundidad = (v: number) => { setProfundidad(v); verPorElEje?.(v); };
+  const rangoCorte = cilindro ? rangoProfundidad(cilindro) : null;
+  // Por el tubo solo hay tubo que mirar de A a B: ni el tramo del acople ni el
+  // margen que el corte tiene pasada la boca.
+  const rangoTubo = cilindro ? { min: 0, max: Math.hypot(cilindro.fin[0] - cilindro.a[0], cilindro.fin[1] - cilindro.a[1], cilindro.fin[2] - cilindro.a[2]) } : null;
+  const rango = vistaTubo ? rangoTubo : rangoCorte;
+  // El rango cambia con A, B, el acople y la vista: el valor se acota al leerlo.
+  const acotar = (r: { min: number; max: number } | null) => (r ? Math.min(r.max, Math.max(r.min, profundidad)) : 0);
+  const profundidadAcotada = acotar(rango);
+  // El deslizador mueve la vista que hay. Dentro del tubo basta con escribir la
+  // profundidad: la cámara la sigue. El corte no se pide desde ahí: ocupa la
+  // misma celda que la escena, desmontaría el 3D y sacaría de la vista.
+  const alProfundidad = (v: number) => { setProfundidadPuerto(v); if (!vistaTubo) verPorElEje?.(v); };
+  const alternarTubo = () => {
+    if (vistaTubo) { setVistaTubo(false); return; }
+    // La cámara entra a la profundidad que hay, acotada al tubo como el deslizador.
+    if (puedeVerPorElTubo) setVistaTubo(true);
+  };
 
   const ultimo = useRef({ puerto, sessionId, puertoEstado });
   ultimo.current = { puerto, sessionId, puertoEstado };
@@ -260,7 +296,7 @@ export function PortPanel() {
       }
       return;
     }
-    if (calculado) { cancelarEspera(); return; }
+    if (alDia) { cancelarEspera(); return; }
     const i = intento.current;
     if (i && i.clave === clave && i.estado === puertoEstado) return;
     if (timer.current) clearTimeout(timer.current);
@@ -269,7 +305,7 @@ export function PortPanel() {
     const p = puerto;
     timer.current = setTimeout(() => { timer.current = null; guardar(p, clave); }, PUERTO_ESPERA_MS);
     // `puerto` solo importa a través de `clave`; `guardar` lee lo vigente por `ultimo`.
-  }, [clave, hayAB, hayInvalido, calculado, puertoEstado, empuje]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [clave, hayAB, hayInvalido, alDia, puertoEstado, empuje]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Al abrir con sesión: lo guardado en el servidor. Si no es la medida del
   // plan del store (otro plan, o sin resultado tras cambiar la malla o el
@@ -305,6 +341,20 @@ export function PortPanel() {
       haGuardado.current = false;
     };
   }, [sessionId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Los modelos del servidor, cada vez que se abre el panel: quien deja un
+  // fichero en la carpeta lo ve al desplegarlo. Van al store, de donde el visor
+  // saca la malla que pinta. Sin carpeta llega una lista vacía, y si no se
+  // puede pedir se queda lo que hubiera: en los dos casos, el panel de siempre.
+  useEffect(() => {
+    if (!sessionId) return;
+    let vigente = true;
+    api.portModels().then(
+      (modelos) => { if (vigente) setModelosPuerto(modelos); },
+      () => { /* sin catálogo: el puerto genérico */ },
+    );
+    return () => { vigente = false; };
+  }, [sessionId, setModelosPuerto]);
 
   const marcar = (modo: "port_a" | "port_b") => setPickMode(pickMode === modo ? null : modo);
 
@@ -368,6 +418,15 @@ export function PortPanel() {
     ...(malo ? { borderColor: "var(--destructive)" } : {}),
   });
   const hayAlgo = !!puerto.a || !!puerto.b || !!puertoEstado?.plan;
+  // El modelo que se pinta: el del plan, si el catálogo puede servirlo.
+  const modelo = modeloElegido(modelosPuerto, puerto.modeloId);
+  // El plan nombra uno que este catálogo no tiene (o cuyo fichero ya no vale):
+  // se pinta el genérico y se dice. El plan no se toca: en un servidor sin la
+  // carpeta de modelos, abrir el panel no debe borrar la pieza elegida en otro.
+  const modeloPerdido = modelosPuerto !== null && puerto.modeloId !== null && !modelo;
+  const alcance = modelo && cilindro
+    ? alcanceDelTubo(rangoTubo?.max ?? Number.NaN, modelo.tube_length_mm ?? modelo.measured_tube_length_mm)
+    : null;
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
@@ -378,7 +437,8 @@ export function PortPanel() {
         Desaparecen la entrada, la boca y las medidas del puerto, y no se puede recuperar.
       </ConfirmDialog>
 
-      <div style={{ fontSize: 11, color: "var(--muted-foreground)", textAlign: "right" }}>genérico · provisional</div>
+      {/* Qué puerto se pinta: el modelo elegido o, sin uno que el catálogo sirva, el genérico. */}
+      <div style={{ fontSize: 11, color: "var(--muted-foreground)", textAlign: "right" }}>{modelo ? modelo.name : "genérico · provisional"}</div>
 
       <div role="group" aria-label="Marcar puntos del puerto" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
         <Button variant={pickMode === "port_a" ? "secondary" : "outline"} size="sm" aria-pressed={pickMode === "port_a"}
@@ -433,6 +493,40 @@ export function PortPanel() {
           Escribe un número en los campos marcados; mientras tanto no se guarda.
         </div>
       )}
+
+      {/* Solo si el servidor tiene modelos: sin ellos el panel es el de siempre. */}
+      {modelosPuerto && modelosPuerto.length > 0 && (
+        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, fontSize: 12 }}>
+          <label style={{ display: "inline-flex", alignItems: "center", gap: 6, flex: "1 1 160px", minWidth: 0 }}>
+            Modelo
+            <select aria-label="Modelo del puerto" value={modelo?.id ?? ""}
+                    onChange={(e) => setPuerto({ ...puerto, modeloId: e.target.value || null })}
+                    style={{ flex: 1, minWidth: 0, fontSize: 12, padding: "2px 6px", fontFamily: "var(--font-sans)" }}>
+              <option value="">Genérico</option>
+              {modelosPuerto.map((m) => (
+                <option key={m.id} value={m.id} disabled={!m.valid} title={m.valid ? undefined : m.reason}>{m.name}</option>
+              ))}
+            </select>
+          </label>
+          {/* La luz es ovalada y los conectores miran a un lado: el cilindro no tiene giro que dar. */}
+          {modelo && (
+            <label style={{ display: "inline-flex", alignItems: "center", gap: 6, flex: "1 1 160px" }}>
+              Giro
+              <input type="range" aria-label="Giro del modelo (°)" min={0} max={359} step={1}
+                     value={puerto.giroGrados} onChange={(e) => setPuerto({ ...puerto, giroGrados: Number(e.target.value) })}
+                     style={{ flex: 1, minWidth: 60 }} />
+              <span style={{ ...mono, minWidth: 56, textAlign: "right" }}>{cifraCorta(puerto.giroGrados)}°</span>
+            </label>
+          )}
+        </div>
+      )}
+      {modeloPerdido && (
+        <div style={{ fontSize: 11, color: "var(--muted-foreground)", lineHeight: 1.5 }}>
+          El modelo guardado («{puerto.modeloId}») no está en el catálogo de este servidor: se pinta el genérico.
+        </div>
+      )}
+      {alcance && <div style={{ fontSize: 12, lineHeight: 1.5 }}>{alcance}</div>}
+      {modelo && <div style={{ fontSize: 11, color: "var(--muted-foreground)", lineHeight: 1.5 }}>{MEDIDA_DEL_CILINDRO_TEXTO}</div>}
       {errorVigente && (
         <div role="alert" style={{ fontSize: 12, color: "var(--destructive)", lineHeight: 1.5 }}>{errorVigente}</div>
       )}
@@ -448,6 +542,13 @@ export function PortPanel() {
                   onClick={() => verPorElEje?.(profundidadAcotada)}>
             Ver por el eje
           </Button>
+          <Button variant={vistaTubo ? "secondary" : "outline"} size="sm" disabled={!puedeVerPorElTubo && !vistaTubo} aria-pressed={vistaTubo} style={smallBtn}
+                  title={puedeVerPorElTubo || vistaTubo
+                    ? "Pone la cámara 3D sobre el eje del puerto, mirando de la entrada a la boca; el deslizador de profundidad la avanza"
+                    : "Hace falta la malla de vasos: la vista por el tubo es de la escena 3D"}
+                  onClick={alternarTubo}>
+            {vistaTubo ? "Salir de la vista por el tubo" : "Vista por el tubo"}
+          </Button>
           <label style={{ display: "inline-flex", alignItems: "center", gap: 6, flex: "1 1 160px" }}>
             Profundidad
             <input type="range" aria-label="Profundidad del corte (mm)" min={rango.min} max={rango.max} step={0.5}
@@ -458,9 +559,14 @@ export function PortPanel() {
         </div>
       )}
 
+      {modelo && puerto.a && puerto.b && cilindro && (
+        <PortRehearsal a={puerto.a} b={puerto.b} giroGrados={puerto.giroGrados} modelo={modelo} />
+      )}
+
       <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-        {/* Solo con el plan calculado: con «calculando…», un error o un campo inválido abriría la ficha del anterior. */}
-        <Button variant="outline" size="sm" disabled={!resultado} style={smallBtn}
+        {/* Solo con el plan calculado y guardado: con «calculando…», un error, un campo inválido
+            o un modelo recién elegido abriría la ficha del anterior. */}
+        <Button variant="outline" size="sm" disabled={!resultado || !guardado} style={smallBtn}
                 onClick={() => { if (sessionId) window.open(api.portSheetUrl(sessionId), "_blank", "noopener"); }}>
           Ficha PDF
         </Button>

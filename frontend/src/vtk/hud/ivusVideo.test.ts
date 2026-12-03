@@ -106,7 +106,7 @@ describe("pintar el panel en la columna del vídeo", () => {
       textosDelPanel({ datos: datos(), i: 2, metrica: "area" }), colores);
     expect(imagenes).toHaveLength(3);
     const todo = textos.join("\n");
-    for (const esperado of ["IVUS VIRTUAL", "Área", "7,07 mm²", "Circularidad", "MLA 6,10 mm²", "STENT DESPLEGADO",
+    for (const esperado of ["SONAR", "Área", "7,07 mm²", "Circularidad", "MLA 6,10 mm²", "STENT DESPLEGADO",
                             "rama visible", "muestra la luz, no la pared"]) {
       expect(todo).toContain(esperado);
     }

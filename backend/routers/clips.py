@@ -21,6 +21,8 @@ from models import ClipLibraryItem, ClipPlanRequest, ClipPlanResult, ClipRecomme
 from models.detection import Position3D
 from models.clips import (
     BranchUnderClipOut,
+    ClipAlignRequest,
+    ClipAlignResult,
     ClipAnimationResult,
     ClipCandidateOut,
     ClipCaseOut,
@@ -1356,6 +1358,74 @@ def clip_animation(
         clip_name=spec.name if spec is not None else pl.clip_id,
         sac_frames=sac_frames,
         sac_frames_note=sac_note,
+    )
+
+
+# ── El clip, girado hacia el corredor de abordaje ─────────────────────────── #
+
+@router.post(
+    "/clips/align",
+    response_model=ClipAlignResult,
+    summary="Giro que deja el mango del clip hacia la entrada del corredor",
+    description=(
+        "Calcula el giro alrededor de la normal que pone el mango del clip "
+        "mirando a la entrada de la trayectoria de abordaje. Solo el giro: las "
+        "hojas siguen en el plano del cuello y la pieza no cambia. Hacia dónde "
+        "sale el mango se MIDE en la malla de la pieza, porque no es el mismo "
+        "lado en todas las familias.\n\n"
+        "`residual_deg` es lo que el giro no puede cerrar: el ángulo que queda "
+        "entre el mango y el corredor. Si el corredor llega por la normal del "
+        "cuello, o el mango de la pieza sale por ella, ningún giro lo orienta: "
+        "`applicable` es false, `reason` dice por qué y `rotation_deg` es el "
+        "que venía.\n\n"
+        "No coloca ni guarda nada, y no comprueba que el aplicador quepa por "
+        "el corredor."
+    ),
+)
+def align_clip(req: ClipAlignRequest) -> ClipAlignResult:
+    # `def` y sin el cerrojo de la sesión: es cálculo (leer la malla de la
+    # pieza y cortarla) que no escribe nada, así que va al pool de hilos y no
+    # hace cola detrás de un plan o de un ensayo de la misma sesión.
+    if not session_exists(req.session_id):
+        raise HTTPException(status_code=404, detail=f"Sesión '{req.session_id}' no encontrada: puede haber caducado; vuelve a cargar el estudio")
+    pl = req.placement
+    _exigir_clips_conocidos([pl])
+
+    from services.clip_alineacion import giro_hacia_entrada, mango_local
+
+    def _como_estaba(motivo: str) -> ClipAlignResult:
+        return ClipAlignResult(applicable=False, rotation_deg=pl.rotation_deg,
+                               residual_deg=None, reason=motivo)
+
+    try:
+        # La misma malla que se coloca y se ensaya: el mango que se mide es el
+        # de la pieza que se ve.
+        local = _clip_geometry_for(pl.clip_id, session_subdir(req.session_id, "meshes"))
+        mango = mango_local(local)
+    except ValueError as exc:
+        # Una pieza sin mango que medir no es un error del usuario ni del
+        # servidor: es un «no aplica» más, y el clip se queda como estaba.
+        logger.info("Clip align — session=%s clip=%s sin mango medible: %s",
+                    req.session_id, pl.clip_id, exc)
+        return _como_estaba(str(exc))
+
+    r = giro_hacia_entrada(
+        (pl.position.x, pl.position.y, pl.position.z),
+        tuple(pl.normal) if pl.normal else (0.0, 0.0, 1.0),
+        (req.trajectory_entry.x, req.trajectory_entry.y, req.trajectory_entry.z),
+        mango, pl.rotation_deg,
+    )
+    logger.info("Clip align — session=%s clip=%s mango=(%.2f, %.2f, %.2f) aplica=%s giro=%.1f",
+                req.session_id, pl.clip_id, *mango, r.aplica, r.giro_deg)
+    if not r.aplica:
+        return _como_estaba(r.motivo)
+    # Redondear −179,996 daría −180,00, fuera del (−180, 180] prometido.
+    giro = round(r.giro_deg, 2)
+    return ClipAlignResult(
+        applicable=True,
+        rotation_deg=180.0 if giro <= -180.0 else giro,
+        residual_deg=round(r.residual_deg, 1),
+        reason="",
     )
 
 

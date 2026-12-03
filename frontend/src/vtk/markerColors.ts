@@ -16,6 +16,13 @@ export const STENT_COLOR: Rgb = [0.55, 0.80, 0.95];      // steel blue — deplo
 export const TRAJ_LINE_COLOR: Rgb = [0.55, 0.85, 1.00];  // light blue — approach corridor
 export const CORRIDOR_OPACITY = 0.22;
 
+/* La piel y el cráneo de la TC («Cabeza», cabeza.ts): beis cálido y marfil.
+   Caen en los tonos del ámbar, el dorado del clip y el plano sagital, que es
+   donde están el beis y el marfil; lo que los separa es que son pálidos y
+   todo lo que significa algo en la escena es saturado. El test lo comprueba. */
+export const PIEL_COLOR: Rgb = [0.86, 0.72, 0.62];
+export const HUESO_COLOR: Rgb = [0.93, 0.91, 0.83];
+
 /** El mismo color en CSS, para la muestra del panel. */
 export function rgbCss([r, g, b]: Rgb): string {
   return `rgb(${Math.round(r * 255)}, ${Math.round(g * 255)}, ${Math.round(b * 255)})`;

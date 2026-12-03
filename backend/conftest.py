@@ -54,6 +54,9 @@ os.environ.setdefault("STUDY_FILES_ROOT", tempfile.mkdtemp(prefix="prospective_s
 # `setdefault` para que quien la pida por su cuenta siga mandando.
 os.environ.setdefault("CLIP_ORDERS_ROOT", tempfile.mkdtemp(prefix="prospective_clip_orders_"))
 os.environ.setdefault("CLIP_LIBRARY_ROOT", tempfile.mkdtemp(prefix="prospective_clip_library_"))
+# Los modelos del puerto tubular, igual: los tests nunca leen la carpeta real
+# (cada uno fabrica los suyos en su propia carpeta temporal).
+os.environ.setdefault("PUERTO_MODELOS_ROOT", tempfile.mkdtemp(prefix="prospective_puerto_modelos_"))
 
 # Fotos y CV de las cuentas, igual: sin esto los tests escribían en el
 # backend/user_files real con nombres «<id>.png» que podían pisar las fotos de

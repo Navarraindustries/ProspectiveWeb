@@ -7,7 +7,7 @@
 import { followContainer } from "./followContainer";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { toPixels } from "./planeTrace";
-import { geometryKey, sceneKey } from "./sceneKeys";
+import { esDeEntorno, geometryKey, sceneKey } from "./sceneKeys";
 import type { PlaneOutline } from "./planeOutlines";
 import { markerRadiusMm, RULER_BEAD_RATIO, RULER_TUBE_RATIO } from "./markerSize";
 
@@ -44,6 +44,7 @@ import { chooseHandle, nextDrag, type DragEvent, type DragState } from "./handle
 import { cameraLike, type CameraLike, type Viewport } from "./dragController";
 import type { SlicePlaneSpec } from "./slicePlanes";
 import { flightDurationMs, interpolateCamera } from "./cameraFlight";
+import type { CamaraTubo } from "./puertoVista";
 import { duracionEntrada, progresoEntrada, type EntradaCandidatos } from "./candidateReveal";
 import type { CenterlineTrack } from "./centerlineWalk";
 import { frenteBarrido, superiorEnMalla, tramoBarrido } from "./meshSweep";
@@ -203,14 +204,42 @@ export interface MeshLayer {
     name: string; range: number; deadband?: number;
     /** Rojo para lo negativo y azul para lo positivo. */
     invert?: boolean } | { name: string; secuencial: readonly [number, number] };
-  /** Matriz de usuario 4×4 (16 números, la convención de vtk.js) que mueve el
-   *  actor sin recargar la malla: el clip colocado sigue al arrastre así.
+  /** Matriz de usuario 4×4 que mueve el actor sin recargar la malla: el clip
+   *  colocado sigue al arrastre así, y el modelo del puerto va a su sitio.
+   *  16 números POR FILAS, como las construye `clipPose` (la traslación en la
+   *  cuarta columna); aquí se trasponen para vtk.js (`toColumnMajor`).
    *  undefined = identidad. Solo la admiten las capas con `id`, que son las
    *  que tienen actor con nombre; en una capa sin `id` se ignora. */
   userMatrix?: number[];
   /** Se ve la copia suavizada que da el servidor (mallaSuave): sin picos ni
    *  aristas por fuera ni por dentro. La capa sigue llamándose por `url`. */
   suavizar?: boolean;
+  /** Capa de entorno: lo que rodea a la escena (la piel y el hueso de la TC),
+   *  no la escena. Se ve y nada más:
+   *  - no se pincha: tapa los vasos, y el clic de marcado tiene que caer en ellos;
+   *  - no dicta el encuadre (ni el inicial ni ENCUADRAR) ni el tamaño de las marcas;
+   *  - entra, sale y cambia de fichero sin rehacer la escena (ver `sceneKeys.ts`);
+   *  - a opacidad 0 no se pinta.
+   *  Necesita `id`; sin él es una capa más. El color es el de la capa: no
+   *  admite `scalars`, `silhouette`, `frame` ni `suavizar`. Sí `userMatrix`:
+   *  el modelo del puerto tubular es una capa de entorno colocada. */
+  entorno?: boolean;
+}
+
+/** Vista por el tubo: vtk.js aplica el ángulo de visión al alto de la celda. En
+ *  una celda más alta que ancha el círculo interior del tubo mediría el alto y
+ *  se saldría por los lados: ahí el ángulo va en horizontal, y el círculo sigue
+ *  midiendo el lado menor, que es lo que dibuja la máscara (HudTubo). */
+const anguloEnHorizontal = (r: { width: number; height: number }) => r.width < r.height;
+
+/** Una capa de entorno a opacidad 0 deja de ser visible para vtk.js, que si no
+ *  la manda igual al pase translúcido (una cabeza entera a pantalla completa
+ *  para no pintar nada) y la cuenta en el recorte. Devuelve si acaba de aparecer. */
+function verEntorno(actor: vtkActor, opacidad: number): boolean {
+  const ver = opacidad > 0;
+  const aparece = ver && !actor.getVisibility();
+  actor.setVisibility(ver);
+  return aparece;
 }
 
 /** Imperative handle for moving named layers, published while the scene lives.
@@ -218,8 +247,14 @@ export interface MeshLayer {
  *  through the component tree would re-render the whole workspace 60 times a
  *  second to move three actors. */
 export interface PartsHandle {
+  /** La matriz tal como la lee vtk.js (por columnas, como las de gl-matrix): a
+   *  diferencia de `MeshLayer.userMatrix`, aquí no se traspone. */
   setMatrix(id: string, matrix: number[] | null): void;
-  render(): void;
+  /** Pinta. Con `abarcar`, rehace antes el recorte de la cámara: vtk.js no lo
+   *  recalcula al pintar, y una pieza llevada fuera de lo que había en escena
+   *  (el modelo del puerto empieza su ensayo fuera de la cabeza) saldría
+   *  cortada hasta el siguiente gesto. Dentro del vaso y por el tubo no lo toca. */
+  render(abarcar?: boolean): void;
   has(id: string): boolean;
 }
 
@@ -262,6 +297,9 @@ export interface MeshLine {
   /** Esferas («perlas») en los dos extremos. Por defecto sí, como siempre; el dial de
    *  medida las apaga porque son cientos de líneas cortas y las perlas lo ensuciarían. */
   beads?: boolean;
+  /** Tapas en los dos extremos del tubo. Por defecto sí; la vista por el tubo las
+   *  quita del puerto, porque la de la boca es un velo translúcido justo sobre lo que se mira. */
+  tapas?: boolean;
 }
 
 /** Una polilínea de grosor constante (la línea central): un solo tubo que
@@ -355,7 +393,9 @@ export interface CameraController {
   /** Mira a lo largo de `dir` hacia `focal`, encuadrando un cubo de lado 2·radiusMm (spec §4.2). */
   lookAlong(dir: Vec3, focal: Vec3, radiusMm: number, move?: CameraMove): void;
   /** La cámara tal como está, para devolverla luego (F1-222: la foto del
-   *  informe encuadra la lesión y deja la vista como el profesional la tenía). */
+   *  informe encuadra la lesión y deja la vista como el profesional la tenía).
+   *  Dentro de la vista por el tubo es la de antes de entrar: la de dentro no
+   *  es una vista a la que volver. */
   getState(): CameraState | null;
   setState(s: CameraState, move?: CameraMove): void;
   /** Empieza (o sigue) el recorrido por dentro del vaso. */
@@ -378,6 +418,13 @@ export interface CameraController {
   /** Giro lento alrededor del foco (modo presentación); null lo para. Tocar
    *  el visor lo para y llama a `alParar`. Espera mientras haya un vuelo o un recorrido. */
   girar(gradosPorSegundo: number | null, alParar?: () => void): void;
+  /** Vista por el tubo del puerto tubular: la cámara va a `v` (puertoVista) con el
+   *  plano cercano en `v.cercaMm`, y se queda ahí: ni el ratón ni el foco
+   *  compartido la mueven. La primera llamada guarda la cámara que había y entra
+   *  volando; las siguientes (otra profundidad) van de golpe. null sale y vuelve
+   *  volando a la guardada. Si otra vista pedida a propósito (ENCUADRAR, la
+   *  lesión, el recorrido) se lleva la cámara, la vista termina y se llama a `alSalir`. */
+  porElTubo(v: CamaraTubo | null, alSalir?: () => void): void;
 }
 
 /** Lo que hace falta para devolver la cámara exactamente a donde estaba. */
@@ -544,6 +591,12 @@ export function MeshView({
   const camaraAntesRecorrido = useRef<CameraState | null>(null);
   // El giro lento del modo presentación.
   const giroRef = useRef<{ raf: number; alParar?: () => void } | null>(null);
+  // La vista por el tubo en curso: la cámara de antes de entrar y la pedida.
+  // Mientras no es null, nada más mueve la cámara ni recalcula su recorte.
+  const tuboRef = useRef<{ antes: CameraState; vista: CamaraTubo; alSalir?: () => void } | null>(null);
+  /** La escena se rehízo dentro de la vista por el tubo: la nueva arranca con la
+   *  cámara de antes de entrar (guardada en `savedCamera`), pida o no `preserveCamera`. */
+  const heredaCamara = useRef(false);
   // Set once the geometry is on screen; markers re-render at the new size.
   const [sceneDiagonal, setSceneDiagonal] = useState(0);
   const markerActors = useRef<vtkActor[]>([]);
@@ -559,6 +612,18 @@ export function MeshView({
   // Qué fichero tiene cargado ahora mismo cada capa CON NOMBRE. Una capa con
   // nombre puede cambiar de geometría sin reconstruir la escena.
   const loadedUrlById = useRef<Map<string, string>>(new Map());
+  // Los actores de las capas de entorno, por id (también están en `namedActors`).
+  // Se añaden cuando la escena ya cargó y encuadró (`escenaLista`): antes
+  // entrarían en el encuadre inicial y en la escala de las marcas.
+  const entornoActors = useRef<Map<string, vtkActor>>(new Map());
+  const escenaLista = useRef(false);
+  /** Una capa de entorno acaba de aparecer: el recorte de la cámara era el de
+   *  los vasos y la cortaría hasta el siguiente gesto. Dentro del vaso y por el
+   *  tubo el recorte lo pone a mano quien lleva la cámara: ahí no se toca. */
+  const abarcarEntorno = (h: Handles) => {
+    if (tuboRef.current || recorridoRef.current) return;
+    h.renderer.resetCameraClippingRange();
+  };
   // Las capas del último render: el cambio de geometría es asíncrono y, al
   // terminar, tiene que aplicar la matriz de ESE momento, no la de cuando
   // empezó la descarga (el arrastre pudo seguir mientras tanto).
@@ -823,15 +888,17 @@ export function MeshView({
   //
   // Una capa CON NOMBRE tampoco reconstruye la escena al cambiar de fichero:
   // su geometría se sustituye en sitio, más abajo. La regla y el porqué están
-  // en `sceneKeys.ts`, con su prueba.
+  // en `sceneKeys.ts`, con su prueba. Las capas de entorno no cuentan en `key`:
+  // tienen su propio efecto, que las pone y las quita sobre la escena que hay.
   const key = sceneKey(layers, focusUrl);
   const geoKey = geometryKey(layers);
+  const entornoKey = layers.filter(esDeEntorno).map((l) => `${l.id}=${l.url}`).join(";");
   const appearanceKey = layers.map((l) => `${l.id ?? l.url}|${l.color.join(",")}|${l.opacity ?? 1}`).join(";");
   const markerKey = markers.map((m) => `${m.pos.join(",")}|${m.color.join(",")}|${m.scale ?? 1}|${m.encima ? 1 : 0}`).join(";");
   const focusKey = focus ? `${focus.pos.join(",")}|${focus.color.join(",")}|${focus.radiusMm}` : "";
   const planeKey = planes.map((p) => p.corners.flat().join(",") + "|" + p.color.join(",")).join(";");
   const lineKey = lines
-    .map((l) => `${l.a.join(",")}-${l.b.join(",")}|${l.color.join(",")}|${l.radiusMm ?? ""}|${l.opacity ?? ""}|${l.scale ?? 1}|${l.beads === false ? 0 : 1}`)
+    .map((l) => `${l.a.join(",")}-${l.b.join(",")}|${l.color.join(",")}|${l.radiusMm ?? ""}|${l.opacity ?? ""}|${l.scale ?? 1}|${l.beads === false ? 0 : 1}|${l.tapas === false ? 0 : 1}`)
     .join(";");
   const handleKey = handleList
     .map((g) => `${g.id}|${g.kind}|${g.pos.join(",")}|${g.normal?.join(",") ?? ""}|${g.radiusMm}|${g.color.join(",")}|${g.lineTo?.join(",") ?? ""}`)
@@ -844,10 +911,11 @@ export function MeshView({
   // ── Scene: render window + mesh layers + surface picking ──────────────── #
   useEffect(() => {
     // Los mismos Map toda la vida del componente (nunca se reasignan).
-    const nombrados = namedActors.current, contornos = outlineActors.current;
+    const nombrados = namedActors.current, contornos = outlineActors.current, deEntorno = entornoActors.current;
     const idPorActor = handleIdByActor.current, tipoPorActor = handleKindByActor.current;
     const container = containerRef.current;
     if (!container) return;
+    escenaLista.current = false;
 
     const fsrw = vtkFullScreenRenderWindow.newInstance({
       container,
@@ -896,6 +964,8 @@ export function MeshView({
       dst.setViewAngle(src.getViewAngle());
       dst.setParallelProjection(src.getParallelProjection());
       dst.setParallelScale(src.getParallelScale());
+      // La vista por el tubo pone el ángulo en horizontal en una celda alta.
+      dst.setUseHorizontalViewAngle(src.getUseHorizontalViewAngle());
       // El recorte se ajusta a lo que la capa dibuja: el punto y las asas. Las
       // asas no cuentan para los límites (setUseBounds(false)), así que entran
       // aquí a mano; si no, un asa lejos del punto en profundidad quedaría
@@ -918,10 +988,17 @@ export function MeshView({
       fsrw, renderer, renderWindow, actors: [], actorByUrl: new Map(),
       overlay, focusActor, focusSphere, syncOverlay,
     };
+    const propios = handles.current;
     // La rejilla del visor mueve la escena entre la principal y una celda
     // lateral sin remontarla, así que el lienzo tiene que seguir a su celda
     // (y no tocarse con el recuadro a 0: ver followContainer).
-    const stopFollowing = followContainer(container, fsrw);
+    const stopFollowing = followContainer(container, fsrw, (r) => {
+      // Dentro de la vista por el tubo el lado del ángulo se eligió con la
+      // proporción de la celda al entrar: si cambia (se abre un panel, otra
+      // distribución), el círculo interior dejaría de medir el lado menor, que
+      // es lo que sigue dibujando la máscara. El recorte no se toca.
+      if (tuboRef.current) renderer.getActiveCamera().setUseHorizontalViewAngle(anguloEnHorizontal(r));
+    });
     // El navegador puede quitarle el contexto WebGL al lienzo (demasiados
     // abiertos, memoria de la GPU) y devolvérselo luego. Al recuperarlo,
     // vtk.js solo libera sus recursos (OpenGL/RenderWindow.restoreContext,
@@ -1028,15 +1105,46 @@ export function MeshView({
       const v = vueloRef.current;
       if (v) { cancelAnimationFrame(v.raf); vueloRef.current = null; }
     };
+    // ── Vista por el tubo (puerto tubular) ── #
+    /** Remate de la vista por el tubo: el recorte automático da el plano lejano
+     *  y el cercano se pone DESPUÉS, a la profundidad pedida. vtk.js no recalcula
+     *  el recorte al pintar; lo hacen el remate común, el interactor al girar o
+     *  acercar y el ensanche de «Cortes 3D», y los tres se apartan mientras dura
+     *  la vista (ver `mover`, `quietoEnTubo` y el efecto de los cortes). */
+    const rematarTubo = (h: Handles) => {
+      const t = tuboRef.current;
+      if (!t) { rematarComun(h); return; }
+      const cam = h.renderer.getActiveCamera();
+      h.renderer.resetCameraClippingRange();
+      const [, lejos] = cam.getClippingRange();
+      cam.setClippingRange(t.vista.cercaMm, Math.max(lejos, t.vista.cercaMm + 1));
+      h.renderer.updateLightsGeometryToFollowCamera();
+      h.renderWindow.render();
+    };
+    /** Otro movimiento se lleva la cámara: la vista por el tubo termina aquí, sin
+     *  volar a la de antes (ya va a otro sitio), y avisa a quien la pidió. El
+     *  ángulo de visión sí vuelve: un encuadre con los 60° del tubo se quedaría
+     *  en gran angular. */
+    const soltarTubo = (cam: Cam) => {
+      const t = tuboRef.current;
+      if (!t) return;
+      tuboRef.current = null;
+      cam.setViewAngle(t.antes.viewAngle);
+      cam.setUseHorizontalViewAngle(false);
+      t.alSalir?.();
+    };
     /** `colocar` deja la cámara en su sitio final sin pintar; `rematar` ajusta
      *  recorte y luces y pinta. Con `volar`, la cámara recorre el camino desde
      *  donde estaba (cameraFlight) y remata al llegar. Un vuelo nuevo, tocar el
-     *  visor o rehacer la escena paran el anterior allí donde iba. */
-    const mover = (colocar: (cam: Cam, h: Handles) => void, rematar: (h: Handles) => void, move?: CameraMove) => {
+     *  visor o rehacer la escena paran el anterior allí donde iba. `deTubo`: el
+     *  movimiento es de la propia vista por el tubo; cualquier otro la termina. */
+    const mover = (colocar: (cam: Cam, h: Handles) => void, rematar: (h: Handles) => void, move?: CameraMove, deTubo = false) => {
       pararVuelo();
       const h = handles.current; if (!h) return;
       const cam = h.renderer.getActiveCamera();
       const desde = leer(cam);
+      // Después de leer `desde`: así el vuelo de salida también lleva el ángulo de 60° al de antes.
+      if (!deTubo) soltarTubo(cam);
       colocar(cam, h);
       const hasta = leer(cam);
       const ms = move?.volar && !movimientoReducido() ? (move.ms ?? flightDurationMs(desde, hasta)) : 0;
@@ -1078,7 +1186,19 @@ export function MeshView({
     };
     const pararPorToque = () => {
       if (recorridoRef.current) return;   // dentro del vaso, tocar es mirar
+      if (tuboRef.current) return;        // por el tubo, tocar no hace nada: parar el vuelo de entrada dejaría la cámara a medio camino
       pararVuelo(); entradaViva.current?.fin(); barridoVivo.current?.fin(); pararGiro(true);
+    };
+    // Por el tubo la cámara va sobre el eje y la lleva el deslizador de
+    // profundidad. Girar, desplazar o acercar con el ratón la sacarían del tubo,
+    // y el interactor de vtk.js recalcula el recorte al terminar cada gesto: el
+    // plano cercano se perdería. Se cortan antes de que le lleguen. Con ellos se
+    // va también el clic de un marcado sobre la malla: por eso el store no deja
+    // que convivan (armar uno saca de la vista; ver `setPickMode` en planning).
+    const quietoEnTubo = (e: Event) => {
+      if (!tuboRef.current) return;
+      e.stopPropagation();
+      if (e.cancelable) e.preventDefault();
     };
     // ── Mandos del recorrido con el puntero ──
     // Arrastrar gira la mirada sin parar el recorrido ni salir de la línea; la
@@ -1205,6 +1325,8 @@ export function MeshView({
     container.addEventListener("wheel", pararPorToque, { capture: true, passive: true });
     container.addEventListener("pointerdown", bajarEnRecorrido, { capture: true });
     container.addEventListener("wheel", ruedaEnRecorrido, { capture: true, passive: false });
+    container.addEventListener("pointerdown", quietoEnTubo, { capture: true });
+    container.addEventListener("wheel", quietoEnTubo, { capture: true, passive: false });
     container.addEventListener("dblclick", dobleClicEnRecorrido, { capture: true });
 
     // Standard viewpoints. resetCamera() preserves the view direction and up
@@ -1228,7 +1350,13 @@ export function MeshView({
           cam.setPosition(dir[0], dir[1], dir[2]);
           cam.setViewUp(up[0], up[1], up[2]);
         }
+        // La piel y el hueso (capas de entorno) no dictan el encuadre: ENCUADRAR
+        // sigue encuadrando los vasos, no la cabeza entera. Se apartan solo
+        // mientras se encuadra; el remate recalcula el recorte con ellas dentro.
+        const entorno = [...entornoActors.current.values()];
+        for (const a of entorno) a.setUseBounds(false);
         h.renderer.resetCamera();
+        for (const a of entorno) a.setUseBounds(true);
       }, rematarComun, move);
     };
     // Centrar en un punto (vistas sincronizadas): el foco se desplaza y la
@@ -1242,6 +1370,9 @@ export function MeshView({
         // cámara sin acercarse.
         const va = vueloRef.current?.hasta.focalPoint;
         if (va && Math.hypot(va[0] - p[0], va[1] - p[1], va[2] - p[2]) < 1e-3) return;
+        // Por el tubo la cámara no sigue al foco: un clic en un corte para
+        // orientarse la sacaría del eje. Es una sincronía, no una vista pedida.
+        if (tuboRef.current) return;
         mover((cam) => {
           const f = cam.getFocalPoint(), pos = cam.getPosition();
           cam.setFocalPoint(p[0], p[1], p[2]);
@@ -1266,7 +1397,7 @@ export function MeshView({
       // guarda para devolverla (la foto del informe) quiere la vista pedida.
       getState: () => {
         const h = handles.current; if (!h) return null;
-        return vueloRef.current?.hasta ?? leer(h.renderer.getActiveCamera());
+        return tuboRef.current?.antes ?? vueloRef.current?.hasta ?? leer(h.renderer.getActiveCamera());
       },
       setState: (st: CameraState, move?: CameraMove) => {
         mover((cam) => escribir(cam, st), rematarComun, move);
@@ -1306,7 +1437,8 @@ export function MeshView({
         const h = handles.current; if (!h) return;
         const cam = h.renderer.getActiveCamera();
         // Solo al entrar: un salto dentro del mismo recorrido vuelve a llamar aquí.
-        if (!capasRecorrido.current) camaraAntesRecorrido.current = leer(cam);
+        // (Desde la vista por el tubo, la de antes de entrar en ella: `mover` la termina más abajo.)
+        if (!capasRecorrido.current) camaraAntesRecorrido.current = tuboRef.current?.antes ?? leer(cam);
         prepararCapasRecorrido(h, r.ocultar ?? [], r.opacas ?? [], r.marcar ?? []);
         // Dentro del vaso la pared está a un milímetro: el recorte automático
         // dejaría el plano cercano por delante de ella y se vería a través.
@@ -1425,8 +1557,8 @@ export function MeshView({
           if (previo !== null && ahora - previo < 1000 / GIRO_FPS) { este.raf = requestAnimationFrame(paso); return; }
           const dt = previo === null ? 0 : Math.min(100, ahora - previo);
           previo = ahora;
-          // Un vuelo o el recorrido mandan sobre la cámara: el giro espera.
-          if (dt > 0 && !vueloRef.current && !recorridoRef.current) {
+          // Un vuelo, el recorrido o la vista por el tubo mandan sobre la cámara: el giro espera.
+          if (dt > 0 && !vueloRef.current && !recorridoRef.current && !tuboRef.current) {
             const cam = h.renderer.getActiveCamera();
             cam.azimuth((gradosPorSegundo * dt) / 1000);
             cam.orthogonalizeViewUp();
@@ -1447,6 +1579,33 @@ export function MeshView({
         if (volverA) mover((cam) => escribir(cam, volverA), rematarComun, { volar: true, ms: ZAMBULLIDA_MS });
         else rematarComun(h);
       },
+      porElTubo: (v: CamaraTubo | null, alSalir?: () => void) => {
+        // El controlador de una escena ya rehecha no entra ni sale: la nueva
+        // aún no ha encuadrado, y su cámara de fábrica se guardaría como «la de
+        // antes». Quien lo usa recibe el controlador nuevo cuando está lista.
+        const h = handles.current;
+        if (!h || h !== propios) return;
+        if (!v) {
+          const t = tuboRef.current;
+          if (!t) return;
+          tuboRef.current = null;
+          mover((cam) => { escribir(cam, t.antes); cam.setUseHorizontalViewAngle(false); }, rematarComun, { volar: true }, true);
+          return;
+        }
+        if (recorridoRef.current) return;   // dentro del vaso manda el recorrido
+        const t = tuboRef.current;
+        // Si la cámara aún vuela, la de antes es a donde iba.
+        tuboRef.current = { antes: t?.antes ?? vueloRef.current?.hasta ?? leer(h.renderer.getActiveCamera()), vista: v, alSalir };
+        mover((cam) => {
+          cam.setPosition(...v.position);
+          cam.setFocalPoint(...v.focalPoint);
+          cam.setViewUp(...v.viewUp);
+          cam.setViewAngle(v.viewAngleDeg);
+          // El lado del ángulo, por la proporción de la celda; si cambia estando
+          // dentro, lo corrige el observador de tamaño (`followContainer`, arriba).
+          cam.setUseHorizontalViewAngle(anguloEnHorizontal(container.getBoundingClientRect()));
+        }, rematarTubo, t ? undefined : { volar: true }, true);
+      },
     };
 
     (async () => {
@@ -1455,6 +1614,7 @@ export function MeshView({
       layerMappers.current = [];
       loadedUrlById.current.clear();
       for (const layer of layers) {
+        if (esDeEntorno(layer)) continue;   // entran después, por su efecto: fuera del encuadre inicial
         try {
           let reader = vtkXMLPolyDataReader.newInstance();
           // El árbol con el mapa de calibre (`#calibre`) se lee de su copia con
@@ -1586,7 +1746,7 @@ export function MeshView({
           if (diag > 0) setSceneDiagonal(diag);
         }
         const cam = renderer.getActiveCamera();
-        if (preserveCameraRef.current && savedCamera.current) {
+        if ((preserveCameraRef.current || heredaCamara.current) && savedCamera.current) {
           // Live preview refresh: keep the user's current viewpoint.
           const s = savedCamera.current;
           cam.setPosition(s.position[0], s.position[1], s.position[2]);
@@ -1616,6 +1776,7 @@ export function MeshView({
         renderer.updateLightsGeometryToFollowCamera();
         encuadrada = true;
       }
+      heredaCamara.current = false;
       renderWindow.render();
       for (const [id, url] of loadedUrlById.current) onLayerLoadedRef.current?.(id, url);
       // Captura y cámara se publican cuando la escena ya está en pantalla, no
@@ -1624,7 +1785,10 @@ export function MeshView({
       registerCaptureRef.current?.(capture);
       registerCameraRef.current?.(controller);
       // La escena ya tiene actores: si mientras cargaba cambió el fichero de
-      // alguna capa con nombre, el efecto de abajo puede aplicarlo ahora.
+      // alguna capa con nombre, el efecto de abajo puede aplicarlo ahora. Y ya
+      // encuadró: las capas de entorno pueden entrar (sin nada cargado no hay
+      // cámara encuadrada ni escena que rodear).
+      escenaLista.current = anyGeometry;
       setSceneEpoch((n) => n + 1);
     })();
 
@@ -1636,7 +1800,12 @@ export function MeshView({
         // null puts the part back where the file has it.
         a.setUserMatrix(matrix as never);
       },
-      render: () => handles.current?.renderWindow.render(),
+      render: (abarcar) => {
+        const h = handles.current;
+        if (!h) return;
+        if (abarcar) abarcarEntorno(h);
+        h.renderWindow.render();
+      },
     });
 
     return () => {
@@ -1652,12 +1821,20 @@ export function MeshView({
       camaraAntesRecorrido.current = null;
       pararRecorrido("corte");
       capasRecorrido.current = null;
+      // Lo mismo desde la vista por el tubo, y aquí sin depender de
+      // `preserveCamera`: la escena nueva hereda la cámara de antes de entrar.
+      // No se avisa de la salida: quien pidió la vista vuelve a entrar con el
+      // controlador nuevo, o sale él si ya no toca (otro paso).
+      const antesDelTubo = tuboRef.current?.antes ?? null;
+      tuboRef.current = null;
       pararGiro(false);
       barridoVivo.current?.cortar();
       container.removeEventListener("pointerdown", pararPorToque, { capture: true });
       container.removeEventListener("wheel", pararPorToque, { capture: true });
       container.removeEventListener("pointerdown", bajarEnRecorrido, { capture: true });
       container.removeEventListener("wheel", ruedaEnRecorrido, { capture: true });
+      container.removeEventListener("pointerdown", quietoEnTubo, { capture: true });
+      container.removeEventListener("wheel", quietoEnTubo, { capture: true });
       container.removeEventListener("dblclick", dobleClicEnRecorrido, { capture: true });
       soltarMirada();
       stopFollowing();
@@ -1676,6 +1853,10 @@ export function MeshView({
       registerPartsRef.current?.(null);
       nombrados.clear();
       contornos.clear();
+      // Las de entorno se van con los demás actores; su efecto las vuelve a
+      // poner cuando la escena nueva haya cargado.
+      deEntorno.clear();
+      escenaLista.current = false;
       markerActors.current = [];
       markerEncimaActors.current = [];
       markerEncimaBounds.current = null;
@@ -1697,7 +1878,12 @@ export function MeshView({
         // seguidos con el servidor lento) deja la vista guardada de antes: la
         // suya aún era la de por defecto, y conservarla dejaba la cámara pegada
         // al punto compartido, como dentro del vaso.
-        if (!preserveCameraRef.current) {
+        if (antesDelTubo) {
+          savedCamera.current = { position: antesDelTubo.position, focalPoint: antesDelTubo.focalPoint, viewUp: antesDelTubo.viewUp, parallelScale: antesDelTubo.parallelScale };
+          heredaCamara.current = true;
+        } else if (heredaCamara.current) {
+          // Rehecha otra vez antes de terminar de cargar: la cámara heredada sigue esperando.
+        } else if (!preserveCameraRef.current) {
           savedCamera.current = null;
         } else if (encuadrada) {
           try {
@@ -1757,7 +1943,7 @@ export function MeshView({
   useEffect(() => {
     const h = handles.current;
     if (!h) return;
-    let changed = false;
+    let changed = false, aparece = false;
     for (const l of layers) {
       // Por nombre primero: una capa con nombre cambia de URL sin reconstruir
       // la escena, así que `actorByUrl` la tendría con la URL vieja.
@@ -1768,6 +1954,7 @@ export function MeshView({
         prop.setColor(...l.color);
         prop.setOpacity(l.opacity ?? 1);
       }
+      if (esDeEntorno(l) && verEntorno(actor, l.opacity ?? 1)) aparece = true;
       const outline = outlineActors.current.get(l.id ?? l.url);
       if (outline) {
         outline.getProperty().setColor(...l.color);
@@ -1775,9 +1962,90 @@ export function MeshView({
       }
       changed = true;
     }
+    if (aparece) abarcarEntorno(h);
     if (changed) h.renderWindow.render();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [appearanceKey]);
+
+  // ── Capas de entorno (la piel y el hueso de la TC): entran y salen en sitio ─ #
+  //
+  // Llegan segundos después de pedirlas, con la escena ya en uso: rehacerla
+  // recargaría el árbol (pantalla en negro), devolvería la cámara al encuadre
+  // inicial y cortaría el ensayo del clip, el recorrido o la vista por el tubo.
+  // Por eso no cuentan en `key` y sus actores se crean aquí, sobre la escena
+  // que hay y solo cuando ya encuadró.
+  //
+  // No se pinchan: tapan los vasos, y el clic del cuello, de un candidato, de
+  // una anotación o de la trayectoria tiene que caer en ellos. Sí cuentan para
+  // el recorte de la cámara (si no, la piel saldría cortada por delante y por
+  // detrás); ENCUADRAR las aparta mientras encuadra. Un cambio de fichero de
+  // una que ya está lo lleva el efecto de abajo, como el de cualquier capa
+  // con nombre.
+  useEffect(() => {
+    const h = handles.current;
+    if (!h || !escenaLista.current) return;     // aún cargando: vuelve con la época
+    const pedidas = new Map(layers.filter(esDeEntorno).map((l) => [l.id as string, l]));
+    let quitada = false;
+    for (const [id, actor] of entornoActors.current) {
+      if (pedidas.has(id)) continue;
+      h.renderer.removeActor(actor);
+      const i = h.actors.indexOf(actor);
+      if (i >= 0) h.actors.splice(i, 1);
+      entornoActors.current.delete(id);
+      namedActors.current.delete(id);
+      loadedUrlById.current.delete(id);
+      quitada = true;
+    }
+    if (quitada) h.renderWindow.render();
+    let cancelled = false;
+    (async () => {
+      for (const [id, l] of pedidas) {
+        if (entornoActors.current.has(id)) continue;
+        try {
+          const reader = vtkXMLPolyDataReader.newInstance();
+          await reader.setUrl(l.url, { binary: true });
+          // Otra escena u otro fichero mientras se leía: lo pone el efecto que venga.
+          if (cancelled || handles.current !== h) return;
+          const poly = reader.getOutputData();
+          if (!poly || poly.getNumberOfPoints() === 0) continue;
+          const mapper = vtkMapper.newInstance();
+          mapper.setInputData(poly);
+          mapper.setScalarVisibility(false);
+          const actor = vtkActor.newInstance();
+          actor.setMapper(mapper);
+          actor.setPickable(false);
+          // El color y la opacidad de AHORA: el deslizador pudo moverse mientras se leía.
+          const cur = latestLayers.current.find((x) => x.id === id) ?? l;
+          const prop = actor.getProperty();
+          prop.setColor(...cur.color);
+          prop.setOpacity(cur.opacity ?? 1);
+          prop.setInterpolationToPhong();
+          // Mate: un brillo sobre la piel translúcida se leería como otra superficie.
+          prop.setAmbient(0.15); prop.setDiffuse(0.85); prop.setSpecular(0.1); prop.setSpecularPower(12);
+          const seVe = (cur.opacity ?? 1) > 0;
+          actor.setVisibility(seVe);
+          // Nace ya en su sitio, como las demás capas con nombre: el efecto de
+          // la matriz corrió antes de que este actor existiera y no vuelve a
+          // correr hasta que la matriz cambie (el modelo del puerto se quedaría
+          // en el origen de su fichero).
+          if (cur.userMatrix) actor.setUserMatrix(toColumnMajor(cur.userMatrix) as never);
+          h.renderer.addActor(actor);
+          h.actors.push(actor);
+          entornoActors.current.set(id, actor);
+          namedActors.current.set(id, actor);
+          loadedUrlById.current.set(id, l.url);
+          if (seVe) abarcarEntorno(h);
+          h.renderWindow.render();
+          onLayerLoadedRef.current?.(id, l.url);
+        } catch (err) {
+          // Sin piel o sin hueso la escena sigue siendo la de siempre.
+          console.warn("MeshView: no se pudo cargar la capa de entorno", id, err);
+        }
+      }
+    })();
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [entornoKey, sceneEpoch]);
 
   // ── Geometría de una capa CON NOMBRE: se sustituye en el actor que ya está ─
   //    en escena. Es lo que permite que el saco se deforme durante el ensayo
@@ -1883,7 +2151,7 @@ export function MeshView({
       const lineSrc = vtkLineSource.newInstance({ point1: l.a, point2: l.b, resolution: 1 });
       const tube = vtkTubeFilter.newInstance({
         radius: l.radiusMm ?? rMarker * RULER_TUBE_RATIO * (l.scale ?? 1),
-        numberOfSides: l.radiusMm ? 24 : 10, capping: true,
+        numberOfSides: l.radiusMm ? 24 : 10, capping: l.tapas !== false,
       });
       tube.setInputConnection(lineSrc.getOutputPort());
       const mapper = vtkMapper.newInstance();
@@ -2057,6 +2325,9 @@ export function MeshView({
     const box = slicePlanes.image.getBounds();
     const widen = () => {
       if (!sliceActors.current) return;
+      // Por el tubo el plano cercano es el de la profundidad pedida: ensanchar
+      // el recorte aquí lo devolvería al de la escena en cada cambio de cámara.
+      if (tuboRef.current) return;
       const v = h.renderer.computeVisiblePropBounds();
       const b = isFinite(v[0]) && v[1] >= v[0]
         ? [Math.min(v[0], box[0]), Math.max(v[1], box[1]), Math.min(v[2], box[2]), Math.max(v[3], box[3]), Math.min(v[4], box[4]), Math.max(v[5], box[5])]

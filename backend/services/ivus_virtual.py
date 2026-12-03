@@ -563,7 +563,7 @@ def calcular_pullback(puntos: np.ndarray, radios: np.ndarray, arco: np.ndarray,
                       stent: vtk.vtkPolyData | None = None) -> Pullback:
     p = np.asarray(puntos, dtype=np.float64)
     if len(p) < 3:
-        raise ValueError("La línea central es demasiado corta para el IVUS virtual.")
+        raise ValueError("La línea central es demasiado corta para el SONAR.")
     t, u, v = marcos(p)
     fov = fov_para(np.asarray(radios, dtype=np.float64))
     pila, ventana = a_uint8(remuestrear(vol, espaciado, p, u, v, fov))

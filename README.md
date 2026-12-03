@@ -21,7 +21,7 @@
 | | |
 |---|---|
 | **Qué hace hoy** | El flujo completo de planificación en ocho pasos, registro de pacientes, archivo de estudios, sesiones que se retoman, roles y una cadena de auditoría a prueba de manipulación |
-| **Novedades de noviembre de 2026** | Luz que queda tras el clip, porosidad del flow diverter y despliegue en tres clics, métricas de sección en el IVUS, cuello con todo el detalle, curvatura del vaso portador y un filtro de cerebro para el detector |
+| **Novedades de noviembre de 2026** | Luz que queda tras el clip, porosidad del flow diverter y despliegue en tres clics, métricas de sección en el SONAR, cuello con todo el detalle, curvatura del vaso portador y un filtro de cerebro para el detector |
 | **En desarrollo** | Un detector de aneurismas con IA y un modelo de vasos que separa arterias de venas, entrenados con datasets públicos: ver [Hoja de ruta de IA](#hoja-de-ruta-de-ia-detector-y-modelo-de-vasos) |
 
 ---
@@ -112,7 +112,7 @@ Al 20 de noviembre de 2026.
 |---|---|
 | Clipaje | Porcentaje de luz que queda en la arteria madre y en sus ramas tras el clip, con secciones sobre la línea central |
 | Flow diverters | Cobertura metálica, porosidad y poros/mm² en el cuello a partir del trenzado del catálogo, longitud desplegada en ese vaso y despliegue en tres clics (proximal, distal y saco) |
-| IVUS virtual | Diámetro por perímetro, diámetro inscrito y circularidad por sección, con un gráfico de secciones que mueve la cámara |
+| SONAR (antes «IVUS virtual») | Diámetro por perímetro, diámetro inscrito y circularidad por sección, con un gráfico de secciones que mueve la cámara |
 | Malla | «Ver el cuello con todo el detalle» rehace una esfera de 10 mm con menos desenfoque y sin decimar, para conservar los orígenes de ramas finas |
 | Línea central | Curvatura y torsión medias del vaso portador sobre la línea suavizada; un fantoma sintético de tubos vigila la extracción como prueba de regresión |
 | Informe | Dice el tamaño de vóxel con el que se tomó cada medida; ningún índice sin validar se presenta como predicción |
@@ -553,6 +553,8 @@ Qué hace cada control y cuándo usarlo. Lo que no está aquí no existe.
 | REFERENCIAS ●/○ | Líneas de referencia en el 3D: rectángulos de los cortes, sus cruces y el teñido de la malla | Para situar un corte en el árbol |
 | CALOR ●/○ | Mapa de calor del clip sobre la malla | En el paso de dispositivos |
 | TEXTOS ▸ COMPLETO · ESENCIAL · LIMPIO (H) | Cuánto texto se pinta sobre la imagen; limpio deja lateralidad y escala | Limpio para capturas y presentaciones |
+| CAPAS ▾ | Qué se ve en el 3D: marcas del cuello, medidas, línea central, saco y dispositivos; en ámbar, cuántas hay ocultas. Solo cambia lo que se ve | Al presentar: primero la anatomía, luego las medidas y los dispositivos |
+| CAPAS ▾ · Cabeza | Deslizador piel → hueso → solo vasos: la piel y el cráneo de la TC, translúcidos, alrededor de los vasos (ver [más abajo](#cabeza-la-piel-y-el-cráneo-alrededor-de-los-vasos-solo-tc)) | Enseñar por dónde entra un abordaje o el puerto tubular; solo en TC |
 | ? | Hoja de atajos | — |
 
 ### Celda 3D (malla)
@@ -607,6 +609,17 @@ Qué hace cada control y cuándo usarlo. Lo que no está aquí no existe.
 
 La captura y la grabación están en la barra superior (y en ⌘K / Ctrl+K); no tienen tecla propia. Las anotaciones están en la columna derecha, en cualquier paso, y entran en el informe PDF.
 
+### Cabeza: la piel y el cráneo alrededor de los vasos (solo TC)
+
+Los vasos, la trayectoria de abordaje y el puerto tubular se dibujaban flotando: faltaba la cabeza que atraviesan. En una TC, el deslizador **Cabeza** de «CAPAS ▾» la enseña como dos superficies translúcidas en el 3D. Recorre piel → hueso → solo vasos: a la izquierda la piel (al 50 %) con el hueso debajo (25 %), a mitad solo el hueso (35 %), y a la derecha solo los vasos, que es donde empieza y como se veía siempre.
+
+- **Cuándo se calculan.** El servidor saca las dos superficies de la TC (`GET /api/head/{sid}`) la primera vez que se baja el deslizador; tarda unos segundos y mientras tanto el control dice «calculando…». Después se reutilizan. Cambiar de serie, preprocesar el volumen o abrir otro estudio las tira y devuelve el deslizador a «solo vasos».
+- **Es contexto, no una medida.** No cambian ninguna cifra, no entran en el plan ni en el informe (la foto 3D del informe se toma sin ellas, estén como estén). Lo que no se guarda con la sesión es la posición del deslizador: al reanudar vuelve a «solo vasos». Las dos mallas sí: viven en la carpeta de mallas de la sesión, «Guardar progreso» se las lleva con ella y al reanudar se reutilizan sin volver a calcularlas. No se pueden pinchar: un clic de marcado (cuello, candidato, anotación, trayectoria) cae en el vaso que tapan. Tampoco cambian lo que encuadran ENCUADRAR, las vistas estándar ni LESIÓN. Sí salen en las capturas y grabaciones de la barra superior.
+- **Solo en TC.** En angiografía rotacional y en RM la imagen no contiene piel ni cráneo: el deslizador está apagado y lo dice. También está apagado sin malla 3D de los vasos, porque se ven alrededor de ella.
+- **No es una segmentación de hueso.** El hueso y el contraste comparten intensidad: el cráneo sale por umbral, pico de hueso cortical y pieza mayor, y puede arrastrar algún tramo de arteria gruesa pegada a la base. Si la imagen no llega al borde de la cabeza puede faltar la piel (o el hueso); el control dice cuál falta y enseña la otra.
+- **La piel es la cara del paciente.** Una captura o un vídeo con la piel encendida puede identificarlo. La superficie se saca a resolución gruesa (3 mm) y suavizada, pero sigue siendo una cara: antes de compartir una captura fuera del equipo, lleva el deslizador a «hueso» o a «solo vasos». Por eso una sesión guardada también la contiene: si la piel llegó a calcularse, su malla va en la carpeta de mallas que «Guardar progreso» copia, esté como esté el deslizador.
+- **Vista por el tubo.** Dentro de ella no se pintan (taparían lo que se mira por el tubo); vuelven al salir. El puerto atraviesa el cráneo a la vista: no se abre un agujero donde pasa.
+
 ---
 
 ## Environment Variables
@@ -635,6 +648,7 @@ The server runs out of the box with sensible defaults.
 | `CLIP_ORDERS_ROOT` | `backend/clip_orders` | Clip orders and workshops |
 | `CLIP_LIBRARY_ROOT` | `backend/clip_library` | Private clip library |
 | `NAVARRO_ROOT` | repo's `NAVARRO™ - Variantes/` | CAD of the NAVARRO™ clip series |
+| `PUERTO_MODELOS_ROOT` | repo's `modelos_puerto/` | Tubular port models (STL files, outside git); missing or empty means no catalogue and the generic cylinder |
 | `PROSPECTIVE_ALLOW_MULTI_PROCESS` | off | `1` lets several server processes share the data folder (tests only) |
 | `PROSPECTIVE_ARCHIVOS_DICOM` | found upwards | The real studies used by the regression tests |
 | `PROSPECTIVE_ALLOW_DEFAULT_ADMIN_PASSWORD` | off | `1` seeds `admin` / `admin123` and skips the forced change (tests, local dev only) |
@@ -1885,6 +1899,57 @@ it. And the corridor is no longer drawn as a ruler line but as the **volume it
 is** — a translucent 5 mm tube — because what the video has to show is the clip
 and its applier coming down a space they have to fit through.
 
+**«Alinear con el abordaje» (optional).** The pose of a clip is position, normal
+and roll, and nothing in it read the trajectory: the starting roll leaves the
+blades along the parent artery, so with a corridor marked the shaft could point
+anywhere, and in the rehearsal the clip came down «sideways». With Entrada and
+Diana both marked, the selected clip's row in Clips › Colocar now carries
+«Alinear con el abordaje». It asks `POST /api/clips/align` for the roll that
+turns the shaft towards the corridor entry and writes it the same way typing
+«Rot°» does, so the usual re-placement follows. Under the button it says what
+the roll could not close — «Mango a 12° del corredor», the angle left between
+the shaft and the entry, which a different bend or opening the field would have
+to absorb — or, when no roll helps (the corridor arrives along the neck normal,
+the shaft of that piece leaves along it, the entry sits on the clip, or the
+piece has no shaft to measure), the reason, and the clip stays as it was. The server **measures** the shaft on the piece's
+mesh, because it does not leave on the same side in every family.
+
+What it does not do: it only changes the roll (the blades stay across the neck;
+no tilt, no other piece); it never runs on its own — marking or moving the
+trajectory does not move a placed clip; and **it does not check that the applier
+fits down the corridor**. Without a trajectory the button is not there and
+placing a clip works exactly as before: the trajectory is never a prerequisite.
+The figure is for that pose and that entry, so it disappears when either moves.
+A roll typed outside ±180° is sent wrapped (200° is −160°), since the route
+rejects anything else.
+
+**The rehearsal follows the marked corridor.** It used to run in a straight line
+from the entry to the clip, which for a clip off the corridor axis — the usual
+case: the target is marked on the aneurysm, the clip sits on the neck — cut
+diagonally through the drawn tube. With Entrada and Diana marked it is now two
+legs (`recorridoEnsayo.ts`): down the corridor axis to the foot of the clip —
+the point of the entry→target segment closest to it, clamped to the segment —
+and from there across to the neck, with the final orientation all the way. The
+card names the leg («Entrando por el corredor», «Del corredor al cuello»,
+«Cerrando sobre el cuello»). The travel lasts 2.4 s up to 24 mm and then grows
+with the path at 10 mm/s, capped at 5 s, plus 1 s for the close: a 60 mm
+corridor in the old fixed 2.4 s went by too fast to see. With the default
+corridor (no trajectory, or only one of the two points) nothing changes:
+straight line, 2.4 s, and the card says «corredor por defecto».
+
+A prepared rehearsal no longer outlives the trajectory it was prepared with:
+marking, moving or clearing Entrada or Diana drops it back to «Preparar ensayo»
+and says why. Aligning with a rehearsal prepared drops it too, since the three
+rehearsal parts are shown *instead of* the placed clip and would keep the old
+roll. With no clip placed, the rehearsal now uses the roll a new clip is born
+with (blades along the parent artery) rather than 0.
+
+**To get the video of the run:** mark Entrada and Diana, place the clip, align it
+if wanted, «Preparar ensayo», then «● Grabar» in the top bar, «Reproducir», and
+stop the recording when the jaw has closed. The recording is what the viewer
+shows, so the corridor tube is in it as long as it is drawn. It is a picture of
+the planned manoeuvre, not a simulation: nothing in it says the path is free.
+
 ### «Can you simulate how the aneurysm deforms?» — half of it, honestly
 
 The clinical direction asked for a simulation of the sac deforming as the jaw
@@ -2534,7 +2599,11 @@ and the dim and «DESFASADO» last until the new heat map arrives, not just the
 plan. The handles act on the clip selected in the «Clips colocados» list, or on
 the last one placed, and the rehearsal («Preparar ensayo») ends on that clip's
 pose as it was left by hand (position, tilt and roll); with no clip placed it
-uses the neck centre. There is no click-to-select on the clip body: the 3D view
+uses the neck centre, untilted, with the roll a new clip starts with. With
+Entrada and Diana marked, that same row offers «Alinear con el abordaje», which
+turns the clip about its normal so the shaft faces the corridor entry (see «The
+corridor picks the piece, and the rehearsal shows the corridor»); it changes
+«Rot°» and nothing else. There is no click-to-select on the clip body: the 3D view
 only picks surfaces while a pick mode is active. With several clips baked into
 one mesh, the delta matrix moves the whole mesh until the new plan arrives.
 
@@ -2594,6 +2663,42 @@ carries the numbers, a drawn diagram and no patient data (code, series UID,
 modality and spacing only); it is one page, plus the full list of crossed
 vessels on the next one when there are more than four.
 
+«Vista por el tubo» (view down the tube), next to «Look along the axis», puts
+the 3D camera on the axis, looking from the entrance to the mouth, as through
+the tube. The camera has a 60° field of view and its near plane sits at the
+depth of the slider, so nothing before that depth is drawn and the inner
+circle of the tube at that depth spans the shorter side of the cell; outside
+that circle the cell is darkened. A line at the top centre of the cell reads
+«POR EL TUBO · 23 mm de 73 mm · Ø int. 13,5 mm» (below the marking prompt when
+there is one; at the bottom the step bar covered it), and the column of 3D
+toggles on the left is hidden while the view lasts. There is a single depth,
+kept in the store (`profundidadPuerto`) and shared with «Look along the axis»:
+the same slider moves whichever of the two views is on, since both take the
+scene cell, here from A to B only (no dock stretch, no margin past the mouth);
+each view clamps it to its own range, and leaving one for the other, or
+folding the panel, keeps it. Inside the view the tube is drawn without end caps
+and without the A, B and C markers and letters, which would sit on what is
+being looked at, and its wall is almost opaque (85 %, against 30 % in the
+normal scene): with a translucent wall everything outside the tube showed
+through it, tinted lime, and nothing said what was inside the lumen. What is
+seen is what lies inside the tube and beyond the mouth; the point of minimum
+clearance keeps its marker. The skin and skull layers and the real port model
+are not drawn inside it. The mouse does not turn or zoom the scene while it
+lasts, and the shared focus point of the slices does not move the camera. A
+marking on the 3D mesh and this view do not coexist, because the click would
+not reach the mesh: arming one (neck, centreline, an annotation on the mesh)
+leaves the view, and entering with one armed disarms it. A and B of the port,
+which are marked on a slice, do not leave it. Esc or the same button leave it
+and the camera flies back to where it was (with a marking armed, the first Esc
+cancels the marking). Removing the port, losing A or B, changing step, session
+or main view and switching the scene to the oblique cut leave it too. Asking
+for any other camera view (fit, standard views, the lesion, the approach, the
+walk inside the vessel) ends it and the camera goes there instead. The scene
+photo of the report is never taken from inside: the view is left first, at
+once and without the flight. It needs the vessel mesh, because it is a view of
+the 3D scene; without one the button is disabled and says so. It is a view,
+not part of the plan: nothing is saved and nothing is measured.
+
 It is a panel on the right, next to Annotations, available in every step once a
 study is loaded; it does not need an aneurysm. A and B are marked with a click
 on a slice (a click in a slice arms the next point; it does not create an
@@ -2607,7 +2712,8 @@ removing it, mark the session as having unsaved changes, as the trajectory
 does (measuring the same plan again does not): the port is stored at once in
 the live session, but a saved session is a snapshot that only takes it with
 «Guardar progreso». The «Ficha PDF» button is enabled only while the figures on
-screen belong to the plan as written.
+screen belong to the plan as written and that plan, model and roll included,
+is the one the server has.
 
 | Value | Default | Range |
 |---|---|---|
@@ -2616,7 +2722,9 @@ screen belong to the plan as written.
 | Distance A to C | proposed from the bone (CT only) | 0 to 80 mm |
 
 These are generic placeholders, not the dimensions of any real device, and the
-panel labels them «generic · provisional». The outer diameter is the inner one
+panel labels them «genérico · provisional» (with a port model chosen, see
+below, that label carries the name of the model instead). The outer diameter
+is the inner one
 plus two walls; A and B must be at least 1 mm apart. On CT the dock is proposed
 where the axis leaves the skull: walking outwards from A in 0.5 mm steps, up to
 80 mm, the last voxel at or above 300 HU before 3 mm in a row of air. There is
@@ -2625,6 +2733,92 @@ not leave the head within 80 mm or if it meets no bone; then the distance is
 typed by hand. Until it has a value the port is the cylinder from A to B. A
 proposed distance is labelled «estimado sobre el hueso de la TC» (estimated on
 the CT bone) beside the field and in the sheet; a typed one is not.
+
+**Port models.** Besides the generic cylinder, the server can hand out the mesh
+of a real port to draw in its place. The models are STL files read from a
+folder that is not in git (`PUERTO_MODELOS_ROOT`, by default `modelos_puerto/`
+at the repository root); with no folder, or an empty one, there is no catalogue
+and nothing else changes. The files follow one convention: millimetres, the
+tube along Y with the tip at the lowest y, centred on x = z = 0, and the major
+axis of the oval on X. Each mesh is served in a canonical frame, with the origin
+at the centre of the tip section, +Z along the tube from the tip towards the
+head and +X on the major axis of the oval (right-handed, a rotation of the
+file and not a mirror image), and comes with what was measured on it: the outer
+section of the tip (taken 2 mm in, past its rounded edge), the length from the
+tip to the top of the head and the length of the tube, up to the first abrupt
+step in width. A file that does not follow the convention is listed with the
+reason and its mesh is not served. The chosen model and its roll about the axis
+are saved with the plan, and the PDF sheet names them while the model is still
+in the catalogue. **They do not enter the measurement**: clearance and crossed
+vessels are still those of the cylinder, a cylinder as wide as the tip, and the
+model widens towards the head, which is not measured. Changing only the model
+or the roll keeps the measurement already made and counts as a new revision.
+
+**Choosing the model and its roll.** When the catalogue is not empty the panel
+shows «Modelo»: «Genérico» plus the models, with a file that does not follow
+the convention listed but disabled and its reason as the tooltip. With a model
+chosen it also shows «Giro», a slider from 0 to 359° about the axis, because
+the lumen is oval and the connectors face one side. Roll 0 has no anatomical
+meaning (it is where the shortest rotation that takes the mesh's +Z onto the
+axis leaves the piece); it is set by eye. With a model chosen and A and B
+marked, the 3D view draws the real piece instead of the translucent cylinder:
+the tip on the mouth (B) and the tube towards the entrance (A), in the port's
+lime and almost opaque (90 %), so it reads as a solid object and the vessels
+inside still show through. A, B and C keep their letters and the dock and
+mouth rings stay; the mouth ring is the section of the cylinder that is
+measured. The piece is a scene layer placed with a matrix
+(`vtk/puertoModelo.ts`): moving A or B or turning the roll moves it without
+downloading the mesh again or rebuilding the scene, a marking click goes
+through it to the vessels it wraps, and it does not drive the framing. The
+slices keep drawing the section of the cylinder, and inside «Vista por el
+tubo» the piece is not drawn (it would cover the view); the tunnel of the
+cylinder is. The scene photo of the report does not carry the piece either:
+almost opaque, it would cover the lesion next to the mouth, so for the photo
+the port is the translucent cylinder (30 %, with its letters and rings), with
+or without a rehearsal under way, and the piece comes back afterwards where it
+was, also if the capture fails. It is the same photo mode that turns the
+«Cabeza» layers off; captures and recordings from the top bar are not
+affected and show the piece as it is seen. Under the selector the panel says
+whether the tube reaches, by
+comparing the marked depth (A to B) with the tube length of the model:
+«Profundidad 73,3 mm: este tubo mide 70 mm, se queda 3,3 mm corto», or
+«alcanza, sobran 6,7 mm». It is a subtraction, not a check that the port fits.
+A fixed note under it says what the paragraph above says: the measurement uses
+a cylinder as wide as the tip, and the model widens towards the head, which is
+not measured. The cylinder is still the one of the «Ø interior» and «Pared»
+fields, which choosing a model does not change. Changing only the model or the
+roll saves the plan after the same pause as any other change and leaves the
+figures on screen, since the cylinder has not changed. A saved model that the
+catalogue does not serve (removed, no longer valid, or a server without the
+models folder) is drawn as the generic cylinder and the panel says so in one
+line; the plan keeps naming it until another model is chosen, so opening the
+session on a server without the folder does not lose it.
+
+**«Ensayar colocación» (placement rehearsal).** With a model chosen, A and B
+marked and the piece in the 3D scene, the panel offers a rehearsal with the
+controls of the clip rehearsal («Momento de la maniobra», «Reproducir» /
+«Pausar» / «Repetir», «Al inicio», «Salir del ensayo»). The piece travels along
+the axis from outside the head to its place: it starts with the tip 80 mm
+before A and ends with the tip on B, with its final orientation all the way
+and the ease-out of the clip rehearsal. The run lasts its length at 20 mm/s,
+between 4 and 8 s (5.5, 6.5 and 7.5 s for a depth of 30, 50 and 70 mm). Like
+the clip rehearsal it writes the actor's matrix directly, not React state, and
+it refits the camera clipping range as it goes, so a piece that starts outside
+everything that was in the scene is not cut off. The «Cabeza» layers stay as
+the user has them: with the skin or the bone on, the piece is seen going in
+through the skull (it passes through the surface; no hole is cut). The
+rehearsal is dropped, back to «Ensayar colocación» with the piece in its
+place, when A, B, the model or the roll change (and the block says so), on
+removing the port, on entering «Vista por el tubo», on changing session, on
+folding the panel and when the 3D scene is rebuilt or hidden. With the generic
+cylinder there is no rehearsal: the cylinder is a line drawn in the scene, not
+a layer that a matrix can move. **To get the video:** choose the model, mark A
+and B, lower «Cabeza» in the layers control if wanted, «Ensayar colocación»,
+then «● Grabar» in the top bar, «Reproducir», and stop the recording when the
+piece is in place. There is no recording button in the panel; the block says
+where it is. The recording is what the viewer shows. It is a picture of the
+planned placement, not a simulation: nothing in it deforms tissue or says the
+path is free, and nothing of it is saved.
 
 The tool gives **no verdict and no traffic light**, only measured figures. The
 clearance is reported as intersection, contact or separation against the mesh
@@ -2640,7 +2834,8 @@ the same, and that save proposes a bone-derived dock again. Loading another
 series drops both, since A and B meant nothing on the other image.
 
 Limits. It is **not a device and not a drawing to manufacture from**, and it is
-not clinically validated. The port is a generic round cylinder. Crossings are
+not clinically validated. The port that is measured is a generic round
+cylinder, also when a model is drawn in its place. Crossings are
 detected from the mesh vertices, so a vessel thinner than the mesh triangles
 can go undetected, which is why the mesh resolution is shown with the figure.
 A crossing whose calibre comes out below half that resolution is a mesh fragment,
@@ -2648,8 +2843,15 @@ not a measured vessel: it counts in the total, and the panel lists it apart
 («sin calibre medible», with its depth) instead of giving it a calibre figure.
 Distances come from the pre-operative image and the brain shifts when the skull
 is opened. There is no tumour MRI, no CT–MRI overlay and no oval section.
-The cylinder in the 3D view needs the vessel mesh: without a segmentation the
-port is seen only in the slices, and the panel says so. An air sinus or
+The view down the tube is a pinhole camera on a straight axis, not an
+endoscope or a microscope model: no optics, no light cone, no instruments in
+the tube, and «up» is the cranial axis of the volume projected on the view
+(the +y axis when the tube is within 10° of vertical), not the surgeon's
+position at the table.
+The cylinder in the 3D view, and the model drawn in its place, need the vessel
+mesh: without a segmentation the port is seen only in the slices, and the panel
+says so. The placement rehearsal moves a rigid piece along a straight line: it
+does not deform tissue, cut the skull or check that anything is in the way. An air sinus or
 mastoid cell of 3 mm or more on the axis stops the bone
 search early, so the proposed dock can fall short of the outer face of the
 skull. The clearance is measured from the dock to the mouth, so if the vessel
@@ -2658,8 +2860,11 @@ depth (between C and A).
 
 Pinned by `test_puerto.py`, `test_puerto_acople.py`, `test_puerto_vasos.py`,
 `test_puerto_api.py`, `test_puerto_ficha.py`, `test_puerto_invalidacion.py`,
+`test_puerto_modelos.py`,
 `puerto.test.ts`, `puertoEscena.test.ts`, `puertoModo.test.ts`,
-`HudPuerto.test.tsx` and `PortPanel.test.tsx`.
+`puertoVista.test.ts`, `puertoModelo.test.ts`, `useModelosPuerto.test.tsx`,
+`HudPuerto.test.tsx`, `HudTubo.test.tsx`, `MeshView.tubo.test.tsx`,
+`MeshView.entorno.test.tsx` and `PortPanel.test.tsx`.
 
 ### What this is not
 
@@ -3146,6 +3351,7 @@ answer 429 until the oldest expires (`services/login_throttle.py`).
 | `POST` | `/api/clips/manufacture/{sid}` | STL of the clip this case would need |
 | `POST` | `/api/clips/navarro/{sid}` | Build a NAVARRO™ clip at any jaw length (drawn or stretched) |
 | `POST` | `/api/clips/animation/{sid}` | Body + blades, hinge and approach run, to rehearse the placement |
+| `POST` | `/api/clips/align` | Roll that turns a placed clip's shaft towards the corridor entry, and the angle it cannot close; places and saves nothing |
 | `POST` | `/api/clips/plan` | Places the geometry that was recommended, by structured clip id |
 | `GET` `POST` | `/api/clip-library` | Institutional clip store · import (admin) |
 | `POST` | `/api/clip-library/measure` | Measure a mesh to pre-fill the import form (admin) |
@@ -3169,6 +3375,9 @@ answer 429 until the oldest expires (`services/login_throttle.py`).
 | `GET` `POST` `DELETE` | `/api/port/{sid}` | Tubular port: the plan, its last measurement and revision · save and measure · remove |
 | `POST` | `/api/port/{sid}/proponer-acople` | Tubular port: A-to-C distance where the axis leaves the bone (CT only) |
 | `GET` | `/api/port/{sid}/ficha` | Tubular port: PDF dimension sheet (one page, plus the full list of crossed vessels when there are more than four), no patient data |
+| `GET` | `/api/port/models` | Tubular port: the models in the models folder, with the figures measured on each mesh (an empty list without the folder) |
+| `GET` | `/api/port/models/{model_id}/mesh` | Tubular port: the mesh of one model in the canonical frame (VTP with normals); `404` for an unknown id, `409` for a file that does not follow the convention |
+| `GET` | `/api/head/{sid}` | Skin and skull surfaces of a CT for the 3D view («Cabeza» slider): computed on first request, reused until the volume changes; `available: false` with the reason outside CT. Context only, never measured |
 
 **WEB sizing** («WEB» tab). From the isolated sac and the neck plane it
 measures the average width (mean of the widest and narrowest caliper in the

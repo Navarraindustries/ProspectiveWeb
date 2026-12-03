@@ -8,7 +8,7 @@
    dejaba al ensayo sin las asas de sus piezas. */
 import { describe, expect, it } from "vitest";
 
-import { geometryKey, sceneKey, type KeyedLayer } from "./sceneKeys";
+import { esDeEntorno, geometryKey, sceneKey, type KeyedLayer } from "./sceneKeys";
 
 const arbol: KeyedLayer = { url: "/data/vessel_tree.vtp" };
 const saco = (n: number): KeyedLayer => ({ url: `/data/anim_sac_${n}.vtp`, id: "sac" });
@@ -49,5 +49,24 @@ describe("cuándo se reconstruye la escena", () => {
     const a = sceneKey([arbol, saco(1)], "/data/anim_sac_1.vtp");
     const b = sceneKey([arbol, saco(1)], null);
     expect(a).not.toBe(b);
+  });
+
+  it("una capa de entorno (la piel, el hueso) entra, sale y cambia de fichero sin reconstruirla", () => {
+    // Llegan segundos después de pedirlas, con la escena en uso: reconstruir
+    // devolvería la cámara al encuadre inicial y cortaría el ensayo del clip.
+    const piel = (v: number): KeyedLayer => ({ url: `/data/head_skin.vtp?v=${v}`, id: "cabeza-piel", entorno: true });
+    const hueso: KeyedLayer = { url: "/data/head_bone.vtp?v=1", id: "cabeza-hueso", entorno: true };
+    const sin = sceneKey([arbol, saco(1)]);
+    expect(sceneKey([arbol, saco(1), hueso, piel(1)])).toBe(sin);
+    expect(sceneKey([arbol, saco(1), piel(2)])).toBe(sin);
+    // Pero su geometría sí se sigue: es la clave que las carga y las cambia en sitio.
+    expect(geometryKey([arbol, piel(1)])).not.toBe(geometryKey([arbol]));
+    expect(geometryKey([arbol, piel(1)])).not.toBe(geometryKey([arbol, piel(2)]));
+  });
+
+  it("sin nombre no hay actor que seguir: una capa de entorno sin `id` es una capa más", () => {
+    const suelta: KeyedLayer = { url: "/data/head_skin.vtp", entorno: true };
+    expect(esDeEntorno(suelta)).toBe(false);
+    expect(sceneKey([arbol, suelta])).not.toBe(sceneKey([arbol]));
   });
 });

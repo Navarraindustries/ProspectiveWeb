@@ -24,6 +24,7 @@ from models.clips import (
     ClipAlignRequest,
     ClipAlignResult,
     ClipAnimationResult,
+    ClipPathHit,
     ClipCandidateOut,
     ClipCaseOut,
     ClipCriterion,
@@ -1244,7 +1245,14 @@ def clip_animation(
         from services.segmentation import write_vtp
 
         local = _clip_geometry_for(pl.clip_id, meshes_dir)
-        body, blade_a, blade_b, geom = split_blades(local)
+        # Las piezas del catálogo cumplen el marco de diseño (hojas por X,
+        # apertura en Y): leído de la malla, en las acodadas cortas y las
+        # fenestradas abría las hojas fuera de su plano. Una importada
+        # (`custom:N`) no lo garantiza y se mide.
+        importada = pl.clip_id.startswith("custom:")
+        hoja = spec.blade_length_mm if spec is not None else _jaw_from_id(pl.clip_id)
+        body, blade_a, blade_b, geom = split_blades(
+            local, marco_de_diseno=not importada, hoja_mm=None if importada else hoja)
     except HTTPException:
         raise
     except Exception as exc:  # noqa: BLE001
@@ -1339,8 +1347,10 @@ def clip_animation(
         except Exception as exc:  # noqa: BLE001 — un dibujo no hunde el ensayo
             logger.warning("Sac constriction frames skipped: %s", exc)
 
-    logger.info("Clip animation — session=%s clip=%s swing=%.1f marked_path=%s frames=%d",
-                session_id, pl.clip_id, swing, marked, len(sac_frames))
+    camino = _recorrido_del_ensayo(session_id, local, geom, swing, pl, normal, entry, target, marked)
+    logger.info("Clip animation — session=%s clip=%s swing=%.1f marked_path=%s frames=%d "
+                "path=%.1f mm checked=%s hits=%d", session_id, pl.clip_id, swing, marked,
+                len(sac_frames), camino.largo_mm, camino.comprobado, len(camino.tramos))
     return ClipAnimationResult(
         body_url=names["body"], blade_a_url=names["blade_a"], blade_b_url=names["blade_b"],
         hinge=Position3D(x=hinge[0], y=hinge[1], z=hinge[2]),
@@ -1358,7 +1368,78 @@ def clip_animation(
         clip_name=spec.name if spec is not None else pl.clip_id,
         sac_frames=sac_frames,
         sac_frames_note=sac_note,
+        path=[Position3D(x=float(q[0]), y=float(q[1]), z=float(q[2])) for q in camino.puntos],
+        path_length_mm=round(camino.largo_mm, 2),
+        path_checked=camino.comprobado,
+        path_hits=[ClipPathHit(from_mm=round(t.desde_mm, 1), to_mm=round(t.hasta_mm, 1))
+                   for t in camino.tramos],
+        path_note=camino.nota,
     )
+
+
+@_dataclass(frozen=True)
+class CaminoDelEnsayo:
+    puntos: list
+    largo_mm: float
+    comprobado: bool
+    tramos: list
+    nota: str = ""
+
+
+def _recorrido_del_ensayo(session_id: str, local, geom: dict, swing: float, pl, normal,
+                          entry, target, marked: bool) -> CaminoDelEnsayo:
+    """Por dónde va el clip en el ensayo y si entra en algún vaso por el camino.
+
+    El camino es el de `clip_choque.recorrido`. Se prueba cada milímetro con la
+    mordaza abierta, como se ve: la misma pregunta que el plan (lo que entra en
+    la luz de un vaso, fuera de la esfera del cuello). Sin malla de vasos o sin
+    cuello medido el camino se da igual, sin comprobar, y se dice por qué.
+    """
+    import numpy as np
+
+    from services import clip_choque as cc
+    from services import devices
+    from services.clip_fit import exclusion_radius
+    from services.segmentation import read_vtp
+
+    posicion = np.array([pl.position.x, pl.position.y, pl.position.z], dtype=float)
+    pose = devices.pose_transform(tuple(posicion), tuple(normal), pl.rotation_deg)
+    M = cc.matriz(pose)
+    punta_local = np.zeros(3)
+    punta_local[int(geom["long_axis"])] = float(geom["jaw_direction"])
+    punta = M[:3, :3] @ punta_local
+    avance = float(geom["lever_mm"]) + cc.MARGEN_DE_ENTRADA_MM
+    puntos = cc.recorrido(entry, target, posicion, punta, avance, por_defecto=not marked)
+    largo = float(sum(np.linalg.norm(b - a) for a, b in zip(puntos[:-1], puntos[1:])))
+
+    def sin_comprobar(nota: str) -> CaminoDelEnsayo:
+        return CaminoDelEnsayo(puntos, largo, False, [], nota)
+
+    vaso_path = session_subdir(session_id, "meshes") / "vessel_tree.vtp"
+    cuello_mm = _load_float(session_id, "morpho.neck_mm", 0.0)
+    if not vaso_path.exists():
+        return sin_comprobar("Sin malla de vasos no se puede comprobar el recorrido.")
+    if cuello_mm <= 0.1:
+        return sin_comprobar("Sin el cuello medido no se puede separar del resto de los vasos: "
+                             "el recorrido no se ha comprobado.")
+    cuello = (_load_float(session_id, "morpho.neck_origin_x", 0.0),
+              _load_float(session_id, "morpho.neck_origin_y", 0.0),
+              _load_float(session_id, "morpho.neck_origin_z", 0.0))
+    try:
+        nube = cc.abrir(cc.puntos_del_clip(local), geom, swing)
+        alcance = float(np.linalg.norm(nube, axis=1).max()) + 1.0
+        todos = np.vstack(puntos)
+        rejilla = cc.VasosEnRejilla(read_vtp(vaso_path), todos.min(axis=0) - alcance,
+                                    todos.max(axis=0) + alcance, cuello, exclusion_radius(cuello_mm))
+        golpes = []
+        for mm, q in cc.muestras(puntos):
+            Mq = M.copy()
+            Mq[:3, 3] = q
+            golpes.append((mm, rejilla.contactos(cc.mover(nube, Mq))))
+    except Exception as exc:  # noqa: BLE001 — el ensayo sale igual, sin comprobar
+        logger.warning("Rehearsal path check failed: %s", exc)
+        return sin_comprobar("No se pudo comprobar el recorrido contra los vasos.")
+    return CaminoDelEnsayo(puntos, largo, True, cc.tramos_con_choque(golpes))
 
 
 # ── El clip, girado hacia el corredor de abordaje ─────────────────────────── #
@@ -1391,11 +1472,11 @@ def align_clip(req: ClipAlignRequest) -> ClipAlignResult:
     pl = req.placement
     _exigir_clips_conocidos([pl])
 
-    from services.clip_alineacion import giro_hacia_entrada, mango_local
+    from services.clip_alineacion import giro_hacia_entrada, mango_local, residual_con_giro
 
-    def _como_estaba(motivo: str) -> ClipAlignResult:
+    def _como_estaba(motivo: str, **extra) -> ClipAlignResult:
         return ClipAlignResult(applicable=False, rotation_deg=pl.rotation_deg,
-                               residual_deg=None, reason=motivo)
+                               residual_deg=None, reason=motivo, **extra)
 
     try:
         # La misma malla que se coloca y se ensaya: el mango que se mide es el
@@ -1419,14 +1500,98 @@ def align_clip(req: ClipAlignRequest) -> ClipAlignResult:
                 req.session_id, pl.clip_id, *mango, r.aplica, r.giro_deg)
     if not r.aplica:
         return _como_estaba(r.motivo)
-    # Redondear −179,996 daría −180,00, fuera del (−180, 180] prometido.
-    giro = round(r.giro_deg, 2)
+    ideal = _giro_api(r.giro_deg)
+    posicion = (pl.position.x, pl.position.y, pl.position.z)
+    normal = tuple(pl.normal) if pl.normal else (0.0, 0.0, 1.0)
+    libre = _giro_sin_choque(req.session_id, local, posicion, normal, ideal)
+    if libre.comprobado and libre.giro is None:
+        return _como_estaba(MOTIVO_NINGUN_GIRO_LIBRE, ideal_rotation_deg=ideal,
+                            collision_checked=True)
+    giro = ideal if libre.giro is None else libre.giro
+    residual = r.residual_deg if giro == ideal else residual_con_giro(
+        posicion, normal, (req.trajectory_entry.x, req.trajectory_entry.y, req.trajectory_entry.z),
+        mango, giro)
     return ClipAlignResult(
         applicable=True,
-        rotation_deg=180.0 if giro <= -180.0 else giro,
-        residual_deg=round(r.residual_deg, 1),
+        rotation_deg=giro,
+        residual_deg=round(residual, 1) if residual is not None else None,
         reason="",
+        ideal_rotation_deg=ideal,
+        collision_checked=libre.comprobado,
+        avoided_collision=libre.comprobado and giro != ideal,
     )
+
+
+# El panel añade «El clip queda como estaba» a cualquier «no aplica».
+MOTIVO_NINGUN_GIRO_LIBRE = (
+    "Con el clip en esta posición, ningún giro libra los vasos: la hoja entra en un "
+    "vaso fuera del cuello")
+
+#: Cada cuánto se prueba el giro, a un lado y otro del ideal.
+_PASO_GIRO_DEG = 5.0
+
+
+def _giro_api(grados: float) -> float:
+    """A (−180, 180] y a centésimas: redondear −179,996 daría −180,00, fuera del rango."""
+    g = round(-((-grados + 180.0) % 360.0 - 180.0), 2)
+    return 180.0 if g <= -180.0 else g
+
+
+@_dataclass(frozen=True)
+class GiroLibre:
+    #: El giro libre más cercano al ideal; None si ninguno libra o no se comprobó.
+    giro: float | None
+    comprobado: bool
+
+
+def _giro_sin_choque(session_id: str, local, posicion, normal, ideal: float) -> GiroLibre:
+    """El giro más cercano a `ideal` con el que el clip no entra en un vaso.
+
+    La misma pregunta que el plan («Choque fuera del cuello»): lo que el clip mete
+    en la luz de un vaso más allá de la tolerancia, fuera de la esfera del cuello.
+    Se barre con la rejilla rápida (`clip_choque`) y el elegido se confirma con
+    la prueba del plan, para que alinear y colocar no se contradigan. Sin malla
+    de vasos o sin cuello medido no se puede separar el cuello: no se comprueba.
+    """
+    import numpy as np
+
+    from services import clip_choque as cc
+    from services import devices
+    from services.clip_fit import exclusion_radius
+    from services.segmentation import read_vtp
+
+    vaso_path = session_subdir(session_id, "meshes") / "vessel_tree.vtp"
+    cuello_mm = _load_float(session_id, "morpho.neck_mm", 0.0)
+    if not vaso_path.exists() or cuello_mm <= 0.1:
+        return GiroLibre(None, False)
+    cuello = (_load_float(session_id, "morpho.neck_origin_x", 0.0),
+              _load_float(session_id, "morpho.neck_origin_y", 0.0),
+              _load_float(session_id, "morpho.neck_origin_z", 0.0))
+    radio = exclusion_radius(cuello_mm)
+    try:
+        vaso = read_vtp(vaso_path)
+        puntos = cc.puntos_del_clip(local)
+        alcance = float(np.linalg.norm(puntos, axis=1).max()) + 1.0
+        p = np.asarray(posicion, dtype=float)
+        rejilla = cc.VasosEnRejilla(vaso, p - alcance, p + alcance, cuello, radio)
+        pasos = int(180.0 // _PASO_GIRO_DEG)
+        orden = [0.0] + [s * k * _PASO_GIRO_DEG for k in range(1, pasos + 1) for s in (+1, -1)]
+        vistos: set[float] = set()
+        for delta in orden:
+            giro = _giro_api(ideal + delta)
+            if giro in vistos:
+                continue
+            vistos.add(giro)
+            t = devices.pose_transform(tuple(p), tuple(normal), giro)
+            if rejilla.contactos(cc.mover(puntos, cc.matriz(t))) > 0:
+                continue
+            # Confirmado con la prueba del plan, que es la que verá el panel.
+            if devices.vessel_overlap(vaso, devices.apply_transform(local, t), cuello, radio) == 0:
+                return GiroLibre(giro, True)
+    except Exception as exc:  # noqa: BLE001 — sin comprobar, se dice; no tumba la ruta
+        logger.warning("Clip align collision sweep failed: %s", exc)
+        return GiroLibre(None, False)
+    return GiroLibre(None, True)
 
 
 # ── Mapa de calor del clip: qué cubre y con qué presión ─────────────────────── #

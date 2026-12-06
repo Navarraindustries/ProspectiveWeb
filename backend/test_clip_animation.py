@@ -202,6 +202,61 @@ class TestJawGeometryIsDerived:
         assert not opening_is_specified(7.0), "por debajo sigue siendo inferido"
 
 
+# ── Piezas acodadas cortas y fenestradas: el marco de diseño manda ─────────── #
+#
+# Medido el 05-12-2026 sobre el catálogo: en las acodadas de mordaza corta
+# (75° de 7 mm, 90° de 7 y 10 mm) el mango sube por +Z más de lo que mide la
+# hoja y se tomaba por eje largo; en las fenestradas las hojas se tocan a lo
+# largo de la mordaza (no hay pasillo en Y) y la apertura salía en Z: el ensayo
+# abría las hojas fuera de su plano. Las del catálogo cumplen el marco de diseño
+# (hojas a lo largo de X, apertura en Y, normal en Z), del que ya dependen la
+# colocación, la alineación y el mapa de calor.
+
+_PROBLEMATICAS = ["navarro:t3:75:7.0", "navarro:t3:90:7.0", "navarro:t3:90:10.0",
+                  "navarro:t4:0:10.0:3.0", "navarro:t4:0:7.0:5.0", "navarro:t4:0:22.0:7.0"]
+
+
+def _hoja_de(cid: str) -> float:
+    return float(cid.split(":")[3])
+
+
+@pytest.mark.skipif(not _HAS_NAVARRO, reason="biblioteca NAVARRO no instalada")
+class TestMarcoDeDiseno:
+    @pytest.mark.parametrize("cid", _PROBLEMATICAS)
+    def test_las_hojas_van_por_x_y_abren_en_y(self, cid):
+        g = jaw_geometry(navarro.mesh_for_id(cid), marco_de_diseno=True, hoja_mm=_hoja_de(cid))
+        assert (g["long_axis"], g["open_axis"]) == (0, 1)
+        # La mordaza de esta familia apunta a −X y su punta está en −hoja/2.
+        assert g["jaw_direction"] == -1
+        assert g["tip"] == pytest.approx(-_hoja_de(cid) / 2.0, abs=0.3)
+
+    @pytest.mark.parametrize("cid", _PROBLEMATICAS)
+    def test_el_brazo_es_al_menos_la_hoja_y_no_toda_la_pieza(self, cid):
+        g = jaw_geometry(navarro.mesh_for_id(cid), marco_de_diseno=True, hoja_mm=_hoja_de(cid))
+        hoja = _hoja_de(cid)
+        assert hoja * 0.9 <= g["lever_mm"] <= hoja + 6.0
+
+    @pytest.mark.parametrize("cid", _PROBLEMATICAS)
+    def test_al_partirla_cada_hoja_queda_a_un_lado_del_plano_y0(self, cid):
+        _body, a, b, g = split_blades(navarro.mesh_for_id(cid), marco_de_diseno=True, hoja_mm=_hoja_de(cid))
+        assert g["open_axis"] == 1
+        ya, yb = _pts(a)[:, 1], _pts(b)[:, 1]
+        assert len(ya) > 20 and len(yb) > 20
+        assert (ya.min() >= -0.01 and yb.max() <= 0.01) or (yb.min() >= -0.01 and ya.max() <= 0.01)
+
+    def test_las_que_ya_se_leian_bien_no_cambian(self):
+        for cid in ("navarro:t1:0:10.0", "navarro:t3:90:13.0", "navarro:t2:0:16.0"):
+            antes = jaw_geometry(navarro.mesh_for_id(cid))
+            ahora = jaw_geometry(navarro.mesh_for_id(cid), marco_de_diseno=True, hoja_mm=_hoja_de(cid))
+            assert ahora == antes, cid
+
+
+def test_sin_marco_de_diseno_se_mide_como_siempre():
+    # Una pieza importada no garantiza el marco: se sigue midiendo.
+    g = jaw_geometry(_synthetic(10.0))
+    assert g == jaw_geometry(_synthetic(10.0), marco_de_diseno=False)
+
+
 # ── Splitting ─────────────────────────────────────────────────────────────── #
 
 class TestSplitBlades:
@@ -391,3 +446,82 @@ class TestElSacoConstrenido:
         b = client.post(f"/api/clips/animation/{sid}", json=_body()).json()
         assert b["sac_frames"] == []
         assert b["swing_deg"] > 0
+
+
+# ── El recorrido del ensayo y los vasos ─────────────────────────────────────── #
+#
+# Pedido el 05-12-2026: el ensayo bajaba por el corredor y llegaba al cuello de
+# lado, atravesando la arteria madre. Ahora el último tramo entra con las puntas
+# por delante y todo el recorrido se prueba contra los vasos con la mordaza
+# abierta; si cruza uno, se dice entre qué milímetros.
+
+def _tubo_en_z(cx: float, cy: float, radio: float = 2.0, alto: float = 40.0) -> vtk.vtkPolyData:
+    s = vtk.vtkCylinderSource()
+    s.SetRadius(radio); s.SetHeight(alto); s.SetResolution(48); s.SetCapping(True)
+    t = vtk.vtkTransform(); t.Translate(cx, cy, 0.0); t.RotateX(90.0)
+    f = vtk.vtkTransformPolyDataFilter(); f.SetInputConnection(s.GetOutputPort()); f.SetTransform(t)
+    tri = vtk.vtkTriangleFilter(); tri.SetInputConnection(f.GetOutputPort()); tri.Update()
+    return tri.GetOutput()
+
+
+def _sesion_con(vaso, cuello_mm: float | None = 2.0) -> str:
+    from services.sessions import write_states
+    sid = create_session()
+    write_vtp(vaso, session_subdir(sid, "meshes") / "vessel_tree.vtp")
+    if cuello_mm is not None:
+        write_states(sid, {"morpho.neck_mm": str(cuello_mm), "morpho.neck_origin_x": "0",
+                           "morpho.neck_origin_y": "0", "morpho.neck_origin_z": "0"})
+    return sid
+
+
+def _alineado(giro: float = -90.0) -> dict:
+    # La familia lleva el cuerpo por +X: con −90° mira a −Y, a la entrada.
+    b = _body(traj=True)
+    b["placements"][0]["rotation_deg"] = giro
+    return b
+
+
+@pytest.mark.skipif(not _HAS_NAVARRO, reason="biblioteca NAVARRO no instalada")
+class TestRecorridoYVasos:
+    def test_alineado_baja_por_el_corredor_y_entra_con_las_puntas_por_delante(self):
+        sid = _sesion_con(_tubo_en_z(30.0, 30.0))            # un vaso lejos de todo
+        b = client.post(f"/api/clips/animation/{sid}", json=_alineado()).json()
+        camino = [np.array([p["x"], p["y"], p["z"]]) for p in b["path"]]
+        assert np.allclose(camino[0], (0, -40, 0)) and np.allclose(camino[-1], (0, 0, 0))
+        ultimo = camino[-1] - camino[-2]
+        assert np.allclose(ultimo / np.linalg.norm(ultimo), (0, 1, 0), atol=1e-6)
+        # Con el mango hacia la entrada, todo el camino va por el eje del corredor.
+        assert all(abs(p[0]) < 1e-6 and abs(p[2]) < 1e-6 for p in camino)
+        assert b["path_checked"] is True and b["path_hits"] == []
+        assert b["path_length_mm"] == pytest.approx(40.0, abs=0.01)
+
+    def test_un_vaso_que_cruza_el_corredor_se_dice_donde(self):
+        # Cruza el corredor a 10 mm de la entrada; lo bastante lejos del cuello
+        # para que el mango no lo toque con el clip ya colocado (llega a −19 mm).
+        sid = _sesion_con(_tubo_en_z(0.0, -30.0))
+        b = client.post(f"/api/clips/animation/{sid}", json=_alineado()).json()
+        assert b["path_checked"] is True
+        assert len(b["path_hits"]) == 1
+        h = b["path_hits"][0]
+        assert h["from_mm"] < 10.0 < h["to_mm"]
+        # Lo que dura cruzarlo es lo que mide el clip más el vaso, no todo el camino.
+        assert h["to_mm"] < 35.0
+
+    def test_si_el_clip_colocado_ya_toca_un_vaso_el_tramo_llega_al_final(self):
+        sid = _sesion_con(_tubo_en_z(0.0, -20.0))            # el mango llega a −19 mm
+        b = client.post(f"/api/clips/animation/{sid}", json=_alineado()).json()
+        assert b["path_hits"][-1]["to_mm"] == pytest.approx(b["path_length_mm"], abs=0.1)
+
+    def test_sin_cuello_medido_no_se_comprueba_y_se_dice(self):
+        sid = _sesion_con(_tubo_en_z(0.0, -20.0), cuello_mm=None)
+        b = client.post(f"/api/clips/animation/{sid}", json=_alineado()).json()
+        assert b["path_checked"] is False
+        assert b["path_hits"] == []
+        assert "cuello" in b["path_note"]
+        assert len(b["path"]) >= 2
+
+    def test_con_el_corredor_por_defecto_tambien_se_prueba(self):
+        sid = _sesion_con(_tubo_en_z(30.0, 30.0))
+        b = client.post(f"/api/clips/animation/{sid}", json=_body()).json()
+        assert len(b["path"]) == 2
+        assert b["path_checked"] is True

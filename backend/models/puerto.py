@@ -21,6 +21,9 @@ class PortPlanRequest(BaseModel):
     # guardado antes de que existieran se lee con estos valores por defecto.
     model_id: str | None = Field(None, max_length=120)
     roll_deg: float = Field(0.0, allow_inf_nan=False)   # grados, en [0, 360)
+    # La serie sobre la que se marcaron A y B. Solo se comprueba al guardar (409
+    # si ya es otra); el plan se guarda sin ella. None: no se comprueba.
+    series_id: str | None = Field(None, max_length=256)
 
     @field_validator("model_id")
     @classmethod

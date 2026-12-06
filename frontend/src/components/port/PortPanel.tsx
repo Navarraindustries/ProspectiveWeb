@@ -36,6 +36,15 @@ import { PortRehearsal } from "./PortRehearsal";
 /** Espera tras el último cambio antes de guardar: escribir «13,5» no manda «1» y «13». */
 export const PUERTO_ESPERA_MS = 400;
 
+/** Guardados mandados al plegar el panel que aún no han vuelto, por sesión y
+ *  plan. Fuera del componente porque la instancia que los mandó ya no existe:
+ *  la siguiente, si se despliega antes de la respuesta, la espera en vez de
+ *  mandar otro igual (y StrictMode, que desmonta al montar, no manda dos). */
+const enviadosAlPlegar = new Map<string, Promise<PortState>>();
+const marcaDe = (sid: string, clave: string) => `${sid}|${clave}`;
+/** Para las pruebas: cada una empieza sin guardados de la anterior en vuelo. */
+export const olvidarEnviosAlPlegar = () => enviadosAlPlegar.clear();
+
 export const SIN_MALLA_TEXTO =
   "Sin segmentación de vasos: el puerto se ve solo en los cortes y no se mide la distancia a los vasos";
 
@@ -59,8 +68,10 @@ type Campos = { dist: string; diam: string; pared: string };
 /** Lo que hay que guardar; con origen hueso el servidor propone la distancia,
  *  así que se manda nula (una vieja fuera de rango daría un 422 espurio).
  *  El modelo y el giro van siempre: el POST sustituye el plan entero, y un
- *  guardado sin ellos devolvería la pieza al genérico. */
-function peticion(p: PuertoLocal): PortPlanRequest | null {
+ *  guardado sin ellos devolvería la pieza al genérico. La serie es la del
+ *  store, que es en la que se marcaron A y B (cambiarla vacía el puerto): si
+ *  el guardado llega al servidor con la sesión ya en otra, es un 409. */
+function peticion(p: PuertoLocal, serie: string | null): PortPlanRequest | null {
   if (!p.a || !p.b) return null;
   const pos = (v: [number, number, number]) => ({ x: v[0], y: v[1], z: v[2] });
   return {
@@ -69,6 +80,7 @@ function peticion(p: PuertoLocal): PortPlanRequest | null {
     dock_source: p.origenAcople,
     inner_diameter_mm: p.diametroInteriorMm, wall_mm: p.paredMm,
     model_id: p.modeloId, roll_deg: p.giroGrados,
+    series_id: serie,
   };
 }
 
@@ -154,8 +166,9 @@ export function PortPanel() {
   const {
     sessionId, segmentation, puerto, setPuerto, puertoEstado, setPuertoEstado, olvidarPuerto, olvidarMedidaPuerto,
     pickMode, setPickMode, verPorElEje, vistaTubo, setVistaTubo, puedeVerPorElTubo, marcarCambios,
-    profundidadPuerto: profundidad, setProfundidadPuerto, modelosPuerto, setModelosPuerto,
+    profundidadPuerto: profundidad, setProfundidadPuerto, modelosPuerto, setModelosPuerto, series,
   } = usePlanning();
+  const serie = series?.series_id ?? null;
   const hayAB = !!puerto.a && !!puerto.b;
 
   // «Proponer» con el origen ya en hueso no cambia nada escrito: esto despierta la regla.
@@ -198,9 +211,12 @@ export function PortPanel() {
     if (puedeVerPorElTubo) setVistaTubo(true);
   };
 
-  const ultimo = useRef({ puerto, sessionId, puertoEstado });
-  ultimo.current = { puerto, sessionId, puertoEstado };
+  const ultimo = useRef({ puerto, sessionId, puertoEstado, serie });
+  ultimo.current = { puerto, sessionId, puertoEstado, serie };
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Lo que el temporizador va a guardar, y en qué sesión: si el panel se pliega
+  // antes de que salga, se manda ahí mismo (ver `enviarAlPlegar`).
+  const enEspera = useRef<{ p: PuertoLocal; clave: string; sid: string; serie: string | null } | null>(null);
   const abortar = useRef<AbortController | null>(null);
   // El último guardado pedido (en espera, en vuelo o ya respondido): para qué plan
   // y sobre qué estado del store. Si los dos siguen igual, no se pide otra vez.
@@ -229,7 +245,7 @@ export function PortPanel() {
 
   const guardar = (p: PuertoLocal, claveGuardada: string) => {
     const sid = ultimo.current.sessionId;
-    const req = peticion(p);
+    const req = peticion(p, ultimo.current.serie);
     if (!sid || !req) { intento.current = null; return; }
     abortar.current?.abort();
     const ctrl = new AbortController();
@@ -240,7 +256,13 @@ export function PortPanel() {
     // avisaba. Si el guardado falla, el aviso sobra; es el lado seguro. Si el plan
     // es el que el servidor ya tiene (solo se rehace la medida), no hay cambio.
     if (!planGuardadoEs(ultimo.current.puertoEstado, p)) marcarCambios();
-    api.savePort(sid, req, ctrl.signal).then((res) => {
+    atender(api.savePort(sid, req, ctrl.signal), ctrl, sid, p, claveGuardada);
+  };
+
+  /** Lo que se hace con la respuesta de un guardado: el de esta instancia o el
+   *  que mandó al plegarse la anterior. */
+  const atender = (promesa: Promise<PortState>, ctrl: AbortController, sid: string, p: PuertoLocal, claveGuardada: string) => {
+    promesa.then((res) => {
       // Solo cuenta la respuesta del último guardado y de esta sesión.
       if (abortar.current !== ctrl || ultimo.current.sessionId !== sid) return;
       const antes = ultimo.current.puertoEstado;
@@ -275,10 +297,37 @@ export function PortPanel() {
 
   /** Quita el guardado a medio esperar, si lo hay; lo que está en vuelo sigue. */
   const cancelarEspera = () => {
+    enEspera.current = null;
     if (!timer.current) return;
     clearTimeout(timer.current);
     timer.current = null;
     intento.current = null;
+  };
+
+  /** Al plegar con un guardado a medio esperar. Tirarlo dejaba el 3D con el
+   *  puerto nuevo y el servidor con el viejo —el de la ficha y la instantánea—,
+   *  y salir no avisaba. Va a la sesión en la que se editó, avisa de cambios y
+   *  su respuesta no se aplica: esta instancia ya no existe y el store puede ser
+   *  ya de otra sesión. Al desplegar, la lectura inicial trae lo guardado. */
+  const enviarAlPlegar = ({ p, clave: claveGuardada, sid, serie: serieMarcada }: { p: PuertoLocal; clave: string; sid: string; serie: string | null }) => {
+    const req = peticion(p, serieMarcada);
+    const marca = marcaDe(sid, claveGuardada);
+    if (!req || enviadosAlPlegar.has(marca)) return;
+    if (!planGuardadoEs(ultimo.current.puertoEstado, p)) marcarCambios();
+    const promesa = api.savePort(sid, req);
+    enviadosAlPlegar.set(marca, promesa);
+    // Sin panel donde decir un fallo: si se despliega, la regla lo intenta otra vez.
+    promesa.then(() => {}, () => {}).finally(() => { enviadosAlPlegar.delete(marca); });
+  };
+
+  /** Desplegar mientras vuelve el guardado que mandó la instancia anterior al
+   *  plegarse: se espera ese en vez de mandar otro igual. */
+  const adoptar = (promesa: Promise<PortState>, sid: string, p: PuertoLocal, claveGuardada: string) => {
+    abortar.current?.abort();
+    const ctrl = new AbortController();
+    abortar.current = ctrl;
+    haGuardado.current = true;
+    atender(promesa, ctrl, sid, p, claveGuardada);
   };
 
   // La regla (ver la cabecera). Lo que esté en vuelo se descarta al programar
@@ -303,7 +352,10 @@ export function PortPanel() {
     abortar.current?.abort(); abortar.current = null;
     intento.current = { clave, estado: puertoEstado };
     const p = puerto;
-    timer.current = setTimeout(() => { timer.current = null; guardar(p, clave); }, PUERTO_ESPERA_MS);
+    const yaEnviado = sessionId ? enviadosAlPlegar.get(marcaDe(sessionId, clave)) : undefined;
+    if (sessionId && yaEnviado) { enEspera.current = null; timer.current = null; adoptar(yaEnviado, sessionId, p, clave); return; }
+    enEspera.current = sessionId ? { p, clave, sid: sessionId, serie } : null;
+    timer.current = setTimeout(() => { timer.current = null; enEspera.current = null; guardar(p, clave); }, PUERTO_ESPERA_MS);
     // `puerto` solo importa a través de `clave`; `guardar` lee lo vigente por `ultimo`.
   }, [clave, hayAB, hayInvalido, alDia, puertoEstado, empuje]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -333,9 +385,14 @@ export function PortPanel() {
     // compara el plan guardado con el puerto y recalcula si no coinciden.
     return () => {
       vigente = false;
+      const pendiente = timer.current ? enEspera.current : null;
       if (timer.current) clearTimeout(timer.current);
       timer.current = null;
+      enEspera.current = null;
       abortar.current?.abort(); abortar.current = null;
+      // Plegar (o cambiar de sesión) con un guardado a medio esperar: sale ya, a la
+      // sesión en la que se editó. Lo que ya estaba en vuelo se descarta como antes.
+      if (pendiente) enviarAlPlegar(pendiente);
       // Sin esto el montaje siguiente (StrictMode, o desplegar) creería ya pedido un guardado que se acaba de matar.
       intento.current = null;
       haGuardado.current = false;
@@ -394,6 +451,7 @@ export function PortPanel() {
     // Lo que esté en vuelo o a medio esperar ya no vale.
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
+    enEspera.current = null;
     abortar.current?.abort(); abortar.current = null;
     try {
       await api.clearPort(sessionId);

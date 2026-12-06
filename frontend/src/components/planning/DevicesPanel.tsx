@@ -50,7 +50,7 @@ import { Tabs } from "../Tabs";
 import { TILT_MAX_DEG } from "../../vtk/clipPose";
 import { angleReferenceLabel } from "../../vtk/approachView";
 import { usePlanning, type PlacedClip } from "../../store/planning";
-import { neckPlacement, neckRoll, toPlacement, toStoredClip, poseKey, isStale, fieldColoursOnScreen } from "./placedClips";
+import { envolverGiro, neckPlacement, neckRoll, toPlacement, toStoredClip, poseKey, isStale, fieldColoursOnScreen } from "./placedClips";
 import { cifra, cifraCorta } from "../../lib/numero";
 import { Explica } from "../Explica";
 
@@ -222,11 +222,6 @@ function NumField({ label, value, onChange, step = 1, min, max }: { label: strin
   );
 }
 
-/** El giro a (−180, 180], como lo escribe el asa del 3D. «Rot°» admite teclear
- *  cualquier número y `/clips/align` rechaza (422) lo que salga de ±180: 200° y
- *  −160° son la misma pose, así que se manda la segunda. */
-const giroEnvuelto = (d: number) => { const w = ((d + 180) % 360 + 360) % 360 - 180; return w === -180 ? 180 : w; };
-
 /** «Alinear con el abordaje»: gira el clip alrededor de su normal para que el
  *  mango salga hacia la Entrada del corredor. OPCIONAL: sin Entrada y Diana no
  *  se pinta nada, y colocar un clip no depende de haber marcado la trayectoria.
@@ -241,7 +236,7 @@ function AlinearConAbordaje({ clip, onGiro }: { clip: PlacedClip; onGiro: (deg: 
   const [error, setError] = useState<string | null>(null);
   // Lo dicho vale para UNA pose y UNA entrada: al mover el clip o la
   // trayectoria «Mango a 12°» ya no describe nada, y se quita.
-  const [dicho, setDicho] = useState<{ para: string; aplica: boolean; texto: string; ensayoTirado?: boolean } | null>(null);
+  const [dicho, setDicho] = useState<{ para: string; aplica: boolean; texto: string; ensayoTirado?: boolean; choque?: string; choqueAviso?: boolean } | null>(null);
   const clave = (c: PlacedClip, entrada: readonly number[] | null) => `${poseKey([c])}@${entrada?.join(",") ?? ""}`;
   const para = clave(clip, trajEntry);
   // Lo de AHORA, para cuando vuelva la respuesta: el giro se calculó para la
@@ -265,7 +260,7 @@ function AlinearConAbordaje({ clip, onGiro }: { clip: PlacedClip; onGiro: (deg: 
     try {
       const r = await api.alignClip({
         session_id: sessionId,
-        placement: { ...toPlacement(morphometry, clip), rotation_deg: giroEnvuelto(clip.rotation_deg) },
+        placement: toPlacement(morphometry, clip),
         trajectory_entry: { x: trajEntry[0], y: trajEntry[1], z: trajEntry[2] },
       });
       if (!ahora.current.vivo) return;
@@ -278,18 +273,27 @@ function AlinearConAbordaje({ clip, onGiro }: { clip: PlacedClip; onGiro: (deg: 
         return;
       }
       // El servidor redondea a centésimas: menos que eso no es otro giro.
-      const gira = Math.abs(giroEnvuelto(r.rotation_deg - clip.rotation_deg)) >= 0.005;
+      const gira = Math.abs(envolverGiro(r.rotation_deg - clip.rotation_deg)) >= 0.005;
       // Mientras hay ensayo el 3D enseña sus tres piezas en lugar del clip
       // colocado, con el giro con el que se preparó: sin tirarlo, alinear no se
       // vería y el ensayo seguiría bajando de lado.
       const tiraEnsayo = gira && clipRehearsal !== null;
       if (gira) onGiro(r.rotation_deg);
       if (tiraEnsayo) setClipRehearsal(null);
+      // Lo que dice el servidor del choque: el giro se elige entre los que no
+      // meten la hoja en un vaso fuera del cuello (desde el 05-12-2026).
+      const separado = r.avoided_collision && r.ideal_rotation_deg != null
+        ? Math.abs(envolverGiro(r.rotation_deg - r.ideal_rotation_deg)) : null;
       setDicho({
         para: clave(gira ? { ...clip, rotation_deg: r.rotation_deg } : clip, trajEntry),
         aplica: true,
         texto: `Mango a ${cifraCorta(r.residual_deg)}° del corredor`,
         ensayoTirado: tiraEnsayo,
+        choque: separado != null
+          ? `Se queda ${cifraCorta(separado)}° antes del giro ideal: con el mango justo hacia la entrada la hoja entraba en un vaso.`
+          : r.collision_checked ? "Sin tocar vasos fuera del cuello."
+          : r.collision_checked === false ? "No se comprobó el choque con los vasos: hace falta la malla y el cuello medido." : undefined,
+        choqueAviso: separado != null,
       });
     } catch (e) {
       if (ahora.current.vivo) setError(e instanceof Error ? e.message : "No se pudo alinear el clip. Vuelve a intentarlo.");
@@ -316,6 +320,11 @@ function AlinearConAbordaje({ clip, onGiro }: { clip: PlacedClip; onGiro: (deg: 
           {vigente.aplica && (
             <div style={{ color: "var(--muted-foreground)" }}>
               Es lo que el giro no cierra: lo absorben otra acodadura o abrir el campo.
+            </div>
+          )}
+          {vigente.choque && (
+            <div style={{ color: vigente.choqueAviso ? "var(--warning)" : "var(--muted-foreground)" }}>
+              {vigente.choque}
             </div>
           )}
           {vigente.ensayoTirado && (

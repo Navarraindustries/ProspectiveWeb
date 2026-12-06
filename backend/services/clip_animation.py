@@ -75,7 +75,7 @@ def _points(poly):
     return np.array([poly.GetPoint(i) for i in range(poly.GetNumberOfPoints())])
 
 
-def jaw_geometry(poly) -> dict:
+def jaw_geometry(poly, *, marco_de_diseno: bool = False, hoja_mm: float | None = None) -> dict:
     """Where the blades part, along which axis, and which way the jaw points.
 
     Read off the mesh rather than declared, because the two clip families do not
@@ -83,12 +83,29 @@ def jaw_geometry(poly) -> dict:
     and the NAVARRO™ exports hinge near the middle of the part. Both, however,
     have exactly one axis with an empty corridor between the blades, and the
     corridor starts at the hinge.
+
+    **`marco_de_diseno`**: the clip honours the design frame —blades along X,
+    opening along Y, blade normal along Z— as every catalogue clip does and as
+    placement, `clip_alineacion` and `clip_field` already assume. Then the axes
+    are not guessed. Guessing them failed on two kinds of piece (measured
+    05-12-2026): the short angled ones (75° 7 mm, 90° 7 and 10 mm), whose handle
+    rises along +Z further than the blade is long and won the «largest extent»
+    test; and the fenestrated ones, whose blades touch all along the jaw, so Y
+    has no corridor and Z was taken for the opening. Either way the rehearsal
+    opened the blades out of their own plane. The jaw then points to the short
+    side of the origin (the jaw is centred on it, body behind), and where the
+    blades touch from the very tip (fenestrated), the hinge is `hoja_mm` behind
+    the tip. A clip imported by the user does not promise the frame: leave it
+    False and it is measured as before.
     """
     import numpy as np
 
     P = _points(poly)
     if len(P) < 20:
         raise ValueError("La malla del clip es demasiado pequeña para analizarla.")
+
+    if marco_de_diseno:
+        return _jaw_en_marco_de_diseno(P, hoja_mm)
 
     # The long axis first: the clip's own length is simply its largest extent.
     spans = [float(P[:, a].max() - P[:, a].min()) for a in range(3)]
@@ -128,24 +145,57 @@ def jaw_geometry(poly) -> dict:
         jaw_end = +1 if (hi_all - np.median(P[:, long_axis])) > (np.median(P[:, long_axis]) - lo_all) else -1
 
     lo, hi = float(lo_all), float(hi_all)
+    hinge_pos = _bisagra_desde_la_punta(P, long_axis, open_axis, int(jaw_end), lo, hi)
+    if hinge_pos is None:
+        hinge_pos = float(lo if jaw_end > 0 else hi)
+    return _geometria(open_axis, long_axis, hinge_pos, int(jaw_end), lo, hi)
+
+
+def _bisagra_desde_la_punta(P, long_axis: int, open_axis: int, jaw_end: int,
+                            lo: float, hi: float, *, primera: list | None = None) -> float | None:
+    """Walk inwards from the tip; the hinge is where the corridor first closes.
+
+    `primera`, if given, receives whether the corridor was already closed at the
+    very first populated band — blades that touch from the tip.
+    """
+    import numpy as np
+
     step = max(0.25, (hi - lo) / 60.0)
-    # Walk inwards from the tip; the hinge is where the corridor first closes.
     direction = -jaw_end
     start = hi if jaw_end > 0 else lo
-    hinge_pos = None
+    vistas = 0
     for k in range(1, 61):
         a = start + direction * step * k
         b = a + direction * step
         band = P[(P[:, long_axis] >= min(a, b)) & (P[:, long_axis] < max(a, b))]
         if len(band) < _MIN_SIDE_POINTS:
             continue
+        vistas += 1
         if int((np.abs(band[:, open_axis]) <= _GAP_TOL_MM).sum()) > 0:
-            hinge_pos = float(a)
-            break
+            if primera is not None:
+                primera.append(vistas == 1)
+            return float(a)
+    return None
+
+
+def _jaw_en_marco_de_diseno(P, hoja_mm: float | None) -> dict:
+    """`jaw_geometry` for a clip that honours the design frame (see there)."""
+    lo, hi = float(P[:, 0].min()), float(P[:, 0].max())
+    # Same reading as `clip_field.blade_frame`: the longer side from the origin
+    # is the body or the hinge bar; the jaw points to the shorter one.
+    jaw_end = -1 if hi > -lo else 1
+    tip = hi if jaw_end > 0 else lo
+    cerrada_en_la_punta: list = []
+    hinge_pos = _bisagra_desde_la_punta(P, 0, 1, jaw_end, lo, hi, primera=cerrada_en_la_punta)
+    if (hinge_pos is None or (cerrada_en_la_punta and cerrada_en_la_punta[0])) and hoja_mm:
+        hinge_pos = tip - jaw_end * float(hoja_mm)
     if hinge_pos is None:
         hinge_pos = float(lo if jaw_end > 0 else hi)
-    jaw_dir = int(jaw_end)
+    return _geometria(1, 0, hinge_pos, jaw_end, lo, hi)
 
+
+def _geometria(open_axis: int, long_axis: int, hinge_pos: float, jaw_dir: int,
+               lo: float, hi: float) -> dict:
     tip = hi if jaw_dir > 0 else lo
     return {
         "open_axis": int(open_axis),
@@ -190,7 +240,7 @@ def blade_swing_deg(geom: dict, blade_mm: float) -> float:
     return min(MAX_BLADE_SWING_DEG, math.degrees(math.asin(ratio)))
 
 
-def split_blades(poly):
+def split_blades(poly, *, marco_de_diseno: bool = False, hoja_mm: float | None = None):
     """Separate a closed clip into (body, blade_positive, blade_negative).
 
     The cut runs along the jaw corridor, so each blade comes away whole. Each
@@ -200,7 +250,7 @@ def split_blades(poly):
     """
     import vtk
 
-    geom = jaw_geometry(poly)
+    geom = jaw_geometry(poly, marco_de_diseno=marco_de_diseno, hoja_mm=hoja_mm)
     axis, long_axis = geom["open_axis"], geom["long_axis"]
     hinge, jaw_dir = geom["hinge"], geom["jaw_direction"]
 

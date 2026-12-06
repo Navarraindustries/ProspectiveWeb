@@ -15,7 +15,7 @@ vi.mock("../../api/client", () => ({
   },
 }));
 
-import { ClipRehearsal, sacFrameFor } from "./ClipRehearsal";
+import { ClipRehearsal, sacFrameFor, tramosEnTexto } from "./ClipRehearsal";
 import { PlanningProvider, usePlanning } from "../../store/planning";
 import type { ClipAnimationResult, MorphometryResult } from "../../api/types";
 
@@ -312,6 +312,66 @@ describe("el ensayo y la trayectoria marcada", () => {
     fireEvent.change(slider, { target: { value: "100" } });
     expect(cuerpo(seen)).toEqual([3, 0, -10]);
     expect(screen.getByText(/Cerrando sobre el cuello/)).toBeInTheDocument();
+  });
+
+  // Desde el 05-12-2026 el servidor manda el camino y lo prueba contra los vasos.
+  const conCamino = (extra: Partial<ClipAnimationResult> = {}): ClipAnimationResult => ({
+    ...marcado,
+    // Entrada → pie → antes del clip → clip: 30 + 4 + 6 = 40 mm; el último, puntas por delante.
+    path: [{ x: 0, y: 0, z: -40 }, { x: 0, y: 0, z: -10 }, { x: 3, y: -6, z: -10 }, { x: 3, y: 0, z: -10 }],
+    path_length_mm: 40, path_checked: true, path_hits: [], path_note: "",
+    ...extra,
+  });
+  const preparar = async (a: ClipAnimationResult, seen = { matrices: {} as Record<string, number[] | null> }) => {
+    clipAnimation.mockResolvedValue(a);
+    conTrayectoria(seen);
+    fireEvent.click(await screen.findByText("marcar-entrada"));
+    fireEvent.click(screen.getByText("marcar-diana"));
+    fireEvent.click(screen.getByRole("button", { name: /Preparar ensayo/ }));
+    await screen.findByText(/Momento de la maniobra/);
+    return seen;
+  };
+
+  it("con el camino del servidor, el clip va por él y el último tramo entra con las puntas por delante", async () => {
+    const seen = await preparar(conCamino());
+    const slider = screen.getByRole("slider");
+    // El viaje dura 4 s de 5 (40 mm a 10 mm/s, más 1 s de cierre). Al 99 % del
+    // viaje (u = 1 − 0,01³) va por el último tramo.
+    fireEvent.change(slider, { target: { value: "79" } });
+    expect(screen.getByText(/Entrando con las puntas por delante/)).toBeInTheDocument();
+    expect(cuerpo(seen)[0]).toBeCloseTo(3, 6);
+    expect(cuerpo(seen)[1]).toBeLessThan(0);
+    fireEvent.change(slider, { target: { value: "100" } });
+    expect(cuerpo(seen)).toEqual([3, 0, -10]);
+  });
+
+  it("si el recorrido cruza un vaso, dice entre qué milímetros y lo marca mientras pasa", async () => {
+    await preparar(conCamino({ path_hits: [{ from_mm: 12, to_mm: 18 }] }));
+    expect(screen.getByText(/atraviesa un vaso entre 12 y 18 mm/)).toBeInTheDocument();
+    expect(screen.getByText(/Alinear con el abordaje/)).toBeInTheDocument();
+    const slider = screen.getByRole("slider");
+    // 15 mm de 40: u = 0,375 → t de viaje con u = 1 − (1 − t)³ → t ≈ 0,145 → 11,6 % del total.
+    fireEvent.change(slider, { target: { value: "12" } });
+    expect(screen.getByText(/Atraviesa un vaso/)).toBeInTheDocument();
+    fireEvent.change(slider, { target: { value: "60" } });
+    expect(screen.queryByText(/^Atraviesa un vaso/)).not.toBeInTheDocument();
+  });
+
+  it("los tramos se dicen en milímetros enteros, y uno de un solo punto es «a N mm»", () => {
+    expect(tramosEnTexto([{ from_mm: 59, to_mm: 59 }, { from_mm: 62, to_mm: 69.8 }, { from_mm: 85.3, to_mm: 90.1 }]))
+      .toBe("a 59 mm, entre 62 y 70 mm y entre 85 y 90 mm");
+    expect(tramosEnTexto([{ from_mm: 12, to_mm: 18 }])).toBe("entre 12 y 18 mm");
+  });
+
+  it("comprobado y sin choques, lo dice", async () => {
+    await preparar(conCamino());
+    expect(screen.getByText(/no entra en ningún vaso/)).toBeInTheDocument();
+  });
+
+  it("sin comprobar, dice por qué y no presume de libre", async () => {
+    await preparar(conCamino({ path_checked: false, path_note: "Sin el cuello medido no se puede separar." }));
+    expect(screen.getByText(/Sin el cuello medido no se puede separar/)).toBeInTheDocument();
+    expect(screen.queryByText(/no entra en ningún vaso/)).not.toBeInTheDocument();
   });
 
   it("mover la trayectoria con el ensayo preparado lo tira, y dice por qué", async () => {

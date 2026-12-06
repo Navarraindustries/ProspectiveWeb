@@ -226,3 +226,22 @@ def giro_hacia_entrada(posicion: Vec3, normal: Vec3, entrada: Vec3, mango: Vec3,
                        m[2]])
     residual = math.degrees(math.acos(float(np.clip(girado @ hacia_local, -1.0, 1.0))))
     return Alineacion(True, giro, residual, "")
+
+
+def residual_con_giro(posicion: Vec3, normal: Vec3, entrada: Vec3, mango: Vec3,
+                      giro_deg: float) -> float | None:
+    """El ángulo entre el mango y la entrada con un giro dado (el `residual` de arriba).
+
+    Para cuando el giro que se aplica no es el que pone el mango hacia la entrada
+    —el ideal metía la hoja en un vaso— y hay que decir cuánto queda sin cerrar.
+    """
+    from services.devices import pose_transform
+
+    p, n, e, m = (np.asarray(v, dtype=float) for v in (posicion, normal, entrada, mango))
+    hacia = e - p
+    if float(np.linalg.norm(hacia)) < 1e-6 or float(np.linalg.norm(m)) < 1e-9:
+        return None
+    matriz = pose_transform((0.0, 0.0, 0.0), tuple(n), float(giro_deg)).GetMatrix()
+    R = np.array([[matriz.GetElement(f, c) for c in range(3)] for f in range(3)])
+    mundo = R @ (m / np.linalg.norm(m))
+    return math.degrees(math.acos(float(np.clip(mundo @ (hacia / np.linalg.norm(hacia)), -1.0, 1.0))))

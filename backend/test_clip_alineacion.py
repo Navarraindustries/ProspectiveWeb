@@ -337,6 +337,10 @@ def _cuerpo(sid: str, clip_id: str, entrada, normal=(0.0, 0.0, 1.0), giro=0.0) -
     }
 
 
+def _cuatro(b: dict) -> dict:
+    return {k: b[k] for k in ("applicable", "rotation_deg", "residual_deg", "reason")}
+
+
 def _alinear(sid: str, clip_id: str, entrada, **kw):
     return client.post("/api/clips/align", json=_cuerpo(sid, clip_id, entrada, **kw))
 
@@ -381,7 +385,11 @@ class TestLaRuta:
         r = _alinear(sid, clip_de_biblioteca, entrada, normal=normal, giro=25.0)
         assert r.status_code == 200, r.text
         b = r.json()
-        assert set(b) == {"applicable", "rotation_deg", "residual_deg", "reason"}
+        assert set(b) == {"applicable", "rotation_deg", "residual_deg", "reason",
+                          "ideal_rotation_deg", "collision_checked", "avoided_collision"}
+        # Sin cuello medido no se puede separar el cuello de lo demás: no se comprueba.
+        assert b["collision_checked"] is False and b["avoided_collision"] is False
+        assert b["ideal_rotation_deg"] == b["rotation_deg"]
         assert b["applicable"] is True and b["reason"] == ""
         hacia = np.asarray(entrada) - np.array([_POS["x"], _POS["y"], _POS["z"]])
         # La bisagra de la sintética es su extremo de x más negativa.
@@ -433,7 +441,7 @@ class TestLaRuta:
     def test_la_acodada_a_90_no_se_orienta_con_el_giro(self):
         sid = _sesion()
         b = _alinear(sid, "navarro:t3:90:7.0", _desde_el_clip(30.0, 5.0, 10.0), giro=-41.5).json()
-        assert b == {"applicable": False, "rotation_deg": -41.5, "residual_deg": None,
+        assert _cuatro(b) == {"applicable": False, "rotation_deg": -41.5, "residual_deg": None,
                      "reason": MOTIVO_MANGO}
 
     def test_el_corredor_por_la_normal_no_mueve_el_clip(self, clip_de_biblioteca):
@@ -441,13 +449,13 @@ class TestLaRuta:
         n = _unitario(_INCLINADA_40)
         entrada = _desde_el_clip(*(n * 45.0))
         b = _alinear(sid, clip_de_biblioteca, entrada, normal=_INCLINADA_40, giro=37.0).json()
-        assert b == {"applicable": False, "rotation_deg": 37.0, "residual_deg": None,
+        assert _cuatro(b) == {"applicable": False, "rotation_deg": 37.0, "residual_deg": None,
                      "reason": MOTIVO_CORREDOR}
 
     def test_la_entrada_encima_del_clip_tampoco(self, clip_de_biblioteca):
         sid = _sesion()
         b = _alinear(sid, clip_de_biblioteca, _desde_el_clip(0.0, 0.0, 0.0), giro=12.0).json()
-        assert b == {"applicable": False, "rotation_deg": 12.0, "residual_deg": None,
+        assert _cuatro(b) == {"applicable": False, "rotation_deg": 12.0, "residual_deg": None,
                      "reason": MOTIVO_SIN_ENTRADA}
 
     def test_una_normal_mal_formada_no_tumba_la_ruta(self, clip_de_biblioteca):
@@ -511,3 +519,97 @@ class TestAcceso:
             "/api/clips/align", json=_cuerpo(_sesion(), "navarro:t1:0:10.0", (0.0, 40.0, 0.0)))
         assert r.status_code == 401
         assert anonimo.post("/api/clips/align", json={}).status_code == 401
+
+
+# ── Alinear sin meter la hoja en un vaso ─────────────────────────────────── #
+#
+# Pedido el 05-12-2026: con el mango hacia la entrada, la hoja podía quedar
+# dentro de la arteria madre, y el ensayo enseñaba el clip atravesándola. Ahora
+# el giro se elige entre los que no chocan, el más cercano al ideal.
+
+def _tubo_en_z(centro_xy, radio: float, z0: float, z1: float) -> vtk.vtkPolyData:
+    s = vtk.vtkCylinderSource()                     # eje Y por defecto
+    s.SetRadius(radio); s.SetHeight(z1 - z0); s.SetResolution(48); s.SetCapping(True)
+    t = vtk.vtkTransform()
+    t.Translate(centro_xy[0], centro_xy[1], (z0 + z1) / 2.0)
+    t.RotateX(90.0)                                 # Y → Z
+    f = vtk.vtkTransformPolyDataFilter(); f.SetInputConnection(s.GetOutputPort()); f.SetTransform(t)
+    tri = vtk.vtkTriangleFilter(); tri.SetInputConnection(f.GetOutputPort()); tri.Update()
+    return tri.GetOutput()
+
+
+def _sesion_con_vaso(vaso: vtk.vtkPolyData, cuello_mm: float | None = 2.0) -> str:
+    from services.sessions import write_states
+    sid = create_session()
+    write_vtp(vaso, session_subdir(sid, "meshes") / "vessel_tree.vtp")
+    if cuello_mm is not None:
+        write_states(sid, {"morpho.neck_mm": str(cuello_mm), "morpho.neck_origin_x": str(_POS["x"]),
+                           "morpho.neck_origin_y": str(_POS["y"]), "morpho.neck_origin_z": str(_POS["z"])})
+    return sid
+
+
+def _alcance_del_mango(clip_id: str) -> float:
+    """Hasta dónde llega, desde el centro de la mordaza, el lado de la pieza que no es la mordaza."""
+    from routers.clips import _clip_geometry_for
+    import tempfile as _t
+    from pathlib import Path
+    local = _clip_geometry_for(clip_id, Path(_t.mkdtemp()))
+    P = np.array([local.GetPoint(i) for i in range(local.GetNumberOfPoints())])
+    return float(np.abs(P[:, 0]).max())
+
+
+def _choca_en_el_plan(sid: str, clip_id: str, giro: float) -> bool:
+    from routers.clips import _clip_geometry_for, comprobar_choque
+    from services.devices import apply_transform, pose_transform
+    local = _clip_geometry_for(clip_id, session_subdir(sid, "meshes"))
+    t = pose_transform((_POS["x"], _POS["y"], _POS["z"]), (0.0, 0.0, 1.0), giro)
+    r = comprobar_choque(session_subdir(sid, "meshes") / "vessel_tree.vtp", apply_transform(local, t),
+                         (_POS["x"], _POS["y"], _POS["z"]), 2.0)
+    assert r.comprobado
+    return r.choque
+
+
+class TestAlinearSinChoque:
+    def test_si_el_giro_ideal_mete_el_mango_en_un_vaso_se_queda_en_el_libre_mas_cercano(self, clip_de_biblioteca):
+        # La entrada está hacia +Y: el giro ideal pone el mango a lo largo de +Y.
+        # Un vaso vertical justo ahí, a media distancia del mango.
+        alcance = _alcance_del_mango(clip_de_biblioteca)
+        vaso = _tubo_en_z((_POS["x"], _POS["y"] + alcance - 2.0), 2.0, _POS["z"] - 15, _POS["z"] + 15)
+        sid = _sesion_con_vaso(vaso)
+        b = _alinear(sid, clip_de_biblioteca, _desde_el_clip(0.0, 40.0, 0.0)).json()
+        assert b["applicable"] is True
+        assert b["collision_checked"] is True
+        assert b["avoided_collision"] is True
+        assert _choca_en_el_plan(sid, clip_de_biblioteca, b["ideal_rotation_deg"])
+        assert not _choca_en_el_plan(sid, clip_de_biblioteca, b["rotation_deg"])
+        # El libre más cercano, no uno cualquiera: a menos de 90° del ideal.
+        dif = abs(((b["rotation_deg"] - b["ideal_rotation_deg"]) + 180) % 360 - 180)
+        assert 0 < dif < 90
+        assert b["residual_deg"] == pytest.approx(dif, abs=1.0)
+
+    def test_si_ningun_giro_libra_no_gira_y_lo_dice(self, clip_de_biblioteca):
+        # El clip entero dentro de la luz de un vaso ancho: choque con cualquier giro.
+        vaso = _tubo_en_z((_POS["x"], _POS["y"]), 25.0, _POS["z"] - 20, _POS["z"] + 20)
+        sid = _sesion_con_vaso(vaso)
+        b = _alinear(sid, clip_de_biblioteca, _desde_el_clip(0.0, 40.0, 0.0), giro=12.0).json()
+        assert b["applicable"] is False
+        assert b["rotation_deg"] == 12.0
+        assert b["collision_checked"] is True
+        assert "ningún giro" in b["reason"]
+
+    def test_si_el_ideal_esta_libre_es_el_de_siempre(self, clip_de_biblioteca):
+        vaso = _tubo_en_z((_POS["x"] + 40.0, _POS["y"]), 2.0, _POS["z"] - 15, _POS["z"] + 15)
+        sid = _sesion_con_vaso(vaso)
+        b = _alinear(sid, clip_de_biblioteca, _desde_el_clip(0.0, 40.0, 0.0)).json()
+        assert b["applicable"] is True and b["collision_checked"] is True
+        assert b["avoided_collision"] is False
+        assert b["rotation_deg"] == b["ideal_rotation_deg"]
+
+    def test_sin_cuello_medido_no_se_comprueba_y_se_dice(self, clip_de_biblioteca):
+        alcance = _alcance_del_mango(clip_de_biblioteca)
+        vaso = _tubo_en_z((_POS["x"], _POS["y"] + alcance - 2.0), 2.0, _POS["z"] - 15, _POS["z"] + 15)
+        sid = _sesion_con_vaso(vaso, cuello_mm=None)
+        b = _alinear(sid, clip_de_biblioteca, _desde_el_clip(0.0, 40.0, 0.0)).json()
+        assert b["applicable"] is True
+        assert b["collision_checked"] is False
+        assert b["rotation_deg"] == b["ideal_rotation_deg"]

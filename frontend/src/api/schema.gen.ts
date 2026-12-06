@@ -4933,6 +4933,23 @@ export interface components {
              */
             applicable: boolean;
             /**
+             * Avoided Collision
+             * @description True cuando el giro ideal chocaba y `rotation_deg` es el giro libre más cercano a él
+             * @default false
+             */
+            avoided_collision: boolean;
+            /**
+             * Collision Checked
+             * @description Si se comprobó que el giro no mete el clip en un vaso fuera del cuello. False sin malla de vasos o sin cuello medido
+             * @default false
+             */
+            collision_checked: boolean;
+            /**
+             * Ideal Rotation Deg
+             * @description El giro que pone el mango justo hacia la entrada, choque o no. Null si ningún giro lo orienta
+             */
+            ideal_rotation_deg?: number | null;
+            /**
              * Reason
              * @description Por qué no aplica, en una frase; vacío si aplica
              * @default
@@ -4995,6 +5012,33 @@ export interface components {
             mechanics_assumed: boolean;
             /** Normal */
             normal: number[];
+            /**
+             * Path
+             * @description Por dónde pasa el clip, en orden: con corredor marcado, por su eje, y los últimos milímetros con las puntas por delante hasta la pose final. Vacío en un servidor anterior: el visor usa entonces el camino de antes
+             */
+            path?: components["schemas"]["Position3D"][];
+            /**
+             * Path Checked
+             * @description Si el recorrido se probó contra los vasos con la mordaza abierta
+             * @default false
+             */
+            path_checked: boolean;
+            /**
+             * Path Hits
+             * @description Tramos en los que el clip entra en un vaso fuera del cuello. Vacío si no hay o si no se comprobó (`path_checked`)
+             */
+            path_hits?: components["schemas"]["ClipPathHit"][];
+            /**
+             * Path Length Mm
+             * @default 0
+             */
+            path_length_mm: number;
+            /**
+             * Path Note
+             * @description Por qué no se comprobó, en una frase
+             * @default
+             */
+            path_note: string;
             /** @description Final pose: where the clip ends up */
             position: components["schemas"]["Position3D"];
             /** Rotation Deg */
@@ -5431,6 +5475,22 @@ export interface components {
              * @description Commercial name (e.g. 'Yasargil FT740T')
              */
             name: string;
+        };
+        /**
+         * ClipPathHit
+         * @description Un tramo del recorrido del ensayo en el que el clip entra en un vaso.
+         */
+        ClipPathHit: {
+            /**
+             * From Mm
+             * @description Desde dónde, en mm desde el inicio del recorrido
+             */
+            from_mm: number;
+            /**
+             * To Mm
+             * @description Hasta dónde, en mm desde el inicio del recorrido
+             */
+            to_mm: number;
         };
         /**
          * ClipPlacement
@@ -9476,6 +9536,8 @@ export interface components {
              * @default 0
              */
             roll_deg: number;
+            /** Series Id */
+            series_id?: string | null;
             /**
              * Wall Mm
              * @default 1

@@ -27,7 +27,7 @@ const { api, ApiError } = vi.hoisted(() => {
 vi.mock("../../api/client", () => ({ api, ApiError }));
 
 import { PlanningProvider, usePlanning } from "../../store/planning";
-import { PortPanel } from "./PortPanel";
+import { olvidarEnviosAlPlegar, PortPanel } from "./PortPanel";
 
 const PLAN: PortPlanRequest = {
   a: { x: 1, y: 2, z: 3 }, b: { x: 1, y: 2, z: 45 }, dock_distance_mm: 18, dock_source: "hueso",
@@ -79,6 +79,7 @@ const escribir = (nombre: string, valor: string) =>
 beforeEach(() => {
   vi.useFakeTimers();
   visto = null;
+  olvidarEnviosAlPlegar();
   api.getPort.mockReset(); api.savePort.mockReset(); api.clearPort.mockReset();
   api.getPort.mockResolvedValue({ plan: null, revision: 0, result: null, stale: false, dock_note: "" });
   // Sin carpeta de modelos en el servidor: el panel de siempre.
@@ -290,13 +291,58 @@ describe("PortPanel: ciclo de vida", () => {
     expect(api.savePort.mock.calls[0][2].aborted).toBe(true);
   });
 
-  it("plegar con un guardado a medio esperar no deja nada vivo ni lo manda a otra sesión", async () => {
+  it("plegar con un guardado a medio esperar lo manda ya, a su sesión, y avisa de cambios", async () => {
+    // Antes se tiraba: el 3D enseñaba el puerto nuevo, el servidor guardaba el
+    // viejo (la ficha, la instantánea) y salir no avisaba.
+    api.savePort.mockImplementation(eco());
+    montar({});
+    await pasar(0);
+    act(() => visto!.markSaved());
+    await pasar(200);
+    expect(api.savePort).not.toHaveBeenCalled();
+    act(() => plegar(false));
+    expect(api.savePort).toHaveBeenCalledTimes(1);
+    expect(api.savePort.mock.calls[0][0]).toBe("s1");
+    expect(visto!.dirty).toBe(true);
+    await pasar(500);
+    expect(api.savePort).toHaveBeenCalledTimes(1);
+  });
+
+  it("cada guardado lleva la serie en la que se marcaron A y B: el servidor rechaza (409) el que llegue con otra", async () => {
+    api.savePort.mockImplementation(eco());
+    montar({});
+    act(() => { visto!.setSeries({ series_id: "1.2.3" } as never); });
+    await pasar(400);
+    expect(api.savePort).toHaveBeenCalledTimes(1);
+    expect(api.savePort.mock.calls[0][1].series_id).toBe("1.2.3");
+  });
+
+  it("sin serie en el store manda null: el servidor no comprueba", async () => {
+    api.savePort.mockImplementation(eco());
+    montar({});
+    await pasar(400);
+    expect(api.savePort.mock.calls[0][1].series_id).toBeNull();
+  });
+
+  it("cambiar de sesión con un guardado a medio esperar no lo manda a la sesión nueva", async () => {
     api.savePort.mockImplementation(eco());
     montar({});
     await pasar(200);
-    act(() => plegar(false));
+    act(() => { visto!.setSession("s2"); });
     await pasar(500);
-    expect(api.savePort).not.toHaveBeenCalled();
+    for (const [sid] of api.savePort.mock.calls) expect(sid).toBe("s1");
+  });
+
+  it("plegar a medio esperar y no volver a abrir: lo que responda el servidor no pisa otra sesión", async () => {
+    let tarde!: (e: PortState) => void;
+    api.savePort.mockImplementation(() => new Promise((res) => { tarde = res; }));
+    montar({});
+    await pasar(200);
+    act(() => plegar(false));
+    act(() => { visto!.setSession("s2"); });
+    const antes = visto!.puertoEstado;
+    await act(async () => { tarde(estado()); });
+    expect(visto?.puertoEstado).toBe(antes);
   });
 
   it("plegar con un guardado en vuelo: su respuesta no se aplica", async () => {
@@ -622,11 +668,15 @@ describe("PortPanel bajo StrictMode", () => {
     api.savePort.mockClear();
     escribir("Diámetro interior (mm)", "14");
     act(() => plegar(false));
+    // Plegar no lo tira: sale ya, una vez aunque StrictMode desmonte dos.
+    expect(api.savePort).toHaveBeenCalledTimes(1);
+    expect(api.savePort.mock.calls[0][1].inner_diameter_mm).toBe(14);
     act(() => plegar(true));
     expect(screen.getByText("calculando…")).toBeInTheDocument();
     await pasar(400);
-    expect(api.savePort).toHaveBeenCalledTimes(1);
-    expect(api.savePort.mock.calls[0][1].inner_diameter_mm).toBe(14);
+    // Al desplegar se mide lo que hay; siempre el Ø 14, nunca el de antes.
+    expect(api.savePort.mock.calls.length).toBeLessThanOrEqual(2);
+    for (const [, req] of api.savePort.mock.calls) expect(req.inner_diameter_mm).toBe(14);
     expect(screen.getByText("42,0 mm")).toBeInTheDocument();
   });
 

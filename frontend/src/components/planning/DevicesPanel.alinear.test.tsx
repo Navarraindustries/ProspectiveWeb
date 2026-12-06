@@ -134,6 +134,41 @@ describe("«Alinear con el abordaje»", () => {
     expect(await screen.findByText(/Mango a 7,4° del corredor/)).toBeInTheDocument();
   });
 
+  it("si el giro ideal metía la hoja en un vaso, gira al libre más cercano y lo dice", async () => {
+    vi.mocked(api.alignClip).mockResolvedValue({
+      applicable: true, rotation_deg: 55, residual_deg: 20, reason: "",
+      ideal_rotation_deg: 35, collision_checked: true, avoided_collision: true,
+    });
+    await conClip();
+    marcarTrayectoria();
+    fireEvent.click(boton()!);
+    expect(await screen.findByText(/Mango a 20° del corredor/)).toBeInTheDocument();
+    expect(screen.getByText(/20° antes del giro ideal: con el mango justo hacia la entrada la hoja entraba en un vaso/)).toBeInTheDocument();
+    expect(store!.placedClips[0].rotation_deg).toBe(55);
+  });
+
+  it("comprobado y libre: dice que no toca vasos", async () => {
+    vi.mocked(api.alignClip).mockResolvedValue({
+      applicable: true, rotation_deg: 35, residual_deg: 3, reason: "",
+      ideal_rotation_deg: 35, collision_checked: true, avoided_collision: false,
+    });
+    await conClip();
+    marcarTrayectoria();
+    fireEvent.click(boton()!);
+    expect(await screen.findByText(/Sin tocar vasos fuera del cuello/)).toBeInTheDocument();
+  });
+
+  it("sin comprobar el choque, lo dice", async () => {
+    vi.mocked(api.alignClip).mockResolvedValue({
+      applicable: true, rotation_deg: 35, residual_deg: 3, reason: "",
+      ideal_rotation_deg: 35, collision_checked: false, avoided_collision: false,
+    });
+    await conClip();
+    marcarTrayectoria();
+    fireEvent.click(boton()!);
+    expect(await screen.findByText(/No se comprobó el choque con los vasos/)).toBeInTheDocument();
+  });
+
   it("con varios clips gira solo el elegido", async () => {
     await conClip();
     fireEvent.click(screen.getByRole("button", { name: "Añadir otro clip (montaje de varios)" }));

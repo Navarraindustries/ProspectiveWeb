@@ -946,6 +946,9 @@ export interface PortPlanRequest {
   model_id?: string | null;
   /** Giro del modelo alrededor del eje, en grados; el servidor lo deja en [0, 360). */
   roll_deg?: number;
+  /** La serie sobre la que se marcaron A y B: si la sesión ya está en otra, 409.
+   *  No se guarda con el plan. */
+  series_id?: string | null;
 }
 
 /** Un modelo del puerto de la carpeta de modelos del servidor, con lo medido
@@ -1795,6 +1798,21 @@ export interface ClipAnimationResult {
    *  cierto del dibujo es dónde aplasta y en qué dirección. */
   sac_frames: string[];
   sac_frames_note: string;
+  /** Por dónde pasa el clip, en orden; vacío en un servidor anterior (camino de antes). */
+  path?: Position3D[];
+  path_length_mm?: number;
+  /** Si el recorrido se probó contra los vasos con la mordaza abierta. */
+  path_checked?: boolean;
+  /** Tramos (mm desde el inicio) en los que el clip entra en un vaso fuera del cuello. */
+  path_hits?: ClipPathHit[];
+  /** Por qué no se comprobó. */
+  path_note?: string;
+}
+
+/** Un tramo del recorrido del ensayo en el que el clip entra en un vaso. */
+export interface ClipPathHit {
+  from_mm: number;
+  to_mm: number;
 }
 
 /** Pedir el giro que deja el mango del clip mirando a la entrada del corredor. */
@@ -1815,6 +1833,12 @@ export interface ClipAlignResult {
   /** Ángulo que queda entre el mango ya girado y la entrada. Null si no aplica. */
   residual_deg: number | null;
   reason: string;
+  /** El giro que pone el mango justo hacia la entrada, choque o no. */
+  ideal_rotation_deg?: number | null;
+  /** Si se comprobó que el giro no mete el clip en un vaso fuera del cuello. */
+  collision_checked?: boolean;
+  /** El ideal chocaba y `rotation_deg` es el giro libre más cercano a él. */
+  avoided_collision?: boolean;
 }
 
 export type ClipOutcome = "stock" | "marginal" | "manufacture" | "unmeasured";

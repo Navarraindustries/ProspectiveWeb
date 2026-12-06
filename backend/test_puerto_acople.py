@@ -106,3 +106,35 @@ def test_el_eje_no_sale_de_la_cabeza_en_el_alcance():
     v[:, :, 40:45] = np.where(tubo[:, :, 40:45], 1000.0, v[:, :, 40:45])
     p = proponer_acople(v, ESP, (20.0, 15.0, 15.0), EJE_X, "CT")
     assert p == PropuestaAcople(None, "el eje no sale de la cabeza en 80 mm")
+
+
+def _con_cuero(v: np.ndarray) -> np.ndarray:
+    """Añade cuero cabelludo (40 HU) entre los radios 50 y 55, por fuera del hueso."""
+    z, y, x = np.indices(v.shape, dtype=np.float64)
+    r = np.sqrt((x - CENTRO) ** 2 + (y - CENTRO) ** 2 + (z - CENTRO) ** 2)
+    v = v.copy()
+    v[(r > 50) & (r < 55)] = 40.0
+    return v
+
+
+def test_a_sobre_el_cuero_dice_que_el_hueso_queda_entre_a_y_la_boca():
+    # Visto en una angio-TC el 03-12-2026: A marcada sobre el cuero cabelludo, el
+    # cráneo 4–10 mm por dentro, y el panel decía «no se encontró hueso en el eje».
+    a_cuero = (CENTRO + 53.0, CENTRO, CENTRO)   # B en el centro: 53 mm de profundidad
+    p = proponer_acople(_con_cuero(_volumen()), ESP, a_cuero, EJE_X, "CT", profundidad_mm=53.0)
+    assert p.distancia_mm is None
+    assert p.motivo.startswith("A está por fuera del hueso")
+    # La cara externa del hueso está a unos 3 mm de A, hacia la boca (en mm, con coma).
+    import re
+    m = re.search(r"a (\d+(?:,\d)?) mm de A", p.motivo)
+    assert m and 2.0 <= float(m.group(1).replace(",", ".")) <= 3.5, p.motivo
+
+
+def test_sin_hueso_tampoco_hacia_la_boca_sigue_diciendo_que_no_hay_hueso():
+    p = proponer_acople(_volumen(con_casca=False), ESP, A_X, EJE_X, "CT", profundidad_mm=20.0)
+    assert p.motivo == "no se encontró hueso en el eje"
+
+
+def test_con_a_por_dentro_la_profundidad_no_cambia_la_propuesta():
+    p = proponer_acople(_volumen(), ESP, A_X, EJE_X, "CT", profundidad_mm=20.0)
+    assert p.distancia_mm is not None and abs(p.distancia_mm - 30.0) <= 1.0

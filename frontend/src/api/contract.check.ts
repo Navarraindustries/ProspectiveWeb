@@ -53,6 +53,7 @@ export type Contrato = [
   Cabe<Completo<S["ClStentResult"]>, ui.ClStentResult>,
   Cabe<Completo<S["ClipAlignResult"]>, ui.ClipAlignResult>,
   Cabe<Completo<S["ClipAnimationResult"]>, ui.ClipAnimationResult>,
+  Cabe<Completo<S["ClipPathHit"]>, ui.ClipPathHit>,
   Cabe<Completo<S["ClipCandidateOut"]>, ui.ClipCandidateOut>,
   Cabe<Completo<S["ClipCaseOut"]>, ui.ClipCaseOut>,
   Cabe<Completo<S["ClipCriterion"]>, ui.ClipCriterion>,

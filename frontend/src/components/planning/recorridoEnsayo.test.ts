@@ -3,7 +3,7 @@
    lado» y parecía que no lo seguía. */
 import { describe, expect, it } from "vitest";
 import type { Vec3 } from "../../vtk/geometry";
-import { pieDelRecorrido, puntoDelRecorrido, segundosDeViaje, tramosDelRecorrido } from "./recorridoEnsayo";
+import { largoDePolilinea, pieDelRecorrido, puntoDelRecorrido, puntoEnPolilinea, segundosDeViaje, tramoEnPolilinea, tramosDelRecorrido } from "./recorridoEnsayo";
 
 const cerca = (a: Vec3, b: Vec3, digitos = 6) => {
   expect(a[0]).toBeCloseTo(b[0], digitos);
@@ -111,5 +111,41 @@ describe("segundosDeViaje", () => {
   });
   it("una longitud que no es un número no rompe el reloj", () => {
     expect(segundosDeViaje(Number.NaN)).toBe(2.4);
+  });
+});
+
+describe("el camino que manda el servidor (polilínea)", () => {
+  // Entrada → pie → antes del clip → clip: 30 + 4 + 6 = 40 mm.
+  const camino: Vec3[] = [[0, 0, -40], [0, 0, -10], [4, 0, -10], [4, 6, -10]];
+
+  it("mide lo que suman sus tramos", () => {
+    expect(largoDePolilinea(camino)).toBeCloseTo(40, 9);
+  });
+
+  it("empieza en la entrada, acaba en el clip y reparte u por longitud", () => {
+    expect(puntoEnPolilinea(camino, 0)).toEqual([0, 0, -40]);
+    expect(puntoEnPolilinea(camino, 1)).toEqual([4, 6, -10]);
+    // A la mitad (20 mm) aún baja por el eje: 20 mm desde la entrada.
+    const medio = puntoEnPolilinea(camino, 0.5);
+    expect(medio[0]).toBeCloseTo(0, 9);
+    expect(medio[2]).toBeCloseTo(-20, 9);
+    // A 37 mm va por el último tramo, 3 mm dentro de él.
+    const casi = puntoEnPolilinea(camino, 37 / 40);
+    expect(casi[0]).toBeCloseTo(4, 9);
+    expect(casi[1]).toBeCloseTo(3, 9);
+  });
+
+  it("dice en qué tramo va", () => {
+    expect(tramoEnPolilinea(camino, 0.1)).toBe(0);
+    expect(tramoEnPolilinea(camino, 32 / 40)).toBe(1);
+    expect(tramoEnPolilinea(camino, 0.99)).toBe(2);
+    expect(tramoEnPolilinea(camino, 1)).toBe(2);
+  });
+
+  it("u fuera de [0, 1] o sin número se acota, y un camino de un punto se queda en él", () => {
+    expect(puntoEnPolilinea(camino, -1)).toEqual([0, 0, -40]);
+    expect(puntoEnPolilinea(camino, Number.NaN)).toEqual([0, 0, -40]);
+    expect(puntoEnPolilinea(camino, 3)).toEqual([4, 6, -10]);
+    expect(puntoEnPolilinea([[1, 2, 3]], 0.5)).toEqual([1, 2, 3]);
   });
 });

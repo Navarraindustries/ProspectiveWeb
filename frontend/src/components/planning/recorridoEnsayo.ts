@@ -48,6 +48,50 @@ export function puntoDelRecorrido(entrada: Vec3, diana: Vec3, posicion: Vec3, u:
   return entre(pie, posicion, lateralMm > 1e-9 ? (andado - ejeMm) / lateralMm : 1);
 }
 
+/* ── El camino que manda el servidor ───────────────────────────────────────
+   Desde el 05-12-2026 el servidor calcula el recorrido (`path` del ensayo):
+   por el eje del corredor y los últimos milímetros con las puntas por delante,
+   y lo prueba contra los vasos. Aquí solo se recorre. Las funciones de arriba
+   quedan para un ensayo sin `path` (un servidor anterior). */
+
+/** Lo que mide la polilínea, en mm. */
+export function largoDePolilinea(puntos: readonly Vec3[]): number {
+  let total = 0;
+  for (let i = 1; i < puntos.length; i++) total += largo(resta(puntos[i], puntos[i - 1]));
+  return total;
+}
+
+/** En qué tramo y a qué fracción de él cae la fracción `u` del recorrido. */
+function enPolilinea(puntos: readonly Vec3[], u: number): { i: number; t: number } {
+  const total = largoDePolilinea(puntos);
+  const andado = (u > 0 ? Math.min(1, u) : 0) * total;
+  let acumulado = 0;
+  for (let i = 1; i < puntos.length; i++) {
+    const l = largo(resta(puntos[i], puntos[i - 1]));
+    if (andado <= acumulado + l || i === puntos.length - 1) {
+      return { i: i - 1, t: l > 1e-9 ? Math.min(1, Math.max(0, (andado - acumulado) / l)) : 1 };
+    }
+    acumulado += l;
+  }
+  return { i: 0, t: 0 };
+}
+
+/** Dónde está el clip con la fracción `u` (0 a 1) del recorrido, repartida por longitud. */
+export function puntoEnPolilinea(puntos: readonly Vec3[], u: number): Vec3 {
+  if (puntos.length === 0) return [0, 0, 0];
+  if (puntos.length === 1) return [...puntos[0]];
+  if (!(u > 0)) return [...puntos[0]];
+  if (u >= 1) return [...puntos[puntos.length - 1]];
+  const { i, t } = enPolilinea(puntos, u);
+  return entre(puntos[i], puntos[i + 1], t);
+}
+
+/** El índice del tramo por el que va el clip con la fracción `u` del recorrido. */
+export function tramoEnPolilinea(puntos: readonly Vec3[], u: number): number {
+  if (puntos.length < 2) return 0;
+  return enPolilinea(puntos, u).i;
+}
+
 /** Lo que dura el viaje de siempre (el corredor por defecto, de 20 a 30 mm). */
 export const VIAJE_MIN_SEG = 2.4;
 /** Tope: con el cierre, el vídeo de un ensayo no pasa de seis segundos. */

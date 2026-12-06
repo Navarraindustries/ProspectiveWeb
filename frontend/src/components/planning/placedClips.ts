@@ -78,10 +78,18 @@ export function activeClip(placed: PlacedClip[], selectedKey: number | null): Pl
   return placed.find((c) => c.key === selectedKey) ?? placed.at(-1) ?? null;
 }
 
+/** El giro a (−180, 180], la convención del servidor. «Rot°» admite teclear
+ *  cualquier número y /clips/plan, /clips/field y /clips/align rechazan (422)
+ *  lo que salga de ±180, aunque 200° y −160° sean la misma pose. */
+export function envolverGiro(d: number): number {
+  const w = ((d + 180) % 360 + 360) % 360 - 180;
+  return w === -180 ? 180 : w;
+}
+
 /** Lo que espera /clips/plan y /clips/field. */
 export function toPlacement(m: MorphometryResult | null, c: PlacedClip): ClipPlacement {
   const [x, y, z] = c.position;
-  return { clip_id: c.clip_id, position: { x, y, z }, normal: [...clipNormal(m, c)], rotation_deg: c.rotation_deg };
+  return { clip_id: c.clip_id, position: { x, y, z }, normal: [...clipNormal(m, c)], rotation_deg: envolverGiro(c.rotation_deg) };
 }
 
 /** Un clip del store tal como se guarda con la sesión. */

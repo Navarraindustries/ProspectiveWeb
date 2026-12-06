@@ -2456,6 +2456,30 @@
       "title": "Applicable",
       "type": "boolean"
      },
+     "avoided_collision": {
+      "default": false,
+      "description": "True cuando el giro ideal chocaba y `rotation_deg` es el giro libre más cercano a él",
+      "title": "Avoided Collision",
+      "type": "boolean"
+     },
+     "collision_checked": {
+      "default": false,
+      "description": "Si se comprobó que el giro no mete el clip en un vaso fuera del cuello. False sin malla de vasos o sin cuello medido",
+      "title": "Collision Checked",
+      "type": "boolean"
+     },
+     "ideal_rotation_deg": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "El giro que pone el mango justo hacia la entrada, choque o no. Null si ningún giro lo orienta",
+      "title": "Ideal Rotation Deg"
+     },
      "reason": {
       "default": "",
       "description": "Por qué no aplica, en una frase; vacío si aplica",
@@ -2546,6 +2570,39 @@
       },
       "title": "Normal",
       "type": "array"
+     },
+     "path": {
+      "description": "Por dónde pasa el clip, en orden: con corredor marcado, por su eje, y los últimos milímetros con las puntas por delante hasta la pose final. Vacío en un servidor anterior: el visor usa entonces el camino de antes",
+      "items": {
+       "$ref": "#/components/schemas/Position3D"
+      },
+      "title": "Path",
+      "type": "array"
+     },
+     "path_checked": {
+      "default": false,
+      "description": "Si el recorrido se probó contra los vasos con la mordaza abierta",
+      "title": "Path Checked",
+      "type": "boolean"
+     },
+     "path_hits": {
+      "description": "Tramos en los que el clip entra en un vaso fuera del cuello. Vacío si no hay o si no se comprobó (`path_checked`)",
+      "items": {
+       "$ref": "#/components/schemas/ClipPathHit"
+      },
+      "title": "Path Hits",
+      "type": "array"
+     },
+     "path_length_mm": {
+      "default": 0.0,
+      "title": "Path Length Mm",
+      "type": "number"
+     },
+     "path_note": {
+      "default": "",
+      "description": "Por qué no se comprobó, en una frase",
+      "title": "Path Note",
+      "type": "string"
      },
      "position": {
       "$ref": "#/components/schemas/Position3D",
@@ -3162,6 +3219,27 @@
      "compatible_applier"
     ],
     "title": "ClipLibraryItem",
+    "type": "object"
+   },
+   "ClipPathHit": {
+    "description": "Un tramo del recorrido del ensayo en el que el clip entra en un vaso.",
+    "properties": {
+     "from_mm": {
+      "description": "Desde dónde, en mm desde el inicio del recorrido",
+      "title": "From Mm",
+      "type": "number"
+     },
+     "to_mm": {
+      "description": "Hasta dónde, en mm desde el inicio del recorrido",
+      "title": "To Mm",
+      "type": "number"
+     }
+    },
+    "required": [
+     "from_mm",
+     "to_mm"
+    ],
+    "title": "ClipPathHit",
     "type": "object"
    },
    "ClipPlacement": {
@@ -9784,6 +9862,18 @@
       "default": 0.0,
       "title": "Roll Deg",
       "type": "number"
+     },
+     "series_id": {
+      "anyOf": [
+       {
+        "maxLength": 256,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Series Id"
      },
      "wall_mm": {
       "default": 1.0,

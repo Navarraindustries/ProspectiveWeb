@@ -158,9 +158,10 @@ def _hay_malla(session_id: str) -> bool:
 
 
 def _proponer(session_id: str, plan: PlanPuerto, volumen, espaciado):
-    eje = calculo.medir(plan).eje
+    medidas = calculo.medir(plan)
     modalidad = read_state(session_id, "dicom.modality", "")
-    return calculo.proponer_acople(volumen, espaciado, plan.a, eje, modalidad)
+    return calculo.proponer_acople(volumen, espaciado, plan.a, medidas.eje, modalidad,
+                                   profundidad_mm=medidas.profundidad_mm)
 
 
 def _resultado(session_id: str, plan: PlanPuerto, espaciado) -> PortResultOut:
@@ -255,6 +256,16 @@ def clear_port(session_id: str) -> None:
     _quitar(session_id, _turno())
 
 
+SERIE_KEY = "dicom.series_id"
+MENSAJE_OTRA_SERIE = ("El puerto se marcó sobre otra serie: la sesión ya está en otra. "
+                      "Marca A y B de nuevo sobre la serie abierta.")
+
+
+def _otra_serie(session_id: str, serie: str | None) -> bool:
+    """¿La petición trae una serie y no es la de la sesión? Sin serie no se comprueba."""
+    return serie is not None and (read_state(session_id, SERIE_KEY, "") or "") != serie
+
+
 def _se_mide_lo_mismo(guardado: PortPlanRequest, req: PortPlanRequest) -> bool:
     """¿Los dos planes dan la misma medida? Es decir: mismos A, B, acople y diámetros.
 
@@ -309,10 +320,20 @@ def _guardar_sin_medir(session_id: str, req: PortPlanRequest, turno: int) -> Por
 
 
 def _guardar(session_id: str, req: PortPlanRequest, turno: int) -> PortState:
-    """Mide y guarda el plan; plan, resultado y revisión salen del mismo guardado."""
+    """Mide y guarda el plan; plan, resultado y revisión salen del mismo guardado.
+
+    Un guardado de A y B marcados sobre otra serie es un 409, al entrar y al
+    escribir. Los turnos ya paran al que entró antes del cambio de serie, pero
+    no al que el navegador mandó antes y llegó después: ese entra con turno
+    nuevo y escribía los puntos del volumen anterior sobre el nuevo.
+    """
+    serie = req.series_id
+    req = req.model_copy(update={"series_id": None})
     with cerrojo_de_sesion(session_id, _RECURSO):
         if _superado(session_id, turno):
             return _estado(session_id)
+        if _otra_serie(session_id, serie):
+            raise HTTPException(status_code=409, detail=MENSAJE_OTRA_SERIE)
         sin_medir = _guardar_sin_medir(session_id, req, turno)
         if sin_medir is not None:
             return sin_medir
@@ -333,6 +354,10 @@ def _guardar(session_id: str, req: PortPlanRequest, turno: int) -> PortState:
             # Medir tarda; mientras, pudo cambiar la serie o la malla (ver arriba).
             if _superado(session_id, turno):
                 return _estado(session_id)
+            # La serie se escribe antes de quitar el plan (`routers/upload.py`):
+            # entre las dos cosas el turno aún no lo para, la serie sí.
+            if _otra_serie(session_id, serie):
+                raise HTTPException(status_code=409, detail=MENSAJE_OTRA_SERIE)
             medida_vigente = turno > _MEDIDA_DESCARTADA.get(session_id, 0)
             nuevo = req.model_dump_json()
             revision = _revision(session_id)

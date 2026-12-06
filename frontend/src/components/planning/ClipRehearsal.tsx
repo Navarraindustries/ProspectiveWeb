@@ -23,7 +23,11 @@ import { Slider } from "../Slider";
 import { usePlanning } from "../../store/planning";
 import type { Vec3 } from "../../vtk/geometry";
 import { activeClip, neckPlacement, neckRoll, toPlacement } from "./placedClips";
-import { puntoDelRecorrido, segundosDeViaje, tramosDelRecorrido, VIAJE_MIN_SEG } from "./recorridoEnsayo";
+import { cifraCorta } from "../../lib/numero";
+import {
+  largoDePolilinea, puntoDelRecorrido, puntoEnPolilinea, segundosDeViaje, tramoEnPolilinea,
+  tramosDelRecorrido, VIAJE_MIN_SEG,
+} from "./recorridoEnsayo";
 
 /** Seconds the close lasts: a snap. The travel is the long one, and how long
  *  depends on the run (see `recorrido`). */
@@ -45,15 +49,34 @@ function recorrido(anim: ClipAnimationResult) {
   const entrada = p3(anim.approach_entry);
   const posicion = p3(anim.position);
   const diana = anim.approach_is_default ? posicion : p3(anim.approach_target);
+  // El camino del servidor (desde el 05-12-2026): por el eje del corredor y los
+  // últimos milímetros con las puntas por delante, probado contra los vasos.
+  // Sin él (un servidor anterior), los dos tramos de antes.
+  const camino = anim.path && anim.path.length >= 2 ? anim.path.map(p3) : null;
   const { ejeMm, lateralMm } = tramosDelRecorrido(entrada, diana, posicion);
-  const total = ejeMm + lateralMm;
+  const total = camino ? largoDePolilinea(camino) : ejeMm + lateralMm;
   const viajeSeg = anim.approach_is_default ? VIAJE_MIN_SEG : segundosDeViaje(total);
   return {
-    entrada, diana, posicion, viajeSeg, totalSeg: viajeSeg + CLOSE_SEC,
+    entrada, diana, posicion, camino, largoMm: total, viajeSeg, totalSeg: viajeSeg + CLOSE_SEC,
     // Fracción del recorrido en la que deja el eje. Un tramo lateral de menos
     // de medio milímetro no se cuenta como tramo: no se vería.
     uPie: total > 1e-9 && lateralMm > 0.5 ? ejeMm / total : 1,
   };
+}
+
+/** Dónde va el clip con la fracción `u` del recorrido. */
+function puntoDe(r: ReturnType<typeof recorrido>, u: number): Vec3 {
+  return r.camino ? puntoEnPolilinea(r.camino, u) : puntoDelRecorrido(r.entrada, r.diana, r.posicion, u);
+}
+
+/** Milímetros del recorrido, en entero: «59», no «59,4» ni «93,013339». */
+const mm = (v: number) => cifraCorta(Math.round(v));
+
+/** «entre 12 y 18 mm, a 30 mm y entre 40 y 44 mm». */
+export function tramosEnTexto(hits: { from_mm: number; to_mm: number }[]): string {
+  const partes = hits.map((h) => (Math.round(h.from_mm) === Math.round(h.to_mm)
+    ? `a ${mm(h.from_mm)} mm` : `entre ${mm(h.from_mm)} y ${mm(h.to_mm)} mm`));
+  return partes.length <= 1 ? (partes[0] ?? "") : `${partes.slice(0, -1).join(", ")} y ${partes[partes.length - 1]}`;
 }
 
 /** La trayectoria como texto: lo que se compara es dónde están los puntos, no
@@ -121,7 +144,7 @@ export function ClipRehearsal({ clipId, clipName }: { clipId: string; clipName: 
 
     // Down the corridor axis, then across to the placed pose. The orientation
     // is the final one all the way: only the position travels.
-    const here = vec3.fromValues(...puntoDelRecorrido(r.entrada, r.diana, r.posicion, easeOut(travel)));
+    const here = vec3.fromValues(...puntoDe(r, easeOut(travel)));
     const world = poseMatrix(here, vec3.fromValues(...(anim.normal as [number, number, number])), anim.rotation_deg);
 
     // Open on the way in, closed once seated.
@@ -275,9 +298,20 @@ export function ClipRehearsal({ clipId, clipName }: { clipId: string; clipName: 
 
   const tramo = recorrido(clipRehearsal);
   const viajado = Math.min(1, (progress * tramo.totalSeg) / tramo.viajeSeg);
+  const u = easeOut(viajado);
+  const nTramos = tramo.camino ? tramo.camino.length - 1 : 0;
+  const enTramo = tramo.camino ? tramoEnPolilinea(tramo.camino, u) : 0;
+  const conPuntas = !clipRehearsal.approach_is_default && nTramos >= 2;
   const phase = viajado >= 1 ? "Cerrando sobre el cuello"
-    : easeOut(viajado) >= tramo.uPie ? "Del corredor al cuello"
-    : "Entrando por el corredor";
+    : tramo.camino
+      ? (conPuntas && enTramo === nTramos - 1 ? "Entrando con las puntas por delante"
+        : enTramo === 0 ? "Entrando por el corredor" : "Del corredor al cuello")
+      : u >= tramo.uPie ? "Del corredor al cuello"
+      : "Entrando por el corredor";
+  // Por dónde va ahora, en mm, y si es uno de los tramos en los que entra en un vaso.
+  const hits = clipRehearsal.path_hits ?? [];
+  const mmAhora = u * tramo.largoMm;
+  const enVaso = hits.some((h) => mmAhora >= h.from_mm - 0.05 && mmAhora <= h.to_mm + 0.05);
 
   return (
     <div>
@@ -291,17 +325,38 @@ export function ClipRehearsal({ clipId, clipName }: { clipId: string; clipName: 
         </div>
 
         <div style={{ fontSize: 12, color: "var(--muted-foreground)", marginTop: 4, lineHeight: 1.5 }}>
-          {phase} · apertura {clipRehearsal.swing_deg.toFixed(0)}° por hoja
+          {phase}
+          {enVaso && <> · <span style={{ color: "var(--destructive)", fontWeight: 600 }}>Atraviesa un vaso</span></>}
+          {" "}· apertura {clipRehearsal.swing_deg.toFixed(0)}° por hoja
           {/* Qué camino es, dicho: baja por el eje de lo marcado y sale de él a
               la altura del clip. No dice que el aplicador quepa por ahí. */}
           {!clipRehearsal.approach_is_default && (
-            <> · baja por el eje de la trayectoria marcada{tramo.uPie < 1 ? " y de ahí va al cuello" : ""}</>
+            tramo.camino
+              ? <> · baja por el eje de la trayectoria marcada{conPuntas ? " y entra en el cuello con las puntas por delante" : ""}</>
+              : <> · baja por el eje de la trayectoria marcada{tramo.uPie < 1 ? " y de ahí va al cuello" : ""}</>
           )}
           {clipRehearsal.approach_is_default && (
             <> · sin trayectoria marcada, entra por la normal del cuello desde el lado
               opuesto al domo. Marca Entrada y Diana para usar tu abordaje real.</>
           )}
         </div>
+
+        {/* El recorrido contra los vasos, con la mordaza abierta como se ve. Lo
+            mide el servidor; aquí solo se dice. */}
+        {hits.length > 0 ? (
+          <div role="status" style={{ fontSize: 12, color: "var(--warning)", marginTop: 6, lineHeight: 1.5 }}>
+            El recorrido atraviesa un vaso {tramosEnTexto(hits)} (de {mm(tramo.largoMm)} mm).
+            Con el clip así girado no pasa limpio: prueba «Alinear con el abordaje» o mueve la Entrada.
+          </div>
+        ) : clipRehearsal.path_checked ? (
+          <div style={{ fontSize: 12, color: "var(--muted-foreground)", marginTop: 6, lineHeight: 1.5 }}>
+            Recorrido comprobado con la mordaza abierta: no entra en ningún vaso fuera del cuello.
+          </div>
+        ) : clipRehearsal.path_note ? (
+          <div style={{ fontSize: 12, color: "var(--muted-foreground)", marginTop: 6, lineHeight: 1.5 }}>
+            {clipRehearsal.path_note}
+          </div>
+        ) : null}
 
         <div style={{ marginTop: 10 }}>
           <Slider

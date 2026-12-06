@@ -416,6 +416,13 @@ class ClipSelectionResult(BaseModel):
     )
 
 
+class ClipPathHit(BaseModel):
+    """Un tramo del recorrido del ensayo en el que el clip entra en un vaso."""
+
+    from_mm: float = Field(..., description="Desde dónde, en mm desde el inicio del recorrido")
+    to_mm: float = Field(..., description="Hasta dónde, en mm desde el inicio del recorrido")
+
+
 class ClipAnimationResult(BaseModel):
     """Everything a viewer needs to play the clip going on.
 
@@ -474,6 +481,23 @@ class ClipAnimationResult(BaseModel):
     )
     sac_frames_note: str = ""
 
+    path: list[Position3D] = Field(
+        default_factory=list,
+        description=(
+            "Por dónde pasa el clip, en orden: con corredor marcado, por su eje, y "
+            "los últimos milímetros con las puntas por delante hasta la pose final. "
+            "Vacío en un servidor anterior: el visor usa entonces el camino de antes"
+        ),
+    )
+    path_length_mm: float = 0.0
+    path_checked: bool = Field(
+        False, description="Si el recorrido se probó contra los vasos con la mordaza abierta")
+    path_hits: list[ClipPathHit] = Field(
+        default_factory=list,
+        description="Tramos en los que el clip entra en un vaso fuera del cuello. Vacío si no "
+                    "hay o si no se comprobó (`path_checked`)")
+    path_note: str = Field("", description="Por qué no se comprobó, en una frase")
+
 
 class ClipAlignRequest(BaseModel):
     """Pedir el giro que deja el mango del clip mirando a la entrada del corredor."""
@@ -507,6 +531,15 @@ class ClipAlignResult(BaseModel):
         ),
     )
     reason: str = Field("", description="Por qué no aplica, en una frase; vacío si aplica")
+    ideal_rotation_deg: float | None = Field(
+        None, description="El giro que pone el mango justo hacia la entrada, choque o no. "
+                          "Null si ningún giro lo orienta")
+    collision_checked: bool = Field(
+        False, description="Si se comprobó que el giro no mete el clip en un vaso fuera del "
+                           "cuello. False sin malla de vasos o sin cuello medido")
+    avoided_collision: bool = Field(
+        False, description="True cuando el giro ideal chocaba y `rotation_deg` es el giro "
+                           "libre más cercano a él")
 
 
 class OcclusionOut(BaseModel):

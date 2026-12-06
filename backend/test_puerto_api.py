@@ -649,3 +649,35 @@ class TestAcople:
         s2 = _guardar_en(sid, 42, 20, dock_source="hueso").json()
         assert s2["plan"]["dock_distance_mm"] == pytest.approx(4.5, abs=0.01)
         assert s2["revision"] == s["revision"] + 1
+
+
+# ── La serie con la que se marcaron A y B ───────────────────────────────────── #
+
+def test_un_guardado_de_otra_serie_no_se_escribe_y_es_409():
+    """El navegador lo mandó antes de cambiar de serie y llegó después: sus A y B
+    son puntos del volumen anterior. Antes se escribían sobre la serie nueva."""
+    sid = create_session()
+    write_state(sid, "dicom.series_id", "serie-nueva")
+    r = _guardar(sid, series_id="serie-vieja")
+    assert r.status_code == 409
+    assert "otra serie" in r.json()["detail"]
+    assert client.get(f"/api/port/{sid}").json()["plan"] is None
+
+
+def test_con_la_serie_vigente_se_guarda_y_la_serie_no_entra_en_el_plan():
+    sid = create_session()
+    write_state(sid, "dicom.series_id", "1.2.3")
+    r = _guardar(sid, series_id="1.2.3")
+    assert r.status_code == 200, r.text
+    estado = r.json()
+    assert estado["plan"] is not None
+    assert estado["plan"].get("series_id") is None
+    # Guardar lo mismo otra vez no es otra revisión por llevar la serie.
+    assert _guardar(sid, series_id="1.2.3").json()["revision"] == estado["revision"]
+
+
+def test_sin_serie_en_la_peticion_se_guarda_como_antes():
+    # Un cliente anterior, o una sesión sin serie elegida, no la manda.
+    sid = create_session()
+    write_state(sid, "dicom.series_id", "1.2.3")
+    assert _guardar(sid).status_code == 200

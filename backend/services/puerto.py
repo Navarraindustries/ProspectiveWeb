@@ -293,13 +293,18 @@ def _umbral_cabeza(volumen: np.ndarray) -> float:
 
 
 def proponer_acople(volumen: np.ndarray | None, espaciado, a: Punto, eje: Punto,
-                    modalidad: str) -> PropuestaAcople:
+                    modalidad: str, profundidad_mm: float | None = None) -> PropuestaAcople:
     """Distancia A→C a la que el eje, siguiendo `−eje` desde A, sale del hueso.
 
     Es la del último punto con valor ≥ `HUESO_HU` antes de `AIRE_SEGUIDO_MM`
     seguidos por debajo del umbral de cabeza: la cara externa del cráneo, donde
     apoya el acople. `volumen` va indexado (z, y, x) y `espaciado` es (x, y, z)
     en mm. Solo se propone sobre TC: los valores de otras modalidades no son HU.
+
+    Con `profundidad_mm` (A→B), si detrás de A no hay hueso se mira hacia la
+    boca: si el cráneo queda entre A y B, A se marcó por fuera del hueso (sobre
+    el cuero cabelludo) y se dice así. C va siempre por fuera de A, así que no
+    hay propuesta, pero «no se encontró hueso» era falso y no decía qué hacer.
     """
     if modalidad.upper() not in ("CT", "CTA"):
         return PropuestaAcople(None, "la propuesta solo existe en TC")
@@ -338,5 +343,28 @@ def proponer_acople(volumen: np.ndarray | None, espaciado, a: Punto, eje: Punto,
         # Sin salida detrás, no se sabe que el hueso visto sea la cara externa.
         return PropuestaAcople(None, f"el eje no sale de la cabeza en {ALCANCE_MM:g} mm")
     if ultimo_hueso is None:
+        dentro = _hueso_hacia_la_boca(volumen, sp, origen, -atras, profundidad_mm)
+        if dentro is not None:
+            return PropuestaAcople(
+                None, f"A está por fuera del hueso: el eje entra en el cráneo a "
+                      f"{dentro:.1f}".replace(".", ",") + " mm de A, hacia la boca. "
+                      "Marca A por dentro del cráneo o escribe la distancia a mano")
         return PropuestaAcople(None, "no se encontró hueso en el eje")
     return PropuestaAcople(ultimo_hueso)
+
+
+def _hueso_hacia_la_boca(volumen: np.ndarray, sp: np.ndarray, origen: np.ndarray,
+                         adelante: np.ndarray, profundidad_mm: float | None) -> float | None:
+    """Distancia desde A al primer punto con hueso yendo hacia B, o None."""
+    if not profundidad_mm or profundidad_mm <= 0:
+        return None
+    forma = np.asarray(volumen.shape)
+    t = 0.0
+    while t <= profundidad_mm:
+        idx = np.round(((origen + adelante * t) / sp)[::-1]).astype(int)
+        if np.any(idx < 0) or np.any(idx >= forma):
+            return None
+        if float(volumen[tuple(idx)]) >= HUESO_HU:
+            return t
+        t += PASO_MM
+    return None

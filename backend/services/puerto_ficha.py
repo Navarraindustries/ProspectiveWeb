@@ -11,14 +11,16 @@ Tampoco lleva veredicto: da la separación a los vasos como medida y dice lo que
 esa medida no garantiza. Los números van con coma decimal y una cifra.
 
 Si el plan lleva un modelo del puerto que está en el catálogo, una fila más de
-la tabla de medidas lo nombra con su giro. Las medidas no cambian con él: son
-las del cilindro.
+la tabla de medidas lo nombra con su giro, y el título también (como versión
+provisional: los modelos del catálogo no son aún la última versión del
+dispositivo). Las medidas no cambian con él: son las del cilindro.
 """
 from __future__ import annotations
 
 import logging
 from datetime import datetime
 from pathlib import Path
+from xml.sax.saxutils import escape
 
 import numpy as np
 
@@ -28,6 +30,15 @@ from services.clip_dossier import _table as _tabla_base
 logger = logging.getLogger(__name__)
 
 TITULO = "Ficha de puerto tubular · prototipo genérico"
+#: Con un modelo elegido el título lo nombra. «Versión provisional»: los
+#: modelos del catálogo no son aún la última versión del dispositivo.
+TITULO_CON_MODELO = "Ficha de puerto tubular · {modelo} (versión provisional)"
+
+
+def titulo_de(datos: dict) -> str:
+    """El título de la ficha, en texto llano (el de los metadatos del PDF)."""
+    modelo = datos.get("nombre_modelo")
+    return TITULO_CON_MODELO.format(modelo=modelo) if modelo else TITULO
 SIN_DEFINIR = "Sin definir: interfaz del acople, obturador, material y proceso. Sin aprobar."
 CAUTELAS = (
     "Distancias estimadas sobre imagen previa a la cirugía.",
@@ -117,6 +128,7 @@ def datos_de_ficha(session_id: str, revision: int, plan, medidas, vasos,
         "diametro_exterior_mm": medidas.diametro_exterior_mm,
         "vasos": vasos,
         "modelo": f"{modelo} · giro {_grados(giro_deg)}" if modelo else None,
+        "nombre_modelo": modelo or None,
     }
 
 
@@ -208,14 +220,17 @@ def render_ficha(datos: dict, salida: Path) -> Path:
     st["h"].spaceAfter = 3
     salida = Path(salida)
     salida.parent.mkdir(parents=True, exist_ok=True)
+    titulo = titulo_de(datos)
+    # El nombre del modelo puede ser el de un fichero: en un Paragraph, escapado.
+    titulo_xml = escape(titulo)
     doc = SimpleDocTemplate(
         str(salida), pagesize=A4, leftMargin=20 * mm, rightMargin=20 * mm,
-        topMargin=10 * mm, bottomMargin=10 * mm, title=TITULO, author="PROSPECTIVE · SkullApp")
+        topMargin=10 * mm, bottomMargin=10 * mm, title=titulo, author="PROSPECTIVE · SkullApp")
 
     esp = datos["espaciado"]
     espaciado = " × ".join(_n(v) for v in esp) + " mm" if esp else "no disponible"
     story: list = [
-        Paragraph(TITULO, st["title"]),
+        Paragraph(titulo_xml, st["title"]),
         _table([["Dato", "Valor"],
                 ["Código", datos["codigo"]], ["Fecha", datos["fecha"]],
                 ["UID de la serie", datos["serie_uid"]], ["Modalidad", datos["modalidad"]],
@@ -278,7 +293,7 @@ def render_ficha(datos: dict, salida: Path) -> Path:
         anexo.repeatRows = 1   # la lista puede pasar de página: el encabezado va con ella
         story += [PageBreak(),
                   Paragraph(f"Vasos atravesados ({len(todos)})", st["h"]),
-                  Paragraph(f"{TITULO} · {datos['codigo']}", st["p"]),
+                  Paragraph(f"{titulo_xml} · {escape(datos['codigo'])}", st["p"]),
                   Spacer(1, 2 * mm), anexo]
 
     def pie(lienzo, documento):

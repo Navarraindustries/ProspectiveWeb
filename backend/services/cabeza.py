@@ -77,9 +77,14 @@ CORTICAL_HU = 1000.0
 #: solo, es que el hueso de este paciente no es así de denso: se usa la otra.
 FRACCION_CORTICAL_MINIMA = 0.25
 
-#: Suavizado de la piel: desenfoque de la máscara (en vóxeles gruesos) antes de
-#: sacar la superficie, y luego el filtro de la malla (iteraciones, banda).
-SIGMA_PIEL_VOX = 1.0
+#: Suavizado de la piel: desenfoque de la máscara antes de sacar la superficie,
+#: y luego el filtro de la malla (iteraciones, banda). El desenfoque es lo que
+#: deja leer la forma de la cabeza y no los rasgos: con 3 mm (un vóxel grueso)
+#: se reconocía a la persona en una captura. Más vóxel en vez de más
+#: desenfoque abollaba la cabeza y tapaba el borde de un volumen cortado. Si
+#: cambia, las mallas guardadas con otro se rehacen (`routers/cabeza.py`
+#: guarda el que se usó).
+DESENFOQUE_PIEL_MM = 5.0
 SUAVIZADO_PIEL = (20, 0.05)
 SUAVIZADO_HUESO = (15, 0.1)
 
@@ -229,7 +234,8 @@ def _piel(muestra: Muestra) -> vtk.vtkPolyData | None:
         return None
     for k in range(cabeza.shape[0]):
         cabeza[k] = ndimage.binary_fill_holes(cabeza[k])
-    campo = ndimage.gaussian_filter(cabeza.astype(np.float32), SIGMA_PIEL_VOX, mode="nearest")
+    sigma = [DESENFOQUE_PIEL_MM / e for e in muestra.espaciado_zyx]
+    campo = ndimage.gaussian_filter(cabeza.astype(np.float32), sigma, mode="nearest")
     return _superficie(campo, 0.5, muestra, SUAVIZADO_PIEL)
 
 

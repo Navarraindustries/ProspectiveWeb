@@ -20,7 +20,12 @@ from services.audit import ACT_PORT_PLAN_DELETED, ACT_PORT_SHEET_GENERATED, Skul
 from services.database import SessionLocal
 from services.db_models import Patient, PlanningSession
 from services.puerto import PlanPuerto, ResultadoVasos, VasoAtravesado, medir
-from services.puerto_ficha import codigo_de_caso, datos_de_ficha, render_ficha
+from services.puerto_ficha import (
+    codigo_de_caso,
+    datos_de_ficha,
+    render_ficha,
+    titulo_de,
+)
 from services.sessions import create_session, session_subdir
 
 client = TestClient(app, raise_server_exceptions=True)
@@ -177,6 +182,27 @@ def test_sin_modelo_la_ficha_no_cambia(tmp_path):
     assert _texto(con_giro, tmp_path) == _texto(sin, tmp_path)
     assert "Modelo" not in _texto(sin, tmp_path)
     assert "giro" not in _texto(con_giro, tmp_path)
+
+
+def test_con_modelo_el_titulo_lo_nombra(tmp_path):
+    t = _sin_espacios(_texto(_datos(modelo="13 × 8 × 30 mm", giro_deg=40.0), tmp_path))
+    assert "Ficha de puerto tubular · 13 × 8 × 30 mm (versión provisional)" in t
+    assert "prototipo genérico" not in t
+
+
+def test_sin_modelo_el_titulo_es_el_generico(tmp_path):
+    assert titulo_de(_datos()) == "Ficha de puerto tubular · prototipo genérico"
+    assert titulo_de(_datos(giro_deg=40.0)) == "Ficha de puerto tubular · prototipo genérico"
+
+
+def test_el_titulo_va_en_los_metadatos_del_pdf(tmp_path):
+    pdf = render_ficha(_datos(modelo="13 × 8 × 30 mm", giro_deg=0.0), tmp_path / "ficha.pdf")
+    assert pymupdf.open(str(pdf)).metadata["title"] ==         "Ficha de puerto tubular · 13 × 8 × 30 mm (versión provisional)"
+
+
+def test_un_nombre_raro_en_el_titulo_no_rompe_la_ficha(tmp_path):
+    t = _sin_espacios(_texto(_datos(modelo="Tubo <b>&amp; ñandú", giro_deg=0.0), tmp_path))
+    assert "Ficha de puerto tubular · Tubo <b>&amp; ñandú (versión provisional)" in t
 
 
 def test_con_modelo_la_ficha_sigue_en_una_pagina(tmp_path):

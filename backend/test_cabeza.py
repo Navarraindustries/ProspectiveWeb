@@ -401,6 +401,34 @@ class TestRuta:
         assert len(cuentas) == 1
         assert segunda == primera
 
+    def test_una_piel_guardada_con_otro_voxel_se_rehace(self, cuentas):
+        # Las mallas de antes de guardar el desenfoque salieron con 3 mm, que
+        # dejaba reconocer la cara: no se sirven, se rehacen una vez y se guardan.
+        import routers.cabeza as rc
+
+        sid = _sesion()
+        client.get(f"/api/head/{sid}")
+        hecho = json.loads(read_state(sid, rc.ESTADO_KEY, ""))
+        assert hecho["skin_blur_mm"] == calculo.DESENFOQUE_PIEL_MM == 5.0
+        del hecho["skin_blur_mm"]
+        write_state(sid, rc.ESTADO_KEY, json.dumps(hecho))
+        assert client.get(f"/api/head/{sid}").json()["available"] is True
+        assert len(cuentas) == 2
+        client.get(f"/api/head/{sid}")
+        assert len(cuentas) == 2
+
+    def test_sin_piel_no_hace_falta_el_desenfoque(self, cuentas):
+        # Si solo salió hueso, el desenfoque de la piel no cuenta: no se recalcula.
+        import routers.cabeza as rc
+
+        sid = _sesion_sin_piel()
+        client.get(f"/api/head/{sid}")
+        hecho = json.loads(read_state(sid, rc.ESTADO_KEY, ""))
+        del hecho["skin_blur_mm"]
+        write_state(sid, rc.ESTADO_KEY, json.dumps(hecho))
+        client.get(f"/api/head/{sid}")
+        assert len(cuentas) == 1
+
     def test_xa_no_tiene_y_no_carga_el_volumen(self, monkeypatch):
         import routers.cabeza as rc
 
@@ -651,3 +679,20 @@ class TestAcceso:
     def test_sin_credenciales_es_401(self):
         sid = _sesion()
         assert anonymous_client(app).get(f"/api/head/{sid}").status_code == 401
+
+
+def test_la_piel_no_deja_ver_rasgos_de_un_centimetro():
+    # La piel es la cara del paciente: se desenfoca para que se lea la forma de
+    # la cabeza y no los rasgos. Un bulto de tejido de 10 mm sobre la esfera
+    # (del tamaño de un labio o un párpado) sobresalía 6,5 mm con el desenfoque
+    # de antes (3 mm); con el de ahora apenas asoma.
+    vol = _fantoma()
+    lado, borde = 10.0, CENTRO[0] + R_PIEL
+    cy, cz = CENTRO[1], CENTRO[2]
+    vol[int((cz - lado / 2) / SP_ZYX[0]):int((cz + lado / 2) / SP_ZYX[0]),
+        int((cy - lado / 2) / SP_ZYX[1]):int((cy + lado / 2) / SP_ZYX[1]),
+        int((borde - 2) / SP_ZYX[2]):int((borde + lado) / SP_ZYX[2])] = 40.0
+    pts = _puntos(calculo.superficies_cabeza(vol, SP_XYZ, "CT").piel)
+    cerca = (np.abs(pts[:, 1] - cy) < 3) & (np.abs(pts[:, 2] - cz) < 3)
+    assert cerca.any()
+    assert pts[cerca, 0].max() - borde < 3.0

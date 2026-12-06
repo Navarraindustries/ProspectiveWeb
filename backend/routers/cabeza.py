@@ -84,7 +84,11 @@ def _guardado(session_id: str) -> HeadSurfacesOut | None:
             hecho = json.loads(crudo)
             hay_piel, hay_hueso = bool(hecho["skin"]), bool(hecho["bone"])
             motivo = str(hecho["reason"])
-        except (ValueError, KeyError, TypeError):
+            # Una piel sacada con otro desenfoque (o de antes de guardarlo, con
+            # 3 mm) se rehace: menos desenfocada dejaba reconocer la cara.
+            if hay_piel and hecho.get("skin_blur_mm") != calculo.DESENFOQUE_PIEL_MM:
+                return None
+        except (ValueError, KeyError, TypeError, AttributeError):
             return None
         meshes = session_subdir(session_id, "meshes")
         piel, hueso = meshes / PIEL, meshes / HUESO
@@ -163,7 +167,7 @@ def _guardar(session_id: str, generacion: int, superficies: calculo.SuperficiesC
         # La clave al final: es la que da por buenos los ficheros.
         write_states(session_id, {ESTADO_KEY: json.dumps({
             "skin": superficies.piel is not None, "bone": superficies.hueso is not None,
-            "reason": superficies.motivo,
+            "reason": superficies.motivo, "skin_blur_mm": calculo.DESENFOQUE_PIEL_MM,
         })})
     guardado = _guardado(session_id)
     return guardado if guardado is not None else _sin(MOTIVO_CAMBIO)

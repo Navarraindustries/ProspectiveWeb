@@ -4557,6 +4557,14 @@
       ],
       "description": "La familia marcada como estrategia del equipo (PUT /devices/{session_id}/strategy), o null. El informe la pone en «Plan elegido» y el resto como alternativas evaluadas.",
       "title": "Strategy"
+     },
+     "summary": {
+      "description": "Los dispositivos colocados, uno por entrada, con su rótulo y si son los del plan. Lo usa el vídeo del caso para rotular y ordenar sus escenas.",
+      "items": {
+       "$ref": "#/components/schemas/DeviceSummaryItem"
+      },
+      "title": "Summary",
+      "type": "array"
      }
     },
     "title": "DeviceClearResult",
@@ -4589,6 +4597,58 @@
      "strategy"
     ],
     "title": "DeviceStrategyState",
+    "type": "object"
+   },
+   "DeviceSummaryItem": {
+    "description": "Un dispositivo colocado, con su rótulo y si es el del plan.",
+    "properties": {
+     "diameter_mm": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Solo el stent: su diámetro nominal (mm). El vídeo del caso lo usa para saber si la malla sigue la línea central",
+      "title": "Diameter Mm"
+     },
+     "en_plan": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "True si es de la familia de la estrategia marcada, False si es una alternativa evaluada, null si no hay estrategia marcada",
+      "title": "En Plan"
+     },
+     "kind": {
+      "description": "Familia del dispositivo (el stent de línea central es stent_cl)",
+      "enum": [
+       "clips",
+       "coils",
+       "stent",
+       "stent_cl",
+       "web"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "label": {
+      "description": "Rótulo para una persona: nombre y medidas, con coma decimal",
+      "title": "Label",
+      "type": "string"
+     }
+    },
+    "required": [
+     "kind",
+     "label"
+    ],
+    "title": "DeviceSummaryItem",
     "type": "object"
    },
    "DicomSegResult": {
@@ -14343,6 +14403,79 @@
     "title": "ViewerWindow",
     "type": "object"
    },
+   "WebChoice": {
+    "description": "La talla de WEB que el equipo eligió «para el plan» (dimensionada, no colocada).",
+    "properties": {
+     "height_mm": {
+      "title": "Height Mm",
+      "type": "number"
+     },
+     "label": {
+      "description": "«WEB SL 7 × 4 mm»",
+      "title": "Label",
+      "type": "string"
+     },
+     "mesh_url": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "La pieza 3D apoyada en el plano del cuello; None si no hay plano",
+      "title": "Mesh Url"
+     },
+     "shape": {
+      "enum": [
+       "SL",
+       "SLS"
+      ],
+      "title": "Shape",
+      "type": "string"
+     },
+     "width_mm": {
+      "title": "Width Mm",
+      "type": "number"
+     }
+    },
+    "required": [
+     "shape",
+     "width_mm",
+     "height_mm",
+     "label"
+    ],
+    "title": "WebChoice",
+    "type": "object"
+   },
+   "WebChoiceRequest": {
+    "properties": {
+     "height_mm": {
+      "title": "Height Mm",
+      "type": "number"
+     },
+     "shape": {
+      "enum": [
+       "SL",
+       "SLS"
+      ],
+      "title": "Shape",
+      "type": "string"
+     },
+     "width_mm": {
+      "title": "Width Mm",
+      "type": "number"
+     }
+    },
+    "required": [
+     "shape",
+     "width_mm",
+     "height_mm"
+    ],
+    "title": "WebChoiceRequest",
+    "type": "object"
+   },
    "WebOption": {
     "properties": {
      "added_mm": {
@@ -14440,6 +14573,17 @@
    },
    "WebSizingResult": {
     "properties": {
+     "chosen": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/WebChoice"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "La talla elegida para el plan, si la hay"
+     },
      "dims": {
       "$ref": "#/components/schemas/WebSacDims"
      },
@@ -18121,6 +18265,26 @@
       "schema": {
        "title": "Session Id",
        "type": "string"
+      }
+     },
+     {
+      "description": "Only for the case video: writes this clip's pieces and sac frames to their own files (`anim_v{slot}_…`), so the video's clips, requested one after another, do not overwrite each other nor the rehearsal panel's.",
+      "in": "query",
+      "name": "video_slot",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maximum": 3,
+         "minimum": 0,
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "Only for the case video: writes this clip's pieces and sac frames to their own files (`anim_v{slot}_…`), so the video's clips, requested one after another, do not overwrite each other nor the rehearsal panel's.",
+       "title": "Video Slot"
       }
      }
     ],
@@ -24775,6 +24939,102 @@
      }
     ],
     "summary": "Dimensionar un WEB (Woven EndoBridge) con el saco aislado",
+    "tags": [
+     "planning"
+    ]
+   }
+  },
+  "/api/web-sizing/{session_id}/elegido": {
+   "delete": {
+    "operationId": "quitar_web_api_web_sizing__session_id__elegido_delete",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "204": {
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Quitar la talla de WEB elegida",
+    "tags": [
+     "planning"
+    ]
+   },
+   "put": {
+    "description": "Guarda la talla (una del catálogo SL o SLS), dibuja su pieza 3D sobre el plano del cuello y la deja para el informe y el vídeo del caso. No cuenta como dispositivo colocado.",
+    "operationId": "elegir_web_api_web_sizing__session_id__elegido_put",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/WebChoiceRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/WebChoice"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Elegir una talla de WEB «para el plan»",
     "tags": [
      "planning"
     ]

@@ -50,6 +50,9 @@ export interface RecorderOptions {
   maxMs?: number;
   bitsPerSecond?: number;
   maxWidth?: number;
+  /** Ancho fijo del vídeo, sea cual sea el de la celda: el alto sale de su
+   *  proporción. El vídeo del caso lo pide a 1920 (y su caja es 16:9). */
+  width?: number;
   onLimit?: (r: Promise<RecordingResult>) => void;
 }
 
@@ -93,10 +96,10 @@ export function pickMimeType(isTypeSupported: (m: string) => boolean): string | 
   }) ?? null;
 }
 
-/** Tamaño del vídeo: el del visor en píxeles reales, sin pasar de `maxWidth`.
- *  Pares, porque H.264 no admite dimensiones impares. */
-export function outputSize(cssW: number, cssH: number, dpr: number, maxWidth = 1920): { w: number; h: number; scale: number } {
-  const scale = Math.min(Math.max(dpr, 1), maxWidth / Math.max(cssW, 1));
+/** Tamaño del vídeo: el del visor en píxeles reales, sin pasar de `maxWidth`;
+ *  con `ancho`, ese ancho exacto. Pares, porque H.264 no admite dimensiones impares. */
+export function outputSize(cssW: number, cssH: number, dpr: number, maxWidth = 1920, ancho?: number): { w: number; h: number; scale: number } {
+  const scale = ancho ? ancho / Math.max(cssW, 1) : Math.min(Math.max(dpr, 1), maxWidth / Math.max(cssW, 1));
   const par = (v: number) => Math.max(2, Math.floor(v / 2) * 2);
   return { w: par(cssW * scale), h: par(cssH * scale), scale };
 }
@@ -112,7 +115,7 @@ export function startRecording(src: FrameSource, opts: RecorderOptions = {}, dep
 
   const primero = src.read();
   if (!primero || primero.width <= 0 || primero.height <= 0) throw new Error("No hay visor que grabar.");
-  const size = outputSize(primero.width, primero.height, deps.devicePixelRatio(), opts.maxWidth);
+  const size = outputSize(primero.width, primero.height, deps.devicePixelRatio(), opts.maxWidth, opts.width);
   const { ctx, stream } = deps.makeCanvas(size.w, size.h);
   const recorder = deps.makeRecorder(stream, mime, opts.bitsPerSecond ?? 2_500_000);
 

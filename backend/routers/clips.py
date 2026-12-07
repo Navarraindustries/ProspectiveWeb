@@ -1204,6 +1204,9 @@ def build_navarro_clip(
 
 # ── Clip application as motion ────────────────────────────────────────────── #
 
+#: Cuántos clips caben en el vídeo del caso, cada uno con sus ficheros (MAX_CLIPS en el visor).
+HUECOS_DEL_VIDEO = 4
+
 @router.post(
     "/clips/animation/{session_id}",
     response_model=ClipAnimationResult,
@@ -1225,6 +1228,14 @@ def build_navarro_clip(
 def clip_animation(
     session_id: str,
     req: ClipPlanRequest,
+    video_slot: Annotated[int | None, Query(
+        ge=0, le=HUECOS_DEL_VIDEO - 1,
+        description=(
+            "Only for the case video: writes this clip's pieces and sac frames to "
+            "their own files (`anim_v{slot}_…`), so the video's clips, requested one "
+            "after another, do not overwrite each other nor the rehearsal panel's."
+        ),
+    )] = None,
 ) -> ClipAnimationResult:
     if not session_exists(session_id):
         raise HTTPException(status_code=404, detail=f"Sesión '{session_id}' no encontrada: puede haber caducado; vuelve a cargar el estudio")
@@ -1260,9 +1271,12 @@ def clip_animation(
         raise HTTPException(status_code=422, detail=mensaje_error(f"No se pudo preparar la animación", exc))
 
     stamp = int(time.time() * 1000)
+    # El panel del ensayo usa `anim_*`; cada clip del vídeo del caso, su hueco
+    # (`anim_v0_*`…), porque el vídeo los pide todos antes de montar la escena.
+    pre = "anim_" if video_slot is None else f"anim_v{video_slot}_"
     names = {}
     for tag, poly in (("body", body), ("blade_a", blade_a), ("blade_b", blade_b)):
-        fn = f"anim_{tag}.vtp"
+        fn = f"{pre}{tag}.vtp"
         write_vtp(poly, meshes_dir / fn)
         names[tag] = f"{mesh_url(session_id, fn)}?v={stamp}"
 
@@ -1335,7 +1349,7 @@ def clip_animation(
                     _dir(geom["open_axis"]), _dir(geom["long_axis"]),
                     float(blade_mm), t,
                 )
-                fn = f"anim_sac_{k}.vtp"
+                fn = f"{pre}sac_{k}.vtp"
                 write_vtp(deformado, meshes_dir / fn)
                 sac_frames.append(f"{mesh_url(session_id, fn)}?v={stamp}")
             sac_note = (

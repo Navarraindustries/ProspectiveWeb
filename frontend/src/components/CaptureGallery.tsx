@@ -43,6 +43,7 @@ export function downloadName(
 
 /** El paso en castellano: «detect» → «Detección». Clave desconocida → tal cual. */
 export function etiquetaPaso(clave: string): string {
+  if (clave === "video") return "Vídeo del caso";
   return STEPS.find((p) => p.key === clave)?.label ?? clave;
 }
 

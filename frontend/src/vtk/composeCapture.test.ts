@@ -6,9 +6,10 @@
      la imagen no se puede situar seis semanas después.
    - Que un panel que no se deja capturar no tumba la captura entera.
    - Que NO se cuela ningún dato del paciente en la imagen. */
+import type { RotuloVideo } from "./videoGuion";
 import { describe, expect, it, vi } from "vitest";
 
-import { composeCapture, drawShapes, type ComposeDeps, type Ctx2D, type PaneShot } from "./composeCapture";
+import { composeCapture, drawShapes, paintFrame, pintarRotulo, resolverColoresRotulo, type ColoresRotulo, type ComposeDeps, type Ctx2D, type PaneShot } from "./composeCapture";
 
 /** Un contexto 2D que apunta lo que le mandan dibujar. */
 function recorder() {
@@ -337,5 +338,111 @@ describe("los ayudantes del navegador", () => {
       width: 1, height: 1, panes: [], colors: COLORS, fontFamily: "mono",
       deps: { loadImage: espia, makeCanvas: espia as never },
     })).not.toThrow();
+  });
+});
+
+describe("el rótulo del vídeo", () => {
+  const C: ColoresRotulo = { texto: "T", tenue: "D", ambar: "A", rojo: "R", fondo: "F", display: "disp", mono: "mono" };
+  const R: RotuloVideo = {
+    ceja: "VÍDEO DEL CASO", titulo: "Lesión", esquina: "ILUSTRATIVO",
+    aviso: { texto: "Atraviesa un vaso", tono: "rojo" },
+    cifras: [{ etiqueta: "Ø", valor: "7,7", unidad: "mm" }],
+  };
+  /** Apunta texto, color y fuente en cada fillText. */
+  function pinta(r: RotuloVideo, h: number) {
+    const { ctx } = recorder();
+    const out: { text: string; color: string; font: string }[] = [];
+    const fillText = ctx.fillText.bind(ctx);
+    ctx.fillText = (t, x, y) => { out.push({ text: t, color: ctx.fillStyle, font: ctx.font }); fillText(t, x, y); };
+    pintarRotulo(ctx, r, C, h * 16 / 9, h);
+    return out;
+  }
+  const px = (f: string) => parseFloat(/(\d+(?:\.\d+)?)px/.exec(f)![1]);
+
+  it("pinta ceja, título y cifras", () => {
+    const t = pinta(R, 1080).map((x) => x.text);
+    expect(t).toEqual(expect.arrayContaining(["VÍDEO DEL CASO", "Lesión", "7,7", "mm"]));
+  });
+  it("el tamaño del título es proporcional a la altura", () => {
+    const alto = (h: number) => px(pinta(R, h).find((x) => x.text === "Lesión")!.font);
+    expect(alto(1080)).toBe(40);
+    expect(alto(1080)).toBe(2 * alto(540));
+  });
+  it("el aviso rojo usa c.rojo y la esquina usa c.ambar", () => {
+    const o = pinta(R, 1080);
+    expect(o.find((x) => x.text === "Atraviesa un vaso")!.color).toBe("R");
+    expect(o.find((x) => x.text === "ILUSTRATIVO")!.color).toBe("A");
+  });
+  it("paintFrame sin rotulo pinta lo mismo que antes; con rotulo, lo suyo va al final", () => {
+    const frame = { width: 800, height: 600, panes: [{ id: "s", rect: { x: 0, y: 0, w: 800, h: 600 } }], colors: COLORS, fontFamily: "mono", hudLevel: "limpio" as const };
+    const sin = recorder();
+    paintFrame(sin.ctx, frame, () => true);
+    expect(sin.textos.map((x) => x.text)).not.toContain("VÍDEO DEL CASO");
+    const con = recorder();
+    paintFrame(con.ctx, { ...frame, rotulo: { r: R, c: C } }, () => true);
+    expect(con.ops.slice(0, sin.ops.length)).toEqual(sin.ops);
+    expect(con.ops.length).toBeGreaterThan(sin.ops.length);
+    expect(con.textos.slice(0, sin.textos.length)).toEqual(sin.textos);
+    expect(["Atraviesa un vaso", "ILUSTRATIVO", "mm", "Ø"]).toContain(con.textos.at(-1)!.text);
+  });
+  it("pinta el velo de --viewer-bg arriba y abajo, escalado por la altura", () => {
+    const { ctx, rects } = recorder();
+    const alphas: number[] = [];
+    const fillRect = ctx.fillRect.bind(ctx);
+    ctx.fillRect = (x, y, w, h) => { alphas.push(ctx.globalAlpha ?? 1); fillRect(x, y, w, h); };
+    pintarRotulo(ctx, R, C, 1920, 540);
+    const velos = rects.filter((r) => r.color === "F");
+    expect(velos.length).toBeGreaterThan(0);
+    expect(Math.min(...velos.map((r) => r.y))).toBe(0);
+    expect(Math.max(...velos.map((r) => r.y + r.h))).toBeGreaterThanOrEqual(540);
+    const arriba = velos.filter((r) => r.y < 270);
+    expect(Math.max(...arriba.map((r) => r.y + r.h))).toBeLessThanOrEqual(80 + 1);   // 160 px a h = 1080
+    expect(Math.max(...alphas)).toBeLessThanOrEqual(0.9);
+    expect(ctx.globalAlpha).toBe(1);
+  });
+  // Prueba en el navegador (B2): las líneas del resumen no se leían sobre el 3D.
+  it("las líneas del resumen van a la izquierda de un panel de --viewer-bg al 80 %, pintado antes que ellas", () => {
+    const { ctx, ops, textos } = recorder();
+    const alfas: number[] = [];
+    const fill = ctx.fill;
+    ctx.fill = () => { alfas.push(ctx.globalAlpha ?? 1); fill(); };
+    const lineas = ["Estrategia: Stent", "En el plan", "· Stent guiado por centerline"];
+    pintarRotulo(ctx, { ...R, lineas }, C, 1920, 1080);
+    const pos = textos.filter((t) => lineas.includes(t.text));
+    expect(pos).toHaveLength(3);
+    expect(new Set(pos.map((t) => t.x)).size).toBe(1);
+    expect(pos.every((t) => t.align === "left")).toBe(true);
+    const anchoMax = Math.max(...lineas.map((l) => l.length * 6));
+    expect(pos[0].x).toBeCloseTo(1920 / 2 - anchoMax / 2);   // el bloque queda centrado, las líneas pegadas a su borde izquierdo
+    const filaPanel = ops.find((o) => o[0] === "moveTo")!;
+    expect(filaPanel[1] as number).toBeLessThan(pos[0].x);   // el panel deja margen a su izquierda
+    const iFill = ops.findIndex((o) => o[0] === "fill" && o[1] === "F");
+    const iTexto = ops.findIndex((o) => o[0] === "fillText" && lineas.includes(o[1] as string));
+    expect(iFill).toBeGreaterThan(-1);
+    expect(iFill).toBeLessThan(iTexto);
+    expect(alfas).toContain(0.8);
+    expect(ctx.globalAlpha).toBe(1);
+  });
+  it("sin líneas no pinta el panel", () => {
+    const { ctx, ops } = recorder();
+    pintarRotulo(ctx, R, C, 1920, 1080);
+    expect(ops.some((o) => o[0] === "fill" && o[1] === "F")).toBe(false);
+  });
+  it("el título largo se recorta al 60 % del ancho", () => {
+    const { ctx, textos } = recorder();
+    pintarRotulo(ctx, { ...R, titulo: "x".repeat(400) }, C, 1920, 1080);   // measureText: 6 px por letra
+    const t = textos.find((x) => x.text.startsWith("xx"))!.text;
+    expect(t.endsWith("…")).toBe(true);
+    expect(t.length * 6).toBeLessThanOrEqual(1920 * 0.6 + 6);
+    expect(ctx.letterSpacing).toBe("0px");
+  });
+  it("resolverColoresRotulo lee las variables CSS", () => {
+    // El tono tenue es el de `.hud-pres-ceja`, `dt`, `-unidad` y `.hud-video-pie`
+    // (--hud-text-dim), no el verde del HUD (--hud-dim): así el vídeo y el visor coinciden.
+    const vars: Record<string, string> = { "--hud-text": " T1 ", "--hud-dim": "VERDE", "--hud-text-dim": "D1", "--hud-amber": "A1", "--hud-red": "R1", "--viewer-bg": "F1", "--font-display": "Disp", "--font-mono": "Mono" };
+    const spy = vi.spyOn(window, "getComputedStyle").mockReturnValue({ getPropertyValue: (n: string) => vars[n] ?? "" } as CSSStyleDeclaration);
+    try {
+      expect(resolverColoresRotulo(document.createElement("div"))).toEqual({ texto: "T1", tenue: "D1", ambar: "A1", rojo: "R1", fondo: "F1", display: "Disp", mono: "Mono" });
+    } finally { spy.mockRestore(); }
   });
 });

@@ -811,6 +811,18 @@ export interface DeviceClearResult {
   strategy?: DeviceStrategy | null;
   /** Cuántos dispositivos hay en el plan por familia (clips, coils, stent, stent_cl). */
   placed_counts?: Record<string, number>;
+  /** Los dispositivos colocados con su rótulo y si son los del plan (vídeo del caso). */
+  summary?: DeviceSummaryItem[];
+}
+
+/** Un dispositivo colocado: `en_plan` es true en la familia de la estrategia,
+ *  false en una alternativa y null si no hay estrategia marcada. */
+export interface DeviceSummaryItem {
+  kind: DeviceStrategy;
+  label: string;
+  en_plan: boolean | null;
+  /** Solo el stent: su diámetro nominal (mm); null en los demás o si no se guardó. */
+  diameter_mm?: number | null;
 }
 
 /** Las pestañas de Dispositivos que pueden ser la estrategia del equipo. */
@@ -2741,6 +2753,24 @@ export interface WebOption {
   note: string;
 }
 
+/** La talla de WEB elegida «para el plan»: dimensionada, no colocada en el 3D. */
+/** PUT /api/web-sizing/{sid}/elegido: una talla del catálogo. */
+export interface WebChoiceRequest {
+  shape: "SL" | "SLS";
+  width_mm: number;
+  height_mm: number;
+}
+
+export interface WebChoice {
+  shape: "SL" | "SLS";
+  width_mm: number;
+  height_mm: number;
+  /** «WEB SL 7 × 4 mm». */
+  label: string;
+  /** La pieza 3D sobre el plano del cuello; null si no hay plano. */
+  mesh_url: string | null;
+}
+
 export interface WebSizingResult {
   dims: WebSacDims;
   neck_mm: number;
@@ -2752,6 +2782,7 @@ export interface WebSizingResult {
   warnings: string[];
   notes: string[];
   sources: string[];
+  chosen: WebChoice | null;
 }
 
 /** La escena en glTF binario (backend/services/glb_export.py). */

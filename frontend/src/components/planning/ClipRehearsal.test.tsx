@@ -232,7 +232,7 @@ describe("el ensayo y la trayectoria marcada", () => {
         if (sessionId) return;
         setSession("s1");
         setMorphometry(morfo);
-        registerClipParts({ has: () => true, setMatrix: (id, m) => { seen.matrices[id] = m; }, render: () => {} });
+        registerClipParts({ has: () => true, getPoints: () => null, getPointArray: () => null, setPoints: () => {}, setMatrix: (id, m) => { seen.matrices[id] = m; }, render: () => {} });
       }, [sessionId, setSession, setMorphometry, registerClipParts]);
       seen.rehearsal = clipRehearsal;
       return (
@@ -449,6 +449,7 @@ describe("al colocar el clip con el ensayo abierto", () => {
         setMorphometry(morpho);
         registerClipParts({
           has: () => true,
+          getPoints: () => null, getPointArray: () => null, setPoints: () => {},
           setMatrix: (id, m) => { seen.matrices[id] = m; },
           render: () => {},
         });

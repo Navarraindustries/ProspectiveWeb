@@ -272,6 +272,21 @@ html[data-presentacion-activa] [data-presentacion="fija"] { visibility: visible;
 .hud-pres-puntos span { width: 6px; height: 6px; border-radius: 50%; background: var(--hud-text-dim); opacity: .5; transition: opacity var(--dur-2) var(--ease-out), transform var(--dur-2) var(--ease-out); }
 .hud-pres-puntos span.on { opacity: 1; background: var(--hud-text); transform: scale(1.35); }
 .hud-pres-giro { right: 36px; top: 64px; font-family: var(--font-mono) !important; font-size: 12px !important; letter-spacing: .08em; }
+/* El rótulo del vídeo del caso: reutiliza .hud-pres* y añade esquina, tarjeta y estado. */
+.hud-video-esquina { top: 30px; right: 36px; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; font-family: var(--font-mono); font-size: 14px; letter-spacing: .1em; text-transform: uppercase; }
+.hud-video-ilustrativo { color: var(--hud-amber); }
+.hud-video-aviso { color: var(--hud-red); }
+.hud-video-panel { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); padding: 28px; border-radius: 14px; background: color-mix(in srgb, var(--viewer-bg) 80%, transparent); }
+.hud-video-lineas { margin: 0; padding: 0; list-style: none; text-align: left; font-family: var(--font-display); font-size: 28px; font-weight: 600; color: var(--hud-text); display: flex; flex-direction: column; gap: 10px; }
+.hud-video-pie { right: 36px; bottom: 34px; font-family: var(--font-mono); font-size: 14px; color: var(--hud-text-dim); }
+.hud-video-estado { right: 36px; top: 96px; font-family: var(--font-mono); font-size: 12px; letter-spacing: .08em; color: var(--hud-text-dim); }
+/* La pregunta de antes de grabar (HudVideoAvisos): los avisos en la tarjeta, con filete ámbar, y las dos salidas. */
+.hud-video-confirmar { display: flex; flex-direction: column; gap: 24px; width: min(760px, 80%); }
+.hud-video-avisos { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 14px; font-family: var(--font-display); font-size: 20px; line-height: 1.35; color: var(--hud-text); }
+.hud-video-avisos li { padding-left: 14px; border-left: calc(2 * var(--hud-line)) solid var(--hud-amber); }
+.hud-video-acciones { display: flex; justify-content: flex-end; gap: 28px; font-family: var(--font-mono); font-size: 14px; letter-spacing: .08em; text-transform: uppercase; }
+.hud-video-acciones button { padding: 6px 8px; }
+.hud-video-acciones .hud-video-grabar { color: var(--hud-amber); }
 @keyframes hud-pres-entra { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) {
   .hud-pres-escena { animation-name: hud-pres-aparece; }

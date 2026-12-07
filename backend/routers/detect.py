@@ -372,6 +372,17 @@ def _clear_morphometry_state(session_id: str, meshes_dir: Path) -> int:
     # aneurysm the same PDF reported as unmeasured.
     from routers.treatment import clear_treatment_state
     clear_treatment_state(session_id)
+    # El WEB elegido se dimensionó con este saco y se apoya en este cuello:
+    # sin ellos no describe nada (ni en el informe ni en el vídeo del caso).
+    from services.web_barril import NOMBRE_MALLA, olvidar_elegido
+    olvidar_elegido(session_id)
+    pieza = meshes_dir / NOMBRE_MALLA
+    if pieza.exists():
+        try:
+            pieza.unlink()
+            removed += 1
+        except OSError as exc:  # noqa: BLE001
+            logger.warning("Could not delete %s: %s", pieza.name, exc)
     return removed
 
 

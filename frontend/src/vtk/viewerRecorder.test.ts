@@ -66,6 +66,14 @@ describe("formato", () => {
     expect(outputSize(801, 601, 1)).toMatchObject({ w: 800, h: 600 });
   });
 
+  it("viewerRecorder con width fija el ancho", () => {
+    // El vídeo del caso sale a 1920 × 1080 aunque la celda mida la mitad.
+    expect(outputSize(960, 540, 1, undefined, 1920)).toMatchObject({ w: 1920, h: 1080 });
+    const d = dobles();
+    void startRecording(visor(), { width: 1920 }, d.deps);   // celda de 800 × 600
+    expect(d.deps.makeCanvas).toHaveBeenCalledWith(1920, 1440);
+  });
+
   it("el nombre del fichero no lleva nada del paciente", () => {
     expect(recordingFileName("video/mp4", new Date(2026, 8, 30, 9, 5, 7))).toBe("prospective-20260930-090507.mp4");
     expect(recordingFileName("video/webm")).toMatch(/\.webm$/);

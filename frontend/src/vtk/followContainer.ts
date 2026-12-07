@@ -42,3 +42,13 @@ export function followContainer(
   ro.observe(container);
   return () => { cancelAnimationFrame(frame); ro.disconnect(); };
 }
+
+/** Tamaño del lienzo en píxeles reales: el del recuadro por la densidad de la
+ *  pantalla y, con `anchoMinimo`, al menos ese ancho. El vídeo del caso dibuja
+ *  así a 1920 aunque su caja mida menos en pantalla, y el grabador copia
+ *  píxeles nativos en vez de estirarlos. */
+export function pixelesDelLienzo(w: number, h: number, dpr: number, anchoMinimo?: number | null): { w: number; h: number } {
+  const k = Math.max(dpr || 1, anchoMinimo ? anchoMinimo / Math.max(w, 1) : 0);
+  // Un pelo por encima: 558 · (1920/992) da 1079,99… en coma flotante.
+  return { w: Math.floor(w * k + 1e-6), h: Math.floor(h * k + 1e-6) };
+}

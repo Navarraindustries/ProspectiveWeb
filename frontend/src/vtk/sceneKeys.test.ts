@@ -69,4 +69,11 @@ describe("cuándo se reconstruye la escena", () => {
     expect(esDeEntorno(suelta)).toBe(false);
     expect(sceneKey([arbol, suelta])).not.toBe(sceneKey([arbol]));
   });
+
+  it("una capa con nombre y mapa de color (el stent) rehace la escena al cambiar de campo, no de fichero", () => {
+    // Su escala de color solo se monta al construir la escena.
+    const stent = (url: string, campo: string): KeyedLayer => ({ url, id: "device-stent", scalars: { name: campo } });
+    expect(sceneKey([arbol, stent("/s.vtp", "aposicion_mm")])).not.toBe(sceneKey([arbol, stent("/s.vtp#cobertura", "cobertura_delta_pct")]));
+    expect(sceneKey([arbol, stent("/s.vtp?v=1", "aposicion_mm")])).toBe(sceneKey([arbol, stent("/s.vtp?v=2", "aposicion_mm")]));
+  });
 });

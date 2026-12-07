@@ -1292,6 +1292,7 @@ describe("PortPanel: ensayar colocación", () => {
     const pintados: (boolean | undefined)[] = [];
     const parts: PartsHandle = {
       has: (id) => estadoPieza.enEscena && id === ID_MODELO_PUERTO,
+      getPoints: () => null, getPointArray: () => null, setPoints: () => {},
       setMatrix: (id, m) => { if (id === ID_MODELO_PUERTO && m) matrices.push([...m]); },
       render: (abarcar) => { pintados.push(abarcar); },
     };

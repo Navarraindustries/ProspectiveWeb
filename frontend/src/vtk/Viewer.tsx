@@ -14,7 +14,7 @@ import { addPoint, closeRegion, removeLast } from "./annotationDraft";
 import { mainHintKind, shouldShowHint, type HintKind } from "./hint";
 import type { AnnotationPlane } from "../api/types";
 import { labelAnchor, labelFor, shapesForSlice, type Box } from "./annotationOverlay";
-import type { BarridoMalla, CameraController, CameraState, CameraView, Handle, HandleDragEvent, MeshFocus, MeshLabel, MeshLayer, MeshMarker, MeshLine, MeshTrazo, SlicePlanesProp } from "./MeshView";
+import type { BarridoMalla, CameraController, CameraState, CameraView, Handle, HandleDragEvent, MeshFocus, MeshLabel, MeshLayer, MeshMarker, MeshLine, MeshTrazo, PartsHandle, SlicePlanesProp } from "./MeshView";
 import { slicePlaneSpecs, SLICES3D_MESH_OPACITY } from "./slicePlanes";
 import { beginDrag, clipHandles, dragPose, gizmoReadout, gizmoVisible, type DragStart } from "./clipGizmo";
 import { poseDelta } from "./clipPose";
@@ -50,7 +50,12 @@ import { usePersistWindow } from "./windowPersist";
 import { STEPS } from "../pipeline/steps";
 import { captureWithLayout, fotoSinContexto, type CaptureFn } from "./captureWithLayout";
 import type { SceneFramer } from "./captureRenderWindow";
-import { browserDeps, composeCapture, type PaneShot } from "./composeCapture";
+import { browserDeps, composeCapture, resolverColoresRotulo, type ColoresRotulo, type PaneShot } from "./composeCapture";
+import { anilloDelVideo, capasDelVideo, type EntradaCapasVideo, type SacoDeformado } from "./videoCapas";
+import { ANCHO_VIDEO_PX, apartarModos, cajaDelVideo, crearVideoCaso, type DatosVideo, type EstadoVideo, type PreguntaVideo } from "./videoCaso";
+import type { FotogramaVideo } from "./videoDirector";
+import type { RotuloVideo } from "./videoGuion";
+import { HudVideo, HudVideoAvisos, HudVideoPreparando } from "./hud/HudVideo";
 import {
   HUD_LEVELS, nextHudLevel, PREF_HUD_LEVEL, PREF_PLANES_HIDDEN, readCineFps, readHudLevel, useStoredChoice, useStoredFlag, writeCineFps,
   type HudLevel,
@@ -305,7 +310,7 @@ export function ViewerWorkspace({ step }: { step: string }) {
     setCenterOnLesion, setVerPorElEje, vistaTubo, setVistaTubo, setPuedeVerPorElTubo, profundidadPuerto, registerSceneFramer, volumeVersion, mipPlane: storeMipPlane, setMipPlane,
     volumeMode, volumePreset, setVolumePreset, freePlane, setFreePlane, clipMode, cutFaceVisible, volumeWindows,
     slices3dMeshVisible, setSlices3dMeshVisible, cine, setCine, focusedPane, setFocusedPane,
-    imagingStudyId, setCaptureCase, setViewerRecording,
+    imagingStudyId, setCaptureCase, setViewerRecording, setCaseVideo, aneurysmSite,
     placedClips, setPlacedClips, plannedClips, fieldClips, fieldMeshOnScreen, setFieldMeshShown, setFieldMeshUrl, clipsTabActive, selectedClipKey,
     centerline, obliqueWalk, setObliqueWalk, setVolumeReady, recorridoVaso, setRecorridoVaso, caseLabel, segmentando,
     pickMiss, setPickMiss,
@@ -355,6 +360,10 @@ export function ViewerWorkspace({ step }: { step: string }) {
   // UNI-175: las capas escondidas con «Capas» (cabecera). Solo cambian lo que
   // se ve: ni la medida, ni el plan, ni el informe. Viven aquí y no se guardan.
   const [capasOcultas, setCapasOcultas] = useState<Set<Capa>>(() => new Set());
+  // El vídeo del caso (videoCaso.ts): mientras dura, la escena lleva SUS capas
+  // (videoCapas.ts) y qué se ve de ellas cambia escena a escena.
+  const [video, setVideo] = useState<{ capas: EntradaCapasVideo; visibles: FotogramaVideo["visibles"]; sacoDeformado: SacoDeformado | null } | null>(null);
+  const enVideo = video !== null;
   const ver = useCallback((c: Capa) => !capasOcultas.has(c), [capasOcultas]);
   const onCapaChange = useCallback((c: Capa, visible: boolean) => {
     // «Medidas» es la casilla de Morfometría: la misma, no otra.
@@ -607,9 +616,17 @@ export function ViewerWorkspace({ step }: { step: string }) {
   const stepRef = useRef(step);
   stepRef.current = step;
   const devicesCameras = useRef(new WeakSet<CameraController>());
+  // MeshView publica la cámara cuando la escena ya cargó: el vídeo del caso
+  // espera aquí a su escena (y a la de vuelta, al salir).
+  const alEscenaLista = useRef<(() => void) | null>(null);
   const registerCamera = useCallback((c: CameraController | null) => {
     if (c && stepRef.current === "devices") devicesCameras.current.add(c);
     setCamera(c);
+    if (c) {
+      const f = alEscenaLista.current;
+      alEscenaLista.current = null;
+      f?.();
+    }
   }, []);
 
   // Captura del 3D para el informe. MeshView registra aquí la suya (cuando
@@ -1033,6 +1050,8 @@ export function ViewerWorkspace({ step }: { step: string }) {
   const piezaDelPuerto = capaModeloPuerto.length > 0 && piezaVisible;
 
   const layers = useMemo<MeshLayer[]>(() => {
+    // El vídeo del caso lleva su propia lista, sea cual sea el paso o «Capas».
+    if (video) return capasDelVideo(video.capas, video);
     if (!displayMeshUrl) return [];
     const vesselDim = step === "detect" || step === "morpho" || showDevice || pickMode !== null || showCenterline || redOn;
     // En Cortes 3D la malla se vuelve translúcida para ver los cortes a través
@@ -1138,7 +1157,7 @@ export function ViewerWorkspace({ step }: { step: string }) {
     // no encuadra y se mueve con su matriz, sin volver a descargarse.
     out.push(...capaModeloPuerto);
     return out;
-  }, [capasDeCabeza, capaModeloPuerto, followup, stentMap, displayMeshUrl, vesselUrl, calibreOn, redOn, redUrl, meshUrl, candidate?.dome_mesh_url, candidates, rejectedCandidates, selectedCandidate, showRejectedIn3d, morphometry?.sac_mesh_url, step, showDevice, devices, showCenterline, centerlineMesh, lineaSinPuntos, pickMode, clipRehearsal, sacFrame, scissorsPreview, showField, clipField, fieldStale, clipsMatrix, viewMode, slices3dMeshVisible, ver]);
+  }, [capasDeCabeza, capaModeloPuerto, followup, stentMap, displayMeshUrl, vesselUrl, calibreOn, redOn, redUrl, meshUrl, candidate?.dome_mesh_url, candidates, rejectedCandidates, selectedCandidate, showRejectedIn3d, morphometry?.sac_mesh_url, step, showDevice, devices, showCenterline, centerlineMesh, lineaSinPuntos, pickMode, clipRehearsal, sacFrame, scissorsPreview, showField, clipField, fieldStale, clipsMatrix, viewMode, slices3dMeshVisible, ver, video]);
 
   // ── Recorrido por dentro del vaso (vesselWalk) ─────────────────────── #
   // Lo pide el panel de la línea central (o DENTRO en la cinta DESDE) por el
@@ -2032,22 +2051,148 @@ export function ViewerWorkspace({ step }: { step: string }) {
   // Sin pantalla completa la celda se fija sobre la página, pero la cabecera,
   // el panel y el dock viven en otras capas y quedarían encima: se ocultan
   // (visibility) mientras dura, sin tocar su estado.
+  // Lo mismo mientras dura el vídeo del caso.
   useEffect(() => {
-    if (presentacion?.modo !== "fija") return;
+    if (presentacion?.modo !== "fija" && !enVideo) return;
     document.documentElement.setAttribute("data-presentacion-activa", "");
     return () => document.documentElement.removeAttribute("data-presentacion-activa");
-  }, [presentacion?.modo]);
+  }, [presentacion?.modo, enVideo]);
   // Otro paso del pipeline termina la presentación.
   const presentandoRef = useRef(presentando);
   presentandoRef.current = presentando;
   useEffect(() => { if (presentandoRef.current) presRef.current.salirPresentacion(); }, [step]);
+
+  // ── Vídeo del caso (videoCaso.ts) ───────────────────────────────────── #
+  // Lo pide el botón del topbar por el store (`caseVideo`). Mientras dura, la
+  // celda de la escena se fija sobre la página, como la presentación «fija»
+  // pero sin pedir pantalla completa, y el 3D va en una caja 16:9 centrada,
+  // con bandas del fondo del visor y sin ratón; encima, el mismo rótulo que
+  // sale en el vídeo (HudVideo). Las poses se calculan con la caja ya puesta.
+  // Otro paso, el visor desmontado o la pestaña oculta lo cortan.
+  const [cajaVideo, setCajaVideo] = useState<{ w: number; h: number; x: number; y: number } | null>(null);
+  const [hudVideo, setHudVideo] = useState<{ rotulo: RotuloVideo; t: number; total: number } | null>(null);
+  // La pregunta de antes de grabar, si el vídeo preparado trae avisos (el topbar está oculto).
+  const [preguntaVideo, setPreguntaVideo] = useState<PreguntaVideo | null>(null);
+  // Al salir, la escena de trabajo se rehace con la cámara que dejó el vídeo
+  // (la de antes de empezar), no con su encuadre inicial: hasta que carga.
+  const [salidaVideo, setSalidaVideo] = useState(false);
+  const cajaVideoRef = useRef(cajaVideo);
+  cajaVideoRef.current = cajaVideo;
+  const coloresVideo = useRef<ColoresRotulo | null>(null);
+  const partesVivas = useRef<PartsHandle | null>(null);
+  const registrarPartes = useCallback((h: PartsHandle | null) => { partesVivas.current = h; registerClipParts(h); }, [registerClipParts]);
+  const esperaVideo = useRef<((e: Error) => void) | null>(null);
+  const videoActivo = useRef(false);
+  // Los modos que el vídeo apaga al entrar (oblicuo, recorrido, tubo, marcado),
+  // para reponerlos al salir si se sigue en el mismo paso.
+  const reponerModos = useRef<{ paso: typeof step; reponer: () => void } | null>(null);
+  const cameraRef = useRef(camera);
+  cameraRef.current = camera;
+  // La caja, con la celda ya fijada sobre la página.
+  useLayoutEffect(() => {
+    const el = escenaRef.current, root = viewerRef.current;
+    if (!enVideo || !el || !root) { setCajaVideo(null); return; }
+    const r = el.getBoundingClientRect();
+    coloresVideo.current = resolverColoresRotulo(root);
+    const c = cajaDelVideo(r.width, r.height);
+    // Centrada en px enteros: medio píxel emborronaría el lienzo.
+    setCajaVideo({ ...c, x: Math.floor((r.width - c.w) / 2), y: Math.floor((r.height - c.h) / 2) });
+  }, [enVideo]);
+  // El anillo del cuello, con el saco (en el vídeo no hay más líneas).
+  const lineasVideo = useMemo(() => (video ? anilloDelVideo(morphometry, MO_NECK_COLOR, video) : SIN_LINEAS), [video, morphometry]);
+  // Pone el modo vídeo y espera a que su escena cargue (MeshView publica la
+  // cámara al terminar) y el lienzo tome la medida de la caja.
+  const montarVideo = (capas: EntradaCapasVideo) => new Promise<PartsHandle>((resolve, reject) => {
+    if (!meshVisible || viewerLayout.hidden.includes("scene")) {
+      reject(new Error("Abre la vista 3D para grabar el vídeo del caso."));
+      return;
+    }
+    esperaVideo.current = reject;
+    alEscenaLista.current = () => {
+      // Dos fotogramas y un poco más: el lienzo sigue a la caja después de los rAF (ver captureScene).
+      requestAnimationFrame(() => requestAnimationFrame(() => window.setTimeout(() => {
+        if (esperaVideo.current !== reject) return;
+        esperaVideo.current = null;
+        if (partesVivas.current) resolve(partesVivas.current);
+        else reject(new Error("La escena 3D no está lista."));
+      }, 120)));
+    };
+    videoActivo.current = true;
+    reponerModos.current = {
+      paso: step,
+      reponer: apartarModos(
+        { oblicuo: viewMode === "oblique", recorrido: recorridoVaso, tubo: vistaTubo, marcado: pickMode },
+        { oblicuo: (v) => setViewMode(v ? "oblique" : "default"), recorrido: setRecorridoVaso, tubo: setVistaTubo, marcado: setPickMode },
+      ),
+    };
+    setVideo({ capas, visibles: { saco: false, dispositivos: [] }, sacoDeformado: null });
+  });
+  const salirVideo = () => {
+    const rechazar = esperaVideo.current;
+    esperaVideo.current = null;
+    rechazar?.(new Error("Vídeo del caso cancelado."));
+    if (!videoActivo.current) return;
+    videoActivo.current = false;
+    // El visor como estaba al entrar; si el vídeo lo cortó otro paso, no: lo
+    // que estaba encendido era del paso de antes.
+    const modos = reponerModos.current;
+    reponerModos.current = null;
+    if (modos && modos.paso === stepRef.current) modos.reponer();
+    setSalidaVideo(true);
+    alEscenaLista.current = () => setSalidaVideo(false);
+    setVideo(null);
+    setHudVideo(null);
+  };
+  const publicarVideo = (e: EstadoVideo) => {
+    setHudVideo({ rotulo: e.rotulo, t: e.tMs, total: e.totalMs });
+    const igual = (v: NonNullable<typeof video>) => v.visibles.saco === e.visibles.saco && v.visibles.dispositivos.join() === e.visibles.dispositivos.join()
+      && v.sacoDeformado?.dispositivo === e.sacoDeformado?.dispositivo && v.sacoDeformado?.fotograma === e.sacoDeformado?.fotograma;
+    setVideo((v) => (!v || igual(v) ? v : { ...v, visibles: e.visibles, sacoDeformado: e.sacoDeformado }));
+  };
+  // Lo que el vídeo necesita del caso, leído al pulsar. Nada del paciente.
+  const datosVideo = (): DatosVideo => {
+    if (!sessionId || !displayMeshUrl) throw new Error("Sin malla de vasos no hay vídeo del caso.");
+    const malla = (k: "coils" | "stent") => devices.find((d) => d.kind === k)?.url ?? null;
+    return {
+      sessionId, morphometry, candidato: candidate ?? null, sitio: aneurysmSite,
+      entrada: trajEntry, diana: trajTarget,
+      linea: centerline ? { points: centerline.points, arcMm: centerline.arcMm } : null,
+      // Proximal y distal del stent son el origen y el destino de la línea central.
+      extremosStent: clSource && clTarget ? { proximal: clSource, distal: clTarget } : null,
+      mallas: { coils: malla("coils"), stent: malla("stent") },
+      vasos: { url: displayMeshUrl, color: VESSEL_COLOR, suavizar: displayMeshUrl === meshUrl },
+      saco: morphometry?.sac_mesh_url ? { url: morphometry.sac_mesh_url, color: SAC_COLOR, id: "sac", silhouette: true } : null,
+      lesion: lesion ? { centro: lesion, radioMm: lesionFrameRadiusMm(lesionDiam) } : null,
+      colores: { clip: DEVICE_COLOR, coils: COIL_COLOR, stent: STENT_COLOR },
+    };
+  };
+  const depsVideo = () => ({ datos: datosVideo(), api, camara: () => cameraRef.current, montar: montarVideo, publicar: publicarVideo, salir: salirVideo });
+  const depsVideoRef = useRef(depsVideo);
+  depsVideoRef.current = depsVideo;
+  // Se publica UNA VEZ algo estable que lee por refs (como la captura y la grabación).
+  const controlVideo = useMemo(() => crearVideoCaso({
+    deps: () => depsVideoRef.current(),
+    leerEscena: () => {
+      const caja = cajaVideoRef.current, colores = coloresVideo.current;
+      if (!videoActivo.current || !caja || !colores) return null;
+      const captura: PaneShot["capture"] = meshCapture.current;
+      return { width: caja.w, height: caja.h, grab: captura?.grab ?? null, colores };
+    },
+    preguntar: setPreguntaVideo,
+  }), []);
+  useEffect(() => {
+    setCaseVideo(controlVideo);
+    return () => { controlVideo.cortar(); setCaseVideo(null); };
+  }, [controlVideo, setCaseVideo]);
+  // Otro paso del pipeline corta el vídeo (y avisa a quien graba: no se entrega).
+  useEffect(() => { controlVideo.cortar(); }, [step, controlVideo]);
   // ── Espera de la segmentación y llegada de la malla (meshSweep) ─────── #
   // Mientras segmenta, la malla que haya en el 3D (la gruesa de la vista
   // previa, o la anterior al re-segmentar) gira despacio; tocar el visor lo
   // para hasta la próxima. La malla que llega se descubre de pies a cabeza
   // con una franja en el frente: solo la de una segmentación lanzada aquí,
   // no la que trae «Reanudar».
-  const giraEspera = segmentando && step === "segment" && meshScene && !!displayMeshUrl && !presentando && !recorrido;
+  const giraEspera = segmentando && step === "segment" && meshScene && !!displayMeshUrl && !presentando && !recorrido && !enVideo;
   const [esperaTocada, setEsperaTocada] = useState(false);
   useEffect(() => { if (segmentando) setEsperaTocada(false); }, [segmentando]);
   useEffect(() => {
@@ -2604,14 +2749,15 @@ export function ViewerWorkspace({ step }: { step: string }) {
       // marcado armado o una medida a mano en Morfometría se conserva la cámara.
       body = (
         <Suspense fallback={<ViewerLoading label="Cargando visor…" />}>
-          <MeshView layers={layers} markers={recorrido ? SIN_MARCAS : markers} trazo={recorrido ? null : trazoLinea} focus={recorrido || vistaTubo ? null : focusMarker} planes={recorrido ? SIN_PLANOS : planesConPuerto}
-            lines={recorrido ? SIN_LINEAS : lines} labels={recorrido ? SIN_ROTULOS : meshLabels} cropPreview={cropPreview}
-            boxPreview={step === "segment" ? boxCut : null} referenceDiameterMm={referenceDiameterMm} pickMode={(pickMode !== null && !esModoDePuerto(pickMode)) || candidatePick} onPick={onPick} onPickMiss={onPickMiss} focusUrl={focusUrl} registerCapture={registerMeshCapture} registerCamera={registerCamera} registerParts={registerClipParts}
-            preserveCamera={step === "devices" || camaraPorMapa || vistaTubo || !cameraMayMove({ pickMode, justMeasuredManually: step === "morpho" && !!hudManualTag(morphometry) })}
-            handles={recorrido || vistaTubo ? SIN_ASAS : sceneHandles} onHandleDrag={onSceneHandleDrag} onHandleDoubleClick={onHandleDoubleClick}
-            onLayerLoaded={onLayerLoaded} slicePlanes={slicePlanesProp}
-            orientation={orientation} onCameraChange={onCameraChange} insetRaised={insetRaised} showInset={hudLevel !== "limpio" && !presentando}
-            entrada={entradaCandidatos} barrido={barridoMalla} />
+          <MeshView layers={layers} markers={recorrido || enVideo ? SIN_MARCAS : markers} trazo={recorrido || enVideo ? null : trazoLinea} focus={recorrido || vistaTubo || enVideo ? null : focusMarker} planes={recorrido || enVideo ? SIN_PLANOS : planesConPuerto}
+            lines={recorrido ? SIN_LINEAS : enVideo ? lineasVideo : lines} labels={recorrido || enVideo ? SIN_ROTULOS : meshLabels} cropPreview={enVideo ? null : cropPreview}
+            boxPreview={step === "segment" && !enVideo ? boxCut : null} referenceDiameterMm={referenceDiameterMm} pickMode={!enVideo && ((pickMode !== null && !esModoDePuerto(pickMode)) || candidatePick)} onPick={onPick} onPickMiss={onPickMiss} focusUrl={enVideo ? undefined : focusUrl} registerCapture={registerMeshCapture} registerCamera={registerCamera} registerParts={registrarPartes}
+            preserveCamera={enVideo || salidaVideo || step === "devices" || camaraPorMapa || vistaTubo || !cameraMayMove({ pickMode, justMeasuredManually: step === "morpho" && !!hudManualTag(morphometry) })}
+            handles={recorrido || vistaTubo || enVideo ? SIN_ASAS : sceneHandles} onHandleDrag={onSceneHandleDrag} onHandleDoubleClick={onHandleDoubleClick}
+            onLayerLoaded={onLayerLoaded} slicePlanes={enVideo ? null : slicePlanesProp}
+            orientation={orientation} onCameraChange={onCameraChange} insetRaised={insetRaised} showInset={hudLevel !== "limpio" && !presentando && !enVideo}
+            entrada={enVideo ? undefined : entradaCandidatos} barrido={enVideo ? undefined : barridoMalla}
+            anchoMinimoPx={enVideo ? ANCHO_VIDEO_PX : null} />
         </Suspense>
       );
       mode = viewMode === "slices3d"
@@ -2677,9 +2823,22 @@ export function ViewerWorkspace({ step }: { step: string }) {
     const porElTubo = isMesh && !!camaraTubo;
 
     return (
-      <div ref={escenaRef} data-presentacion={presentacion?.modo === "fija" ? "fija" : undefined}
+      <div ref={escenaRef} data-presentacion={presentacion?.modo === "fija" || enVideo ? "fija" : undefined}
         style={{ position: "relative", width: "100%", height: "100%", background: "var(--viewer-bg)", overflow: "hidden" }}>
-        {body}
+        {/* Siempre el mismo envoltorio (cambiarlo remontaría el 3D): toda la
+            celda, o la caja 16:9 del vídeo del caso, centrada y sin ratón. */}
+        <div style={enVideo && cajaVideo
+          ? { position: "absolute", left: cajaVideo.x, top: cajaVideo.y, width: cajaVideo.w, height: cajaVideo.h, pointerEvents: "none" }
+          : { position: "absolute", inset: 0, pointerEvents: enVideo ? "none" : undefined }}>
+          {body}
+          {/* Desde que entra el modo vídeo: «Preparando…» hasta el primer fotograma, luego el rótulo;
+              entre medias, si hay avisos, la pregunta de antes de grabar. */}
+          {enVideo && (preguntaVideo
+            ? <HudVideoAvisos avisos={preguntaVideo.avisos} onGrabar={() => preguntaVideo.responder(true)} onVolver={() => preguntaVideo.responder(false)} />
+            : hudVideo
+              ? <HudVideo rotulo={hudVideo.rotulo} progreso={{ t: hudVideo.t, total: hudVideo.total }} />
+              : <HudVideoPreparando />)}
+        </div>
         {/* Justo encima del lienzo y debajo del resto del HUD: el velo oscurece la
             escena de fuera del círculo, no las lecturas. */}
         {porElTubo && (
@@ -2690,7 +2849,7 @@ export function ViewerWorkspace({ step }: { step: string }) {
         {/* Con el corte axial o el oblicuo dentro, su HudFrame ya dibuja esquinas
             y rótulo; aquí solo queda la lectura del paso (y, para el oblicuo, el
             nivel del volumen, que SliceView ya pinta por su cuenta). */}
-        {presentando ? null : bodyFramed ? (
+        {presentando || enVideo ? null : bodyFramed ? (
           !compact && (
             <div className="hud">
               <HudReadout at="tl" lines={tl} />
@@ -2717,7 +2876,7 @@ export function ViewerWorkspace({ step }: { step: string }) {
           </HudFrame>
         )}
 
-        {!compact && isMesh && (calibreOn || redOn) && !recorrido && (
+        {!compact && isMesh && (calibreOn || redOn) && !recorrido && !enVideo && (
           <LeyendasEscena>
             {calibreOn && <LeyendaCalibre calibre={estadoCalibre} />}
             {redOn && <LeyendaRed red={estadoRed} />}
@@ -2752,7 +2911,7 @@ export function ViewerWorkspace({ step }: { step: string }) {
             cifras={cifrasClave(morphometry, candidate)} escenas={escenasPres} escena={presentacion.escena}
             girando={escenaGira ? girando : null} onEscena={irAEscenaEstable} onGiro={alternarGiro} onSalir={salirEstable} />
         )}
-        {!compact && sessionId && meta && !pickMode && !recorrido && !porElTubo && !presentando && (
+        {!compact && sessionId && meta && !pickMode && !recorrido && !porElTubo && !presentando && !enVideo && (
           <div className="hud-controls-col" style={{ position: "absolute", top: togglesTop, left: 14, maxWidth: "calc(100% - 28px)", zIndex: 5, display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 6, fontFamily: "var(--font-mono)" }}>
             {/* Cortes 3D solo con malla: sin ella la escena es el corte axial
                 y no hay escena en la que colocar los cortes. */}
@@ -2812,7 +2971,8 @@ export function ViewerWorkspace({ step }: { step: string }) {
   };
 
   const onLayoutKey = (e: ReactKeyboardEvent) => {
-    if (e.ctrlKey || e.metaKey) return;
+    // Durante el vídeo del caso la distribución no se toca: movería la escena que se graba.
+    if (e.ctrlKey || e.metaKey || enVideo) return;
     const accion = layoutActionForKey(e.code, e.target, e.altKey);
     if (!accion) return;
     e.preventDefault();
@@ -2930,12 +3090,14 @@ export function ViewerWorkspace({ step }: { step: string }) {
  *  gris, dentro del ruido. Si la malla no lo trae (el stent recto), MeshView
  *  usa el color liso. */
 /** La capa de un dispositivo con nombre, para que una recolocación sustituya
- *  solo su geometría (ver el comentario de los clips). El stent con mapa va sin
- *  nombre: su color sale de una escala que solo se monta al rehacer la escena,
- *  y cambiar de mapa (aposición ↔ cobertura) tiene que rehacerla. */
+ *  solo su geometría (ver el comentario de los clips) y el vídeo del caso pueda
+ *  mover sus puntos. El stent con mapa lleva nombre también (`device-stent`),
+ *  pero su color sale de una escala que solo se monta al rehacer la escena:
+ *  `sceneKey` cuenta el campo de color de las capas con nombre, así que cambiar
+ *  de mapa (aposición ↔ cobertura) la rehace igual que antes. */
 function namedDeviceLayer(d: { kind: "clips" | "coils" | "stent"; url: string; color: Vector3 }, map: StentMap): MeshLayer {
   const layer = deviceLayer(d, map);
-  return layer.scalars ? layer : { ...layer, id: `device-${d.kind}` };
+  return { ...layer, id: `device-${d.kind}` };
 }
 
 function deviceLayer(d: { kind: "clips" | "coils" | "stent"; url: string; color: Vector3 }, map: StentMap): MeshLayer {

@@ -525,3 +525,51 @@ class TestRecorridoYVasos:
         b = client.post(f"/api/clips/animation/{sid}", json=_body()).json()
         assert len(b["path"]) == 2
         assert b["path_checked"] is True
+
+
+# ── Dos clips en el vídeo del caso ─────────────────────────────────────────── #
+#
+# Revisión final del vídeo del caso (C1): el vídeo pide las animaciones de sus
+# clips una tras otra y monta la escena después. Si todas se escriben en los
+# mismos `anim_*.vtp`, cada clip se pinta con la geometría y el saco del
+# último, y el ensayo del panel recarga el clip del vídeo. Con `video_slot`
+# cada clip del vídeo tiene sus ficheros; el panel no lo manda y sigue igual.
+
+class TestHuecoDelVideo:
+    _con_saco = staticmethod(TestElSacoConstrenido._con_saco)
+
+    @staticmethod
+    def _fichero(url: str) -> str:
+        return url.split("?")[0].rsplit("/", 1)[-1]
+
+    def test_dos_animaciones_seguidas_no_se_pisan(self):
+        from services.segmentation import read_vtp
+
+        sid = self._con_saco()
+        meshes = session_subdir(sid, "meshes")
+        a = client.post(f"/api/clips/animation/{sid}?video_slot=0", json=_body("navarro:t1:0:7.0"))
+        b = client.post(f"/api/clips/animation/{sid}?video_slot=1", json=_body("navarro:t1:0:10.0"))
+        assert a.status_code == 200 and b.status_code == 200, (a.text, b.text)
+        a, b = a.json(), b.json()
+        urls_a = [a["body_url"], a["blade_a_url"], a["blade_b_url"], *a["sac_frames"]]
+        urls_b = [b["body_url"], b["blade_a_url"], b["blade_b_url"], *b["sac_frames"]]
+        assert len(a["sac_frames"]) == 4 and len(b["sac_frames"]) == 4
+        nombres_a = {self._fichero(u) for u in urls_a}
+        nombres_b = {self._fichero(u) for u in urls_b}
+        assert not nombres_a & nombres_b, (nombres_a, nombres_b)
+        assert all(n.startswith("anim_v0_") for n in nombres_a)
+        assert all(n.startswith("anim_v1_") for n in nombres_b)
+        # Los del primero siguen siendo los suyos (la mordaza de 7 mm, más corta).
+        largo = lambda n: max(abs(x) for x in read_vtp(meshes / n).GetBounds())  # noqa: E731
+        assert largo(self._fichero(a["blade_a_url"])) < largo(self._fichero(b["blade_a_url"]))
+
+    def test_el_panel_sigue_con_los_ficheros_de_siempre(self):
+        sid = self._con_saco()
+        b = client.post(f"/api/clips/animation/{sid}", json=_body()).json()
+        assert self._fichero(b["body_url"]) == "anim_body.vtp"
+        assert [self._fichero(u) for u in b["sac_frames"]] == [f"anim_sac_{k}.vtp" for k in range(1, 5)]
+
+    def test_un_hueco_fuera_de_rango_se_rechaza(self):
+        sid = _session()
+        assert client.post(f"/api/clips/animation/{sid}?video_slot=9", json=_body()).status_code == 422
+        assert client.post(f"/api/clips/animation/{sid}?video_slot=-1", json=_body()).status_code == 422

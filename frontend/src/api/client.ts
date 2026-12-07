@@ -8,6 +8,8 @@ import type {
   DicomSegResult,
   AttachRequest, AttachResult, SessionIdentity,
   GlbExportResult, CalibreMeshResult, VesselNetworkResult,
+  WebChoice,
+  WebChoiceRequest,
   WebSizingResult,
   FdSizingResult,
   LesionConfirmIn, LesionConfirmation, LesionSummary,
@@ -754,6 +756,14 @@ export const api = {
     post<ClStentResult>(`/api/cl-stent/${sessionId}`, req),
   /** Anchura y altura del saco y las medidas WEB SL/SLS que cumplen +1/−1. */
   webSizing: (sessionId: string) => post<WebSizingResult>(`/api/web-sizing/${sessionId}`),
+  /** Elige una talla del catálogo «para el plan»: la guarda y dibuja su pieza. */
+  elegirWeb: (sessionId: string, talla: WebChoiceRequest) =>
+    request<WebChoice>(`/api/web-sizing/${sessionId}/elegido`, {
+      method: "PUT", body: JSON.stringify(talla), headers: { "Content-Type": "application/json" },
+    }),
+  /** Quita la talla elegida y su pieza. */
+  quitarWeb: (sessionId: string) =>
+    request<void>(`/api/web-sizing/${sessionId}/elegido`, { method: "DELETE" }),
   /** Calibre de los anclajes y medida de cada flow-diverter del catálogo. */
   fdSizing: (sessionId: string) =>
     post<FdSizingResult>(`/api/centerline/${sessionId}/fd-sizing`),
@@ -931,9 +941,12 @@ export const api = {
   },
   deleteClipFromLibrary: (clipId: string) =>
     request<{ deleted: string }>(`/api/clip-library/${clipId}`, { method: "DELETE" }),
-  /** The body + two blades, the hinge and the approach run, for the rehearsal. */
-  clipAnimation: (sessionId: string, req: ClipPlanRequest) =>
-    post<ClipAnimationResult>(`/api/clips/animation/${sessionId}`, req),
+  /** The body + two blades, the hinge and the approach run, for the rehearsal.
+   *  `videoSlot` (0..3), solo el vídeo del caso: cada clip escribe sus propios
+   *  ficheros y no pisa a los demás ni al ensayo del panel. */
+  clipAnimation: (sessionId: string, req: ClipPlanRequest, videoSlot?: number) =>
+    post<ClipAnimationResult>(
+      `/api/clips/animation/${sessionId}${videoSlot === undefined ? "" : `?video_slot=${videoSlot}`}`, req),
   /** El giro que deja el mango del clip hacia la entrada del corredor. No coloca ni guarda nada. */
   alignClip: (req: ClipAlignRequest) => post<ClipAlignResult>("/api/clips/align", req),
 

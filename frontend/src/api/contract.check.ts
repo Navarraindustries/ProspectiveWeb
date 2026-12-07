@@ -176,6 +176,7 @@ export type Contrato = [
   Cabe<Completo<S["ClipSelectionResult"]>, Laxo<ui.ClipSelectionResult>>,
   Cabe<Completo<S["CustomJawOut"]>, Laxo<ui.CustomJawOut>>,
   Cabe<Completo<S["DeviceClearResult"]>, Laxo<ui.DeviceClearResult>>,
+  Cabe<Completo<S["DeviceSummaryItem"]>, ui.DeviceSummaryItem>,
   Cabe<Completo<S["FdOption"]>, Laxo<ui.FdOption>>,
   Cabe<Completo<S["FdSizingResult"]>, Laxo<ui.FdSizingResult>>,
   Cabe<Completo<S["CalibreMeshResult"]>, ui.CalibreMeshResult>,
@@ -203,6 +204,7 @@ export type Contrato = [
   Cabe<Completo<S["StentTresClicsResult"]>, Laxo<ui.StentTresClicsResult>>,
   Cabe<Completo<S["TreatmentDecisionResult"]>, Laxo<ui.TreatmentDecisionResult>>,
   Cabe<Completo<S["Veto"]>, ui.Veto>,
+  Cabe<Completo<S["WebChoice"]>, ui.WebChoice>,
   Cabe<Completo<S["WebOption"]>, Laxo<ui.WebOption>>,
   Cabe<Completo<S["WebSacDims"]>, Laxo<ui.WebSacDims>>,
   Cabe<Completo<S["WebSizingResult"]>, Laxo<ui.WebSizingResult>>,
@@ -287,6 +289,8 @@ export type Peticiones = [
   Nada<Exclude<keyof ui.UserUpdate, keyof S["UserUpdate"]>>,
   Envia<ui.WorkshopIn, S["WorkshopIn"]>,
   Nada<Exclude<keyof ui.WorkshopIn, keyof S["WorkshopIn"]>>,
+  Envia<ui.WebChoiceRequest, S["WebChoiceRequest"]>,
+  Nada<Exclude<keyof ui.WebChoiceRequest, keyof S["WebChoiceRequest"]>>,
 ];
 
 /* FE-16: todos los tipos que existen con el mismo nombre en el esquema y en

@@ -3405,6 +3405,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/web-sizing/{session_id}/elegido": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Elegir una talla de WEB «para el plan»
+         * @description Guarda la talla (una del catálogo SL o SLS), dibuja su pieza 3D sobre el plano del cuello y la deja para el informe y el vídeo del caso. No cuenta como dispositivo colocado.
+         */
+        put: operations["elegir_web_api_web_sizing__session_id__elegido_put"];
+        post?: never;
+        /** Quitar la talla de WEB elegida */
+        delete: operations["quitar_web_api_web_sizing__session_id__elegido_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -6359,6 +6380,11 @@ export interface components {
              * @description La familia marcada como estrategia del equipo (PUT /devices/{session_id}/strategy), o null. El informe la pone en «Plan elegido» y el resto como alternativas evaluadas.
              */
             strategy?: ("clips" | "coils" | "stent" | "stent_cl" | "web") | null;
+            /**
+             * Summary
+             * @description Los dispositivos colocados, uno por entrada, con su rótulo y si son los del plan. Lo usa el vídeo del caso para rotular y ordenar sus escenas.
+             */
+            summary?: components["schemas"]["DeviceSummaryItem"][];
         };
         /**
          * DeviceStrategyState
@@ -6370,6 +6396,33 @@ export interface components {
              * @description clips | coils | stent | stent_cl | web, o null.
              */
             strategy: ("clips" | "coils" | "stent" | "stent_cl" | "web") | null;
+        };
+        /**
+         * DeviceSummaryItem
+         * @description Un dispositivo colocado, con su rótulo y si es el del plan.
+         */
+        DeviceSummaryItem: {
+            /**
+             * Diameter Mm
+             * @description Solo el stent: su diámetro nominal (mm). El vídeo del caso lo usa para saber si la malla sigue la línea central
+             */
+            diameter_mm?: number | null;
+            /**
+             * En Plan
+             * @description True si es de la familia de la estrategia marcada, False si es una alternativa evaluada, null si no hay estrategia marcada
+             */
+            en_plan?: boolean | null;
+            /**
+             * Kind
+             * @description Familia del dispositivo (el stent de línea central es stent_cl)
+             * @enum {string}
+             */
+            kind: "clips" | "coils" | "stent" | "stent_cl" | "web";
+            /**
+             * Label
+             * @description Rótulo para una persona: nombre y medidas, con coma decimal
+             */
+            label: string;
         };
         /**
          * DicomSegResult
@@ -12245,6 +12298,43 @@ export interface components {
              */
             ww: number;
         };
+        /**
+         * WebChoice
+         * @description La talla de WEB que el equipo eligió «para el plan» (dimensionada, no colocada).
+         */
+        WebChoice: {
+            /** Height Mm */
+            height_mm: number;
+            /**
+             * Label
+             * @description «WEB SL 7 × 4 mm»
+             */
+            label: string;
+            /**
+             * Mesh Url
+             * @description La pieza 3D apoyada en el plano del cuello; None si no hay plano
+             */
+            mesh_url?: string | null;
+            /**
+             * Shape
+             * @enum {string}
+             */
+            shape: "SL" | "SLS";
+            /** Width Mm */
+            width_mm: number;
+        };
+        /** WebChoiceRequest */
+        WebChoiceRequest: {
+            /** Height Mm */
+            height_mm: number;
+            /**
+             * Shape
+             * @enum {string}
+             */
+            shape: "SL" | "SLS";
+            /** Width Mm */
+            width_mm: number;
+        };
         /** WebOption */
         WebOption: {
             /**
@@ -12304,6 +12394,8 @@ export interface components {
         };
         /** WebSizingResult */
         WebSizingResult: {
+            /** @description La talla elegida para el plan, si la hay */
+            chosen?: components["schemas"]["WebChoice"] | null;
             dims: components["schemas"]["WebSacDims"];
             /** Dnr */
             dnr: number;
@@ -14606,7 +14698,10 @@ export interface operations {
     };
     clip_animation_api_clips_animation__session_id__post: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Only for the case video: writes this clip's pieces and sac frames to their own files (`anim_v{slot}_…`), so the video's clips, requested one after another, do not overwrite each other nor the rehearsal panel's. */
+                video_slot?: number | null;
+            };
             header?: never;
             path: {
                 session_id: string;
@@ -18630,6 +18725,70 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["WebSizingResult"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    elegir_web_api_web_sizing__session_id__elegido_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebChoiceRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebChoice"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    quitar_web_api_web_sizing__session_id__elegido_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

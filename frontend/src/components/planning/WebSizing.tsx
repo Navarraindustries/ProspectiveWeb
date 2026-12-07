@@ -3,9 +3,9 @@
    No decide: dice si el aneurisma cae en la indicación aprobada y avisa
    cuando el saco aislado no es un domo lleno. Ver backend/services/web_sizing.py. */
 
-import { useState } from "react";
+import { useState, type CSSProperties } from "react";
 import { api } from "../../api/client";
-import type { WebSizingResult } from "../../api/types";
+import type { WebChoice, WebSizingResult } from "../../api/types";
 import { Button } from "../Button";
 import { Card, ErrorNote, SectionLabel } from "../PanelHead";
 import { cifra, mm } from "../../lib/numero";
@@ -18,22 +18,76 @@ const INDICACION_WEB =
   "(anchura máxima en el plano del cuello) y cuello ancho: cuello ≥ 4 mm o " +
   "cociente domo/cuello entre 1 y 2.";
 
+const FILA: CSSProperties = {
+  display: "flex", alignItems: "baseline", gap: 10, padding: "8px 10px", flexWrap: "wrap",
+  border: "1px solid var(--border)", borderRadius: "var(--radius-md)",
+};
+
+/** Misma talla del catálogo (las medidas viajan como decimales: con tolerancia). */
+const esLaMisma = (c: WebChoice, o: WebSizingResult["options"][number]) =>
+  c.shape === o.shape && Math.abs(c.width_mm - o.width_mm) < 0.01 && Math.abs(c.height_mm - o.height_mm) < 0.01;
+
 export function WebSizing({ sessionId }: { sessionId: string }) {
   const [r, setR] = useState<WebSizingResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** La talla elegida «para el plan» (la del servidor, y la que se elija aquí). */
+  const [chosen, setChosen] = useState<WebChoice | null>(null);
+  const [elegiendo, setElegiendo] = useState(false);
 
   const run = async () => {
     setBusy(true);
     setError(null);
     try {
-      setR(await api.webSizing(sessionId));
+      const res = await api.webSizing(sessionId);
+      setR(res);
+      setChosen(res.chosen);
     } catch (e) {
       setError(e instanceof Error ? e.message : "No se pudo dimensionar. Vuelve a intentarlo.");
     } finally {
       setBusy(false);
     }
   };
+
+  const elegir = async (o: WebSizingResult["options"][number]) => {
+    setElegiendo(true);
+    setError(null);
+    try {
+      setChosen(await api.elegirWeb(sessionId, { shape: o.shape, width_mm: o.width_mm, height_mm: o.height_mm }));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "No se pudo usar la talla en el plan. Vuelve a intentarlo.");
+    } finally {
+      setElegiendo(false);
+    }
+  };
+
+  const quitar = async () => {
+    setElegiendo(true);
+    setError(null);
+    try {
+      await api.quitarWeb(sessionId);
+      setChosen(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "No se pudo quitar la talla del plan. Vuelve a intentarlo.");
+    } finally {
+      setElegiendo(false);
+    }
+  };
+
+  const ocupado = busy || elegiendo;
+  const enPlan = (
+    <>
+      <span style={{ fontSize: 12, fontWeight: 600, color: "var(--success)" }}>En el plan</span>
+      <Button variant="outline" size="sm" onClick={() => void quitar()} disabled={ocupado}>
+        Quitar del plan
+      </Button>
+    </>
+  );
+  const avisoSinPlano = chosen?.mesh_url === null && (
+    <div style={{ width: "100%", fontSize: 12, color: "var(--warning)" }}>
+      Sin plano del cuello: no se verá en el vídeo
+    </div>
+  );
 
   return (
     <div style={{ marginTop: 12 }}>
@@ -44,7 +98,7 @@ export function WebSizing({ sessionId }: { sessionId: string }) {
         aneurisma y, en lo mismo, más bajo. Necesita la morfometría; con el cuello
         marcado a mano la medida es del saco aislado.
       </div>
-      <Button variant="outline" style={{ width: "100%" }} onClick={() => void run()} disabled={busy}>
+      <Button variant="outline" style={{ width: "100%" }} onClick={() => void run()} disabled={ocupado}>
         {busy ? "Midiendo el saco…" : r ? "Volver a medir" : "Dimensionar"}
       </Button>
       <ErrorNote>{error}</ErrorNote>
@@ -83,24 +137,40 @@ export function WebSizing({ sessionId }: { sessionId: string }) {
           ))}
 
           <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 12 }}>
-            {r.options.map((o) => (
-              <div key={o.label} style={{
-                display: "flex", alignItems: "baseline", gap: 10, padding: "8px 10px", flexWrap: "wrap",
-                border: "1px solid var(--border)", borderRadius: "var(--radius-md)",
-              }}>
-                <b style={{ fontFamily: "var(--font-mono)", fontSize: 13 }}>{o.label}</b>
+            {chosen != null && !r.options.some((o) => esLaMisma(chosen, o)) && (
+              <div style={FILA}>
+                <b style={{ fontFamily: "var(--font-mono)", fontSize: 13 }}>{chosen.label}</b>
                 <span style={{ fontSize: 12.5, color: "var(--muted-foreground)", flex: 1 }}>
-                  {cifra(o.width_mm, 1)} × {cifra(o.height_mm, 1)} mm · +{cifra(o.added_mm, 1)} de anchura,
-                  altura buscada {cifra(o.target_height_mm, 1)}
+                  Elegida antes; ya no está entre las opciones de esta medida
                 </span>
-                {o.dav != null && (
-                  <span style={{ fontFamily: "var(--font-mono)", fontSize: 12.5 }}>DAV {cifra(o.dav, 2)}</span>
-                )}
-                {o.note && (
-                  <div style={{ width: "100%", fontSize: 12, color: "var(--warning)" }}>{o.note}</div>
-                )}
+                {enPlan}
+                {avisoSinPlano}
               </div>
-            ))}
+            )}
+            {r.options.map((o) => {
+              const esLaElegida = chosen != null && esLaMisma(chosen, o);
+              return (
+                <div key={o.label} style={FILA}>
+                  <b style={{ fontFamily: "var(--font-mono)", fontSize: 13 }}>{o.label}</b>
+                  <span style={{ fontSize: 12.5, color: "var(--muted-foreground)", flex: 1 }}>
+                    {cifra(o.width_mm, 1)} × {cifra(o.height_mm, 1)} mm · +{cifra(o.added_mm, 1)} de anchura,
+                    altura buscada {cifra(o.target_height_mm, 1)}
+                  </span>
+                  {o.dav != null && (
+                    <span style={{ fontFamily: "var(--font-mono)", fontSize: 12.5 }}>DAV {cifra(o.dav, 2)}</span>
+                  )}
+                  {esLaElegida ? enPlan : (
+                    <Button variant="outline" size="sm" onClick={() => void elegir(o)} disabled={ocupado}>
+                      Usar en el plan
+                    </Button>
+                  )}
+                  {esLaElegida && avisoSinPlano}
+                  {o.note && (
+                    <div style={{ width: "100%", fontSize: 12, color: "var(--warning)" }}>{o.note}</div>
+                  )}
+                </div>
+              );
+            })}
           </div>
 
           {r.notes.map((n) => (

@@ -28,6 +28,7 @@ from services.device_state import (
     DEVICE_KINDS, clear_device, read_clips, read_coils, read_placed_clips, read_stent,
     save_placed_clips,
 )
+from services.resumen_dispositivos import resumen_dispositivos
 from services.sessions import (mesh_url, read_state, session_exists, session_subdir,
                                write_state)
 
@@ -175,6 +176,7 @@ async def list_placed_devices(session_id: str) -> DeviceClearResult:
         placed_clips=stored_placed_clips(session_id),
         strategy=stored_strategy(session_id),
         placed_counts=_counts(session_id),
+        summary=resumen_dispositivos(session_id),
     )
 
 

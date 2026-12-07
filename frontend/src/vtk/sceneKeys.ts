@@ -28,6 +28,9 @@ export interface KeyedLayer {
   id?: string;
   /** Capa de entorno (ver `MeshLayer.entorno`). Solo vale con `id`. */
   entorno?: boolean;
+  /** Una capa con nombre que se colorea por un campo de puntos (`name`) no es la
+   *  misma al cambiar de campo: su escala de color solo se monta al rehacer la escena. */
+  scalars?: { array: string } | { name: string };
 }
 
 /** Una capa de entorno de verdad: sin nombre no hay actor que añadir o quitar en sitio. */
@@ -37,7 +40,7 @@ export function esDeEntorno(l: KeyedLayer): boolean {
 
 /** Reconstruir la escena entera: capas que entran, salen o cambian de orden. */
 export function sceneKey(layers: KeyedLayer[], focusUrl?: string | null): string {
-  return layers.filter((l) => !esDeEntorno(l)).map((l) => l.id ?? l.url).join(";") + `#${focusUrl ?? ""}`;
+  return layers.filter((l) => !esDeEntorno(l)).map((l) => l.id ? l.id + (l.scalars && "name" in l.scalars ? `@${l.scalars.name}` : "") : l.url).join(";") + `#${focusUrl ?? ""}`;
 }
 
 /** Cambiar la geometría en sitio: qué fichero tiene cada capa con nombre. */

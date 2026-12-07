@@ -30,6 +30,7 @@
 import type { Shape } from "./annotationOverlay";
 import type { CaptureFn } from "./captureRenderWindow";
 import type { HudLevel } from "./viewerPrefs";
+import type { RotuloVideo } from "./videoGuion";
 
 export type Corner = "tl" | "tr" | "bl" | "br";
 
@@ -64,6 +65,10 @@ export interface Ctx2D {
   textAlign: "left" | "right" | "center";
   textBaseline: "top" | "middle" | "bottom" | "alphabetic";
   lineWidth: number;
+  /** Opacidad de lo que se pinta (el velo del rótulo); no la fijan los dobles. */
+  globalAlpha?: number;
+  /** Separación entre letras, como `letter-spacing` (el rótulo); no la fijan los dobles. */
+  letterSpacing?: string;
   fillRect(x: number, y: number, w: number, h: number): void;
   fillText(text: string, x: number, y: number): void;
   drawImage(img: unknown, x: number, y: number, w: number, h: number): void;
@@ -146,7 +151,30 @@ export async function composeCapture(input: ComposeInput): Promise<string | null
 /** Lo que hace falta para pintar un fotograma, sin las capturas. */
 export type FrameLayout = Pick<ComposeInput, "width" | "height" | "heading" | "note" | "colors" | "fontFamily" | "hudLevel"> & {
   panes: Omit<PaneShot, "capture">[];
+  /** El rótulo del vídeo del caso; va encima de todo. Sin él, el fotograma sale como siempre. */
+  rotulo?: { r: RotuloVideo; c: ColoresRotulo };
 };
+
+/** Los colores y familias del rótulo del vídeo, ya resueltos desde las variables CSS. */
+export interface ColoresRotulo {
+  texto: string; tenue: string; ambar: string; rojo: string; fondo: string; display: string; mono: string;
+}
+
+/** Lee de las variables CSS de `el` (el visor) los colores del rótulo. */
+export function resolverColoresRotulo(el: Element): ColoresRotulo {
+  const cs = getComputedStyle(el);
+  const v = (nombre: string, porDefecto: string) => cs.getPropertyValue(nombre).trim() || porDefecto;
+  return {
+    texto: v("--hud-text", "#cfe3f0"),
+    // El de `.hud-pres-ceja`, `dt`, `-unidad` y `.hud-video-pie`: el rótulo del vídeo y el del visor, iguales.
+    tenue: v("--hud-text-dim", "#9aa3af"),
+    ambar: v("--hud-amber", "#e0a030"),
+    rojo: v("--hud-red", "#e05050"),
+    fondo: v("--viewer-bg", "#0b0f14"),
+    display: v("--font-display", "sans-serif"),
+    mono: v("--font-mono", "monospace"),
+  };
+}
 
 /** Pinta un fotograma del visor: fondo, cada panel (lo pone `draw`) y el HUD.
  *
@@ -187,6 +215,128 @@ export function paintFrame(
   });
 
   if (!limpio) drawTopBand(ctx, frame);
+  if (frame.rotulo) pintarRotulo(ctx, frame.rotulo.r, frame.rotulo.c, width, height);
+}
+
+/** El rótulo del vídeo, espejo de `.hud-pres*` y de `HudVideo`. Los tamaños son
+ *  los de 1080 de alto (título 40 px, cifras 64 px, ceja y mono 14 px) y
+ *  escalan con `h / 1080`, así el vídeo y la pantalla se leen igual. */
+export function pintarRotulo(ctx: Ctx2D, r: RotuloVideo, c: ColoresRotulo, w: number, h: number): void {
+  const k = h / 1080;
+  const mx = 36 * k;
+  ctx.save();
+  // El velo de `.hud-pres::before/::after`: degradado de --viewer-bg (160 px
+  // arriba al 85 %, 220 px abajo al 90 %), hecho con franjas de opacidad
+  // decreciente porque el contexto mínimo no tiene degradados.
+  const velo = (desde: number, alto: number, max: number, haciaAbajo: boolean) => {
+    ctx.fillStyle = c.fondo;
+    const n = 32;
+    for (let i = 0; i < n; i++) {
+      ctx.globalAlpha = max * (1 - (i + 0.5) / n);
+      const y = haciaAbajo ? desde + (alto * i) / n : desde - (alto * (i + 1)) / n;
+      ctx.fillRect(0, y, w, alto / n + 0.5);
+    }
+    ctx.globalAlpha = 1;
+  };
+  velo(0, 160 * k, 0.85, true);
+  velo(h, 220 * k, 0.9, false);
+  ctx.textBaseline = "top";
+  ctx.textAlign = "left";
+
+  // Arriba a la izquierda: ceja (12 px, .14em, como `.hud-pres-ceja`) y título
+  // (40 px), este con el tope del 60 % del ancho de `.hud-pres-caso`.
+  ctx.font = `${12 * k}px ${c.mono}`;
+  ctx.letterSpacing = `${1.68 * k}px`;
+  ctx.fillStyle = c.tenue;
+  ctx.fillText(r.ceja.toUpperCase(), mx, 28 * k);
+  ctx.letterSpacing = "0px";
+  ctx.font = `600 ${40 * k}px ${c.display}`;
+  ctx.fillStyle = c.texto;
+  let titulo = r.titulo;
+  const tope = w * 0.6;
+  if (ctx.measureText(titulo).width > tope) {
+    while (titulo.length > 1 && ctx.measureText(titulo + "…").width > tope) titulo = titulo.slice(0, -1);
+    titulo = titulo.trimEnd() + "…";
+  }
+  ctx.fillText(titulo, mx, 52 * k);
+
+  // Arriba a la derecha: «ILUSTRATIVO» en ámbar y, debajo, el aviso en rojo.
+  ctx.textAlign = "right";
+  ctx.font = `${14 * k}px ${c.mono}`;
+  let yd = 30 * k;
+  if (r.esquina) {
+    ctx.fillStyle = c.ambar;
+    ctx.fillText(r.esquina, w - mx, yd);
+    yd += 24 * k;
+  }
+  if (r.aviso) {
+    ctx.fillStyle = c.rojo;
+    ctx.fillText(r.aviso.texto, w - mx, yd);
+  }
+
+  // Abajo a la izquierda: las cifras, valor grande con su unidad a la derecha.
+  ctx.textAlign = "left";
+  let x = mx;
+  const base = h - 34 * k;
+  for (const cifra of r.cifras) {
+    const etiqueta = (cifra.etiqueta + (cifra.estimada ? " · estimado" : "")).toUpperCase();
+    ctx.font = `600 ${64 * k}px ${c.display}`;
+    const ancho = ctx.measureText(cifra.valor).width;
+    ctx.fillStyle = c.texto;
+    ctx.textBaseline = "alphabetic";
+    ctx.fillText(cifra.valor, x, base - 22 * k);
+    let anchoU = 0;
+    if (cifra.unidad) {
+      ctx.font = `${16 * k}px ${c.mono}`;
+      anchoU = ctx.measureText(cifra.unidad).width + 6 * k;
+      ctx.fillStyle = c.tenue;
+      ctx.fillText(cifra.unidad, x + ancho + 6 * k, base - 22 * k);
+    }
+    ctx.font = `${14 * k}px ${c.mono}`;
+    ctx.fillStyle = c.tenue;
+    ctx.fillText(etiqueta, x, base);
+    ctx.font = `${14 * k}px ${c.mono}`;
+    x += Math.max(ancho + anchoU, ctx.measureText(etiqueta).width) + 48 * k;
+  }
+
+  // Tarjeta del resumen: un panel de --viewer-bg al 80 % (para que se lea sobre
+  // el 3D) con las líneas alineadas a la izquierda y, al pie, la cautela.
+  if (r.lineas?.length) {
+    ctx.textBaseline = "top";
+    ctx.font = `600 ${28 * k}px ${c.display}`;
+    const paso = 44 * k, alto = 28 * k, pad = 28 * k, radio = 14 * k;
+    const ancho = Math.max(...r.lineas.map((l) => ctx.measureText(l).width));
+    const x0 = (w - ancho) / 2 - pad;
+    const yTop = h / 2 - (paso * r.lineas.length) / 2 - pad + (paso - alto) / 2;
+    const anchoP = ancho + 2 * pad, altoP = paso * (r.lineas.length - 1) + alto + 2 * pad;
+    ctx.fillStyle = c.fondo;
+    ctx.globalAlpha = 0.8;
+    ctx.beginPath();
+    ctx.moveTo(x0 + radio, yTop);
+    ctx.lineTo(x0 + anchoP - radio, yTop);
+    ctx.arc(x0 + anchoP - radio, yTop + radio, radio, -Math.PI / 2, 0);
+    ctx.lineTo(x0 + anchoP, yTop + altoP - radio);
+    ctx.arc(x0 + anchoP - radio, yTop + altoP - radio, radio, 0, Math.PI / 2);
+    ctx.lineTo(x0 + radio, yTop + altoP);
+    ctx.arc(x0 + radio, yTop + altoP - radio, radio, Math.PI / 2, Math.PI);
+    ctx.lineTo(x0, yTop + radio);
+    ctx.arc(x0 + radio, yTop + radio, radio, Math.PI, (3 * Math.PI) / 2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.globalAlpha = 1;
+    ctx.textAlign = "left";
+    ctx.fillStyle = c.texto;
+    const y0 = yTop + pad;
+    r.lineas.forEach((l, i) => ctx.fillText(l, x0 + pad, y0 + i * paso));
+  }
+  if (r.pie) {
+    ctx.textAlign = "right";
+    ctx.textBaseline = "alphabetic";
+    ctx.font = `${14 * k}px ${c.mono}`;
+    ctx.fillStyle = c.tenue;
+    ctx.fillText(r.pie, w - mx, h - 34 * k);
+  }
+  ctx.restore();
 }
 
 /** Rótulo del panel y sus lecturas, en las esquinas de siempre. */

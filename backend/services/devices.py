@@ -15,6 +15,7 @@ import math
 
 import numpy as np
 import vtk
+from vtkmodules.util import numpy_support
 from vtkmodules.util.numpy_support import vtk_to_numpy
 
 from services.distancia_malla import DistanciaFirmada
@@ -136,6 +137,8 @@ def coil_mass_in_sac(
     wire_volume_mm3: float,
     n_blobs: int = 60,
     seed: int = 42,
+    origen_cuello: np.ndarray | None = None,
+    normal_cuello: np.ndarray | None = None,
 ) -> tuple[vtk.vtkPolyData, float]:
     """Coil mass drawn INSIDE the real sac, with the real wire volume.
 
@@ -153,6 +156,14 @@ def coil_mass_in_sac(
     can read off the picture — the mass is inside the sac that was measured, and
     its volume is the wire volume of the coils on the plan. So a sac that looks
     a quarter full IS packed to about a quarter.
+
+    Cada esfera lleva dos datos de punto para animar la maraña (el vídeo del
+    caso los lee por estos nombres): `orden`, un float en [0, 1] igual para toda
+    la esfera, y `centro`, el centro de la esfera. Aparece primero la pared del
+    saco (centros a menos de 1,5·r de ella) y luego el interior; dentro de cada
+    grupo, del domo al cuello (altura sobre el plano del cuello, descendente).
+    Sin plano del cuello solo manda la distancia a la pared. Las esferas se
+    añaden a la malla en ese orden.
     """
     if sac is None or sac.GetNumberOfPoints() == 0 or wire_volume_mm3 <= 0:
         return vtk.vtkPolyData(), 0.0
@@ -188,15 +199,43 @@ def coil_mass_in_sac(
         else:
             return vtk.vtkPolyData(), 0.0
 
+    # Orden de aparición: grupo 0 = pared, grupo 1 = interior; dentro de cada
+    # uno, de más alto (domo) a más bajo (cuello). Sin plano, solo el grupo.
+    d_pared = np.array([-dist.EvaluateFunction(float(c[0]), float(c[1]), float(c[2]))
+                        for c in centres])
+    grupo = (d_pared >= 1.5 * r_blob).astype(int)
+    if origen_cuello is not None and normal_cuello is not None:
+        n = np.asarray(normal_cuello, dtype=float)
+        n = n / (np.linalg.norm(n) or 1.0)
+        altura = np.array([float(np.dot(c - np.asarray(origen_cuello, dtype=float), n))
+                           for c in centres])
+    else:
+        altura = np.zeros(len(centres))
+    # lexsort: la última clave manda (grupo), luego altura descendente.
+    secuencia = np.lexsort((-altura, grupo))
+    denom = max(1, len(centres) - 1)
+
     parts = []
-    for c in centres:
+    for rango, idx in enumerate(secuencia):
+        c = centres[int(idx)]
         s = vtk.vtkSphereSource()
         s.SetRadius(r_blob)
         s.SetThetaResolution(10)
         s.SetPhiResolution(10)
         s.SetCenter(float(c[0]), float(c[1]), float(c[2]))
         s.Update()
-        parts.append(s.GetOutput())
+        esfera = vtk.vtkPolyData()
+        esfera.DeepCopy(s.GetOutput())
+        npts = esfera.GetNumberOfPoints()
+        orden = numpy_support.numpy_to_vtk(
+            np.full(npts, rango / denom, dtype=np.float32), deep=True)
+        orden.SetName("orden")
+        centro = numpy_support.numpy_to_vtk(
+            np.tile(c.astype(np.float32), (npts, 1)), deep=True)
+        centro.SetName("centro")
+        esfera.GetPointData().AddArray(orden)
+        esfera.GetPointData().AddArray(centro)
+        parts.append(esfera)
 
     placed = len(centres) * (4.0 / 3.0) * math.pi * r_blob ** 3
     return combine(parts), float(placed)

@@ -4,7 +4,7 @@
    on the black clinical surface. Optionally supports point picking on the mesh
    surface (for centreline endpoints) and small sphere markers. */
 
-import { followContainer } from "./followContainer";
+import { followContainer, pixelesDelLienzo } from "./followContainer";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { toPixels } from "./planeTrace";
 import { esDeEntorno, geometryKey, sceneKey } from "./sceneKeys";
@@ -256,6 +256,14 @@ export interface PartsHandle {
    *  cortada hasta el siguiente gesto. Dentro del vaso y por el tubo no lo toca. */
   render(abarcar?: boolean): void;
   has(id: string): boolean;
+  /** Copia de los puntos de la capa tal como vienen del fichero (nunca los que
+   *  `setPoints` haya puesto). null si la capa no existe. */
+  getPoints(id: string): Float32Array | null;
+  /** Copia de un campo de puntos de la capa (`orden`, `centro`…). null si no existe. */
+  getPointArray(id: string, nombre: string): Float32Array | null;
+  /** Pone los puntos de la capa (mismo número que los del fichero). null vuelve
+   *  a los del fichero. No pinta: pinta `render()`. */
+  setPoints(id: string, pts: Float32Array | null): void;
 }
 
 export interface MeshMarker {
@@ -434,6 +442,10 @@ export interface CameraState {
   viewUp: Vec3;
   viewAngle: number;
   parallelScale: number;
+  /** Lo que hay entre la cámara y la zona de radio `cercaMm` alrededor del foco
+   *  no se pinta, como en la vista de abordaje (`lookAlong`). La pone el vídeo
+   *  del caso en esa pose; `getState` no la devuelve. */
+  cercaMm?: number;
 }
 
 export interface CropPreview {
@@ -486,6 +498,7 @@ export function MeshView({
   registerCamera,
   registerParts,
   preserveCamera = false,
+  anchoMinimoPx = null,
   orientation,
   onCameraChange,
   insetRaised = false,
@@ -541,6 +554,9 @@ export function MeshView({
   /** Keep the camera across scene rebuilds — used by the live threshold preview so
    *  the view doesn't jump back to the default framing on every mesh update. */
   preserveCamera?: boolean;
+  /** El lienzo dibuja al menos a este ancho en píxeles reales, aunque el
+   *  recuadro mida menos (el vídeo del caso, a 1920). null: el de la pantalla. */
+  anchoMinimoPx?: number | null;
   /** Orientación del volumen (DICOM, manual o asumida): la usa el recuadro
    *  del maniquí para saber hacia dónde mira el paciente. */
   orientation: Orientation;
@@ -606,6 +622,10 @@ export function MeshView({
   const sliceActors = useRef<{ image: vtkImageData; items: SliceActor[] } | null>(null);
   // Actors that carry a layer id, so the rehearsal can move them by name.
   const namedActors = useRef<Map<string, vtkActor>>(new Map());
+  // Los puntos de cada actor con nombre tal como vinieron del fichero, para
+  // devolverlos con `setPoints(id, null)`. Se guardan al primer uso, antes de
+  // que nada los toque, y se olvidan al cambiar la geometría del actor.
+  const puntosDeFichero = useRef<WeakMap<vtkActor, Float32Array>>(new WeakMap());
   // El contorno de cada capa que lo pide, por id (o URL), para que siga los
   // cambios de color y opacidad de su capa sin reconstruir la escena.
   const outlineActors = useRef<Map<string, vtkActor>>(new Map());
@@ -648,6 +668,10 @@ export function MeshView({
   const savedCamera = useRef<{ position: number[]; focalPoint: number[]; viewUp: number[]; parallelScale: number } | null>(null);
   const preserveCameraRef = useRef(preserveCamera);
   preserveCameraRef.current = preserveCamera;
+  const anchoMinimoRef = useRef(anchoMinimoPx);
+  anchoMinimoRef.current = anchoMinimoPx;
+  /** Rehace el tamaño del lienzo de la escena montada (densidad y ancho mínimo). */
+  const redimensionar = useRef<(() => void) | null>(null);
   // La escena no se rehace al cambiar la orientación o el oyente: se leen de
   // refs en el efecto de escena y un efecto aparte actualiza el recuadro.
   const orientationRef = useRef(orientation);
@@ -992,7 +1016,18 @@ export function MeshView({
     // La rejilla del visor mueve la escena entre la principal y una celda
     // lateral sin remontarla, así que el lienzo tiene que seguir a su celda
     // (y no tocarse con el recuadro a 0: ver followContainer).
-    const stopFollowing = followContainer(container, fsrw, (r) => {
+    // vtk.js da al lienzo el recuadro por la densidad de la pantalla; con un
+    // ancho mínimo se agranda el búfer después (el CSS sigue al 100 %).
+    const ajustarPixeles = () => {
+      const r = container.getBoundingClientRect();
+      if (!anchoMinimoRef.current || r.width < 1 || r.height < 1) return;
+      const px = pixelesDelLienzo(r.width, r.height, window.devicePixelRatio || 1, anchoMinimoRef.current);
+      fsrw.getApiSpecificRenderWindow().setSize(px.w, px.h);
+    };
+    redimensionar.current = () => { fsrw.resize(); ajustarPixeles(); renderWindow.render(); };
+    ajustarPixeles();
+    const conMinimo = { resize: () => { fsrw.resize(); ajustarPixeles(); }, getRenderWindow: () => fsrw.getRenderWindow() };
+    const stopFollowing = followContainer(container, conMinimo, (r) => {
       // Dentro de la vista por el tubo el lado del ángulo se eligió con la
       // proporción de la celda al entrar: si cambia (se abre un panel, otra
       // distribución), el círculo interior dejaría de medir el lado menor, que
@@ -1093,6 +1128,21 @@ export function MeshView({
     };
     const rematarComun = (h: Handles) => {
       h.renderer.resetCameraClippingRange();
+      h.renderer.updateLightsGeometryToFollowCamera();
+      h.renderWindow.render();
+    };
+    /** Remate de la vista de abordaje: lo que hay entre la cámara y la zona de
+     *  radio `r` alrededor de `focal` no se pinta. Con el clip colocado, la
+     *  cámara caía dentro de la malla del clip o del aplicador y la celda salía
+     *  verde de borde a borde (auditoría F3). Girar o desplazar vuelve a
+     *  calcular el recorte normal. */
+    const recortarDelante = (h: Handles, focal: Vec3, r: number) => {
+      const cam = h.renderer.getActiveCamera();
+      h.renderer.resetCameraClippingRange();
+      const pos = cam.getPosition();
+      const dist = Math.hypot(pos[0] - focal[0], pos[1] - focal[1], pos[2] - focal[2]);
+      const [, lejos] = cam.getClippingRange();
+      if (dist > r) cam.setClippingRange(Math.max(0.1, dist - r), Math.max(lejos, dist + r));
       h.renderer.updateLightsGeometryToFollowCamera();
       h.renderWindow.render();
     };
@@ -1400,7 +1450,8 @@ export function MeshView({
         return tuboRef.current?.antes ?? vueloRef.current?.hasta ?? leer(h.renderer.getActiveCamera());
       },
       setState: (st: CameraState, move?: CameraMove) => {
-        mover((cam) => escribir(cam, st), rematarComun, move);
+        const r = st.cercaMm;
+        mover((cam) => escribir(cam, st), r ? (h) => recortarDelante(h, st.focalPoint, r) : rematarComun, move);
       },
       // Vista de abordaje: desde fuera, por el corredor, hacia la diana.
       lookAlong: (dir: Vec3, focal: Vec3, r: number, move?: CameraMove) => {
@@ -1411,20 +1462,7 @@ export function MeshView({
           cam.setViewUp(up[0], up[1], up[2]);
           // resetCamera(bounds) conserva dirección y arriba: solo aleja la cámara hasta encuadrar el cubo.
           h.renderer.resetCamera([focal[0] - r, focal[0] + r, focal[1] - r, focal[1] + r, focal[2] - r, focal[2] + r]);
-        }, (h) => {
-          const cam = h.renderer.getActiveCamera();
-          h.renderer.resetCameraClippingRange();
-          // Lo que hay entre la cámara y la zona de la lesión no se pinta: con el
-          // clip colocado, la cámara caía dentro de la malla del clip o del
-          // aplicador y la celda salía verde de borde a borde (auditoría F3).
-          // Girar o desplazar vuelve a calcular el recorte normal.
-          const pos = cam.getPosition();
-          const dist = Math.hypot(pos[0] - focal[0], pos[1] - focal[1], pos[2] - focal[2]);
-          const [, lejos] = cam.getClippingRange();
-          if (dist > r) cam.setClippingRange(Math.max(0.1, dist - r), Math.max(lejos, dist + r));
-          h.renderer.updateLightsGeometryToFollowCamera();
-          h.renderWindow.render();
-        }, move);
+        }, (h) => recortarDelante(h, focal, r), move);
       },
       // ── Recorrido por dentro del vaso ── #
       // Un solo bucle mientras dura: avance o rebobinado solos, las teclas
@@ -1636,24 +1674,7 @@ export function MeshView({
 
           const mapper = vtkMapper.newInstance();
           mapper.setInputData(poly);
-          if (layer.scalars && "array" in layer.scalars) {
-            // Color directo por vértice: el servidor ya decidió el color de cada punto
-            // (categoría y presión), así la leyenda y la malla no pueden discrepar.
-            poly.getPointData().setActiveScalars(layer.scalars.array);
-            mapper.setScalarVisibility(true);
-            mapper.setColorModeToDirectScalars();
-          } else if (layer.scalars && poly.getPointData().getArrayByName(layer.scalars.name)) {
-            mapper.setLookupTable("secuencial" in layer.scalars
-              ? sequentialLut(layer.scalars.secuencial)
-              : divergingLut(layer.scalars.range, layer.scalars.deadband ?? 0, layer.scalars.invert));
-            mapper.setUseLookupTableScalarRange(true);
-            mapper.setScalarModeToUsePointFieldData();
-            mapper.setColorByArrayName(layer.scalars.name);
-            mapper.setColorModeToMapScalars();
-            mapper.setScalarVisibility(true);
-          } else {
-            mapper.setScalarVisibility(false); // solid color, not scalar-mapped
-          }
+          configurarEscalares(mapper, poly as ReturnType<typeof vtkPolyData.newInstance>, layer.scalars);
 
           const actor = vtkActor.newInstance();
           actor.setMapper(mapper);
@@ -1792,8 +1813,41 @@ export function MeshView({
       setSceneEpoch((n) => n + 1);
     })();
 
+    const puntosOriginales = (a: vtkActor): Float32Array | null => {
+      const guardados = puntosDeFichero.current.get(a);
+      if (guardados) return guardados;
+      const poly = (a.getMapper() as vtkMapper).getInputData() as ReturnType<typeof vtkPolyData.newInstance> | undefined;
+      const datos = poly?.getPoints()?.getData() as ArrayLike<number> | undefined;
+      if (!datos) return null;
+      const copia = Float32Array.from(datos);
+      puntosDeFichero.current.set(a, copia);
+      return copia;
+    };
     registerPartsRef.current?.({
       has: (id) => namedActors.current.has(id),
+      getPoints: (id) => {
+        const a = namedActors.current.get(id);
+        const f = a && puntosOriginales(a);
+        return f ? f.slice() : null;
+      },
+      getPointArray: (id, nombre) => {
+        const a = namedActors.current.get(id);
+        const poly = a && (a.getMapper() as vtkMapper).getInputData() as ReturnType<typeof vtkPolyData.newInstance> | undefined;
+        const arr = poly?.getPointData().getArrayByName(nombre);
+        return arr ? Float32Array.from(arr.getData() as ArrayLike<number>) : null;
+      },
+      setPoints: (id, pts) => {
+        const a = namedActors.current.get(id);
+        const poly = a && (a.getMapper() as vtkMapper).getInputData() as ReturnType<typeof vtkPolyData.newInstance> | undefined;
+        const f = a && puntosOriginales(a);
+        const puntos = poly?.getPoints();
+        if (!poly || !puntos || !f) return;
+        const dato = pts ?? f;
+        if (dato.length !== f.length) return;
+        (puntos.getData() as Float32Array).set(dato);
+        puntos.modified();
+        poly.modified();
+      },
       setMatrix: (id, matrix) => {
         const a = namedActors.current.get(id);
         if (!a) return;
@@ -1838,6 +1892,7 @@ export function MeshView({
       container.removeEventListener("dblclick", dobleClicEnRecorrido, { capture: true });
       soltarMirada();
       stopFollowing();
+      redimensionar.current = null;
       lienzo?.removeEventListener("webglcontextrestored", alRecuperarContexto);
       pickSub.unsubscribe();
       camSub.unsubscribe();
@@ -1924,6 +1979,12 @@ export function MeshView({
 
   // Desmontaje real de MeshView: ahora sí deja de haber cámara que mover.
   useEffect(() => () => registerCameraRef.current?.(null), []);
+
+  // El ancho mínimo cambia (entra o sale el vídeo del caso): el lienzo se
+  // rehace sin rehacer la escena. Al quitarlo vuelve al de la pantalla.
+  useEffect(() => {
+    try { redimensionar.current?.(); } catch { /* la ventana ya se borró */ }
+  }, [anchoMinimoPx]);
 
   // ── Orientación fijada a mano: el recuadro cambia sin rehacer la escena ── #
   useEffect(() => {
@@ -2066,9 +2127,11 @@ export function MeshView({
           const poly = reader.getOutputData();
           if (!poly || poly.getNumberOfPoints() === 0) continue;
           // Un campo del clip recalculado llega como fichero nuevo de la misma
-          // capa: su array de color tiene que volver a ser el escalar activo.
-          if (l.scalars && "array" in l.scalars) poly.getPointData().setActiveScalars(l.scalars.array);
+          // capa: su color se decide de nuevo con la malla nueva (una malla sin
+          // el campo dejó el mapper en color liso, y la siguiente sí puede traerlo).
           (actor.getMapper() as vtkMapper).setInputData(poly);
+          configurarEscalares(actor.getMapper() as vtkMapper, poly as ReturnType<typeof vtkPolyData.newInstance>, l.scalars);
+          puntosDeFichero.current.delete(actor);   // los del fichero nuevo, no los del anterior
           // La matriz va con la geometría: el efecto de la matriz dejó de
           // tocar este actor mientras se descargaba el fichero (conservaba el
           // delta que casa con la malla vieja), así que es aquí, justo con la
@@ -2784,6 +2847,30 @@ export function MeshView({
 
 /** Azul → gris → rojo, con una franja gris de ±`deadband` alrededor de 0. */
 /** Escala secuencial (mapaCalibre) de `desde` a `hasta`; fuera, el color del extremo. */
+/** Cómo colorea el mapper una malla según los escalares de su capa. Se llama al
+ *  construir la capa y al sustituir su geometría: el color depende de que la
+ *  malla traiga el campo, y la nueva puede traerlo aunque la anterior no. */
+function configurarEscalares(mapper: vtkMapper, poly: ReturnType<typeof vtkPolyData.newInstance>, scalars: MeshLayer["scalars"]): void {
+  if (scalars && "array" in scalars) {
+    // Color directo por vértice: el servidor ya decidió el color de cada punto
+    // (categoría y presión), así la leyenda y la malla no pueden discrepar.
+    poly.getPointData().setActiveScalars(scalars.array);
+    mapper.setScalarVisibility(true);
+    mapper.setColorModeToDirectScalars();
+  } else if (scalars && poly.getPointData().getArrayByName(scalars.name)) {
+    mapper.setLookupTable("secuencial" in scalars
+      ? sequentialLut(scalars.secuencial)
+      : divergingLut(scalars.range, scalars.deadband ?? 0, scalars.invert));
+    mapper.setUseLookupTableScalarRange(true);
+    mapper.setScalarModeToUsePointFieldData();
+    mapper.setColorByArrayName(scalars.name);
+    mapper.setColorModeToMapScalars();
+    mapper.setScalarVisibility(true);
+  } else {
+    mapper.setScalarVisibility(false); // color liso, sin mapa
+  }
+}
+
 export function sequentialLut([desde, hasta]: readonly [number, number]) {
   const lut = vtkColorTransferFunction.newInstance();
   const n = MAPA_SECUENCIAL.length;

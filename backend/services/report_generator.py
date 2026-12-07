@@ -295,6 +295,9 @@ class ReportData:
     #: F1-188: la familia marcada como estrategia (clips, coils, stent,
     #: stent_cl, web) o "". Su sección es el plan; las demás, alternativas.
     device_strategy: str = ""
+    #: Vídeo del caso: la talla de WEB elegida ({shape, width_mm, height_mm}),
+    #: dimensionada pero sin colocar en el 3D; None si no hay.
+    web_elegido: dict[str, Any] | None = None
     #: VINI 3D: el pullback del IVUS virtual con sus figuras
     #: (services.informe_vini3d.Vini3d), o None sin línea central.
     vini3d: Any = None
@@ -440,6 +443,8 @@ def build_report_data_from_session(
     device_strategy = _rs("devices.strategy", "")
     if device_strategy not in _ESTRATEGIA:
         device_strategy = ""
+    from services.web_barril import leer_elegido
+    web_elegido = leer_elegido(session_id)
 
     # ── 3. Patient info — request params > DB > defaults ─────────────── #
     db_patient_name  = ""
@@ -694,6 +699,7 @@ def build_report_data_from_session(
         treatment    = treatment,
         team         = team,
         device_strategy = device_strategy,
+        web_elegido  = web_elegido,
         vini3d       = _vini3d(session_id),
         resolution   = _resolucion(session_id),
         calidad      = _calidad(session_id),
@@ -1514,6 +1520,11 @@ class ReportGenerator:
         if fam in ("stent", "stent_cl") and d.stent is not None:
             if (d.stent.kind == "centerline") == (fam == "stent_cl"):
                 return [d.stent.name]
+        if fam == "web" and d.web_elegido:
+            # No se coloca en el 3D, pero la talla elegida es el plan.
+            from services.web_barril import etiqueta_web
+            w = d.web_elegido
+            return [etiqueta_web(w["shape"], w["width_mm"], w["height_mm"])]
         return []
 
     def _stent_heading(self, family: str, base: str) -> str:
@@ -1556,6 +1567,13 @@ class ReportGenerator:
                 f"Estrategia de dispositivo: <b>{_ESTRATEGIA[d.device_strategy]}</b>"
                 + (f". En el plan: {', '.join(nombres)}." if nombres
                    else ". No hay dispositivos de esa familia colocados en el plan."),
+                self._style_body))
+        if d.web_elegido:
+            from services.numero import cifra_corta
+            w = d.web_elegido
+            elems.append(Paragraph(
+                f"WEB elegido: <b>{w['shape']} {cifra_corta(w['width_mm'])} × "
+                f"{cifra_corta(w['height_mm'])} mm</b> (dimensionado, sin colocar en el 3D)",
                 self._style_body))
         return elems
 

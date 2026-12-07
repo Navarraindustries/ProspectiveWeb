@@ -136,6 +136,22 @@ class DeviceStrategyState(BaseModel):
     strategy: DeviceStrategy | None = Field(..., description="clips | coils | stent | stent_cl | web, o null.")
 
 
+class DeviceSummaryItem(BaseModel):
+    """Un dispositivo colocado, con su rótulo y si es el del plan."""
+
+    kind: Literal["clips", "coils", "stent", "stent_cl", "web"] = Field(
+        ..., description="Familia del dispositivo (el stent de línea central es stent_cl)")
+    label: str = Field(..., description="Rótulo para una persona: nombre y medidas, con coma decimal")
+    en_plan: bool | None = Field(
+        None,
+        description=("True si es de la familia de la estrategia marcada, False si es una "
+                     "alternativa evaluada, null si no hay estrategia marcada"),
+    )
+    diameter_mm: float | None = Field(
+        None, description=("Solo el stent: su diámetro nominal (mm). El vídeo del caso lo usa "
+                           "para saber si la malla sigue la línea central"))
+
+
 class DeviceClearResult(BaseModel):
     """Outcome of removing placed devices from a session's plan."""
 
@@ -181,6 +197,13 @@ class DeviceClearResult(BaseModel):
             "«Plan elegido» y el resto como alternativas evaluadas."
         ),
     )
+    summary: list[DeviceSummaryItem] = Field(
+        default_factory=list,
+        description=(
+            "Los dispositivos colocados, uno por entrada, con su rótulo y si son "
+            "los del plan. Lo usa el vídeo del caso para rotular y ordenar sus escenas."
+        ),
+    )
 
 
 # ── Dimensionado de WEB (services/web_sizing.py) ──────────────────────────── #
@@ -204,6 +227,22 @@ class WebOption(BaseModel):
     note: str = Field("", description="Por qué no cumple la regla al pie de la letra")
 
 
+class WebChoice(BaseModel):
+    """La talla de WEB que el equipo eligió «para el plan» (dimensionada, no colocada)."""
+    shape: Literal["SL", "SLS"]
+    width_mm: float
+    height_mm: float
+    label: str = Field(..., description="«WEB SL 7 × 4 mm»")
+    mesh_url: str | None = Field(
+        None, description="La pieza 3D apoyada en el plano del cuello; None si no hay plano")
+
+
+class WebChoiceRequest(BaseModel):
+    shape: Literal["SL", "SLS"]
+    width_mm: float
+    height_mm: float
+
+
 class WebSizingResult(BaseModel):
     dims: WebSacDims
     neck_mm: float
@@ -216,3 +255,4 @@ class WebSizingResult(BaseModel):
     warnings: list[str]
     notes: list[str]
     sources: list[str]
+    chosen: WebChoice | None = Field(None, description="La talla elegida para el plan, si la hay")

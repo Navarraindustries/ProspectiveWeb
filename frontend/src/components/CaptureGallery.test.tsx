@@ -178,6 +178,7 @@ describe("la ficha de capturas (A40)", () => {
     expect(screen.queryByText("detect")).toBeNull();
     expect(etiquetaPaso("detect")).toBe("Detección");
     expect(etiquetaPaso("xyz")).toBe("xyz");
+    expect(etiquetaPaso("video")).toBe("Vídeo del caso");
   });
 
   it("Descargar con icono de descarga y borrar con nombre y confirmación", async () => {

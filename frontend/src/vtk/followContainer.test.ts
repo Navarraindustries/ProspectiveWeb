@@ -1,7 +1,7 @@
 /* La escena 3D sigue al tamaño de su recuadro, no solo al de la ventana. */
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { followContainer } from "./followContainer";
+import { followContainer, pixelesDelLienzo } from "./followContainer";
 
 class FakeRO {
   static last: FakeRO | null = null;
@@ -77,5 +77,15 @@ describe("followContainer", () => {
     followContainer(conTamaño(800, 0), fsrw);
     FakeRO.last!.cb();
     expect(fsrw.resize).not.toHaveBeenCalled();
+  });
+});
+
+describe("pixelesDelLienzo", () => {
+  it("el recuadro por la densidad; con un ancho mínimo, al menos ese ancho", () => {
+    expect(pixelesDelLienzo(800, 600, 2)).toEqual({ w: 1600, h: 1200 });
+    expect(pixelesDelLienzo(992, 558, 1, 1920)).toEqual({ w: 1920, h: 1080 });
+    expect(pixelesDelLienzo(1600, 900, 1, 1920)).toEqual({ w: 1920, h: 1080 });
+    // Una pantalla densa que ya pasa del mínimo no baja.
+    expect(pixelesDelLienzo(1600, 900, 2, 1920)).toEqual({ w: 3200, h: 1800 });
   });
 });

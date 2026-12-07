@@ -4,6 +4,8 @@ from __future__ import annotations
 import logging
 import math
 
+import numpy as np
+
 from fastapi import APIRouter, Depends, HTTPException
 from typing import Annotated
 
@@ -238,7 +240,18 @@ def plan_coils(
         world = None
         if sac_path is not None and sac_path.exists() and total_wire_vol > 0:
             sac = read_vtp(sac_path)
-            world, _placed = devices.coil_mass_in_sac(sac, total_wire_vol)
+            # Plano del cuello para el orden de aparición (del domo al cuello):
+            # origen y eje neck→domo de la morfometría. Sin plano medido, nada.
+            claves = [f"morpho.neck_origin_{k}" for k in "xyz"] + [f"morpho.axis_{k}" for k in "xyz"]
+            con_plano = all(read_state(req.session_id, c, "") != "" for c in claves)
+            origen = np.array([_load_float(req.session_id, c, 0.0) for c in claves[:3]])
+            eje = np.array([_load_float(req.session_id, c, 0.0) for c in claves[3:]])
+            con_plano = con_plano and float(np.linalg.norm(eje)) > 1e-6
+            world, _placed = devices.coil_mass_in_sac(
+                sac, total_wire_vol,
+                origen_cuello=origen if con_plano else None,
+                normal_cuello=eje if con_plano else None,
+            )
             if world.GetNumberOfPoints() == 0:
                 world = None
 

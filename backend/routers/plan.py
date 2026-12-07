@@ -11,9 +11,9 @@ from services.audit import audit_device
 from services.db_models import User
 
 from models import PlanRequest, PlanResult, StentLibraryItem
-from models.plan import WebSizingResult
+from models.plan import WebChoice, WebChoiceRequest, WebSizingResult
 from services.endovascular import stent_bridging
-from services.sessions import read_state, session_exists, session_subdir, mesh_url
+from services.sessions import read_state, session_exists, session_subdir, mesh_url, write_state
 from services.errores import mensaje_error
 
 logger = logging.getLogger(__name__)
@@ -297,4 +297,121 @@ async def web_sizing(session_id: str) -> WebSizingResult:
         d = await asyncio.to_thread(_run_web_sizing, session_id)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    return WebSizingResult(**d)
+    # Puede rehacer la pieza (plano o saco nuevos): fuera del bucle de eventos.
+    return WebSizingResult(**d, chosen=await asyncio.to_thread(_web_elegido, session_id))
+
+
+# ── WEB elegido para el plan ──────────────────────────────────────────────── #
+
+def _web_elegido(session_id: str) -> WebChoice | None:
+    """La talla guardada con su pieza 3D, o None si no se eligió ninguna.
+
+    La pieza se rehace si no está al día: el plano del cuello guardado ya no es
+    aquel sobre el que se dibujó, o el saco es más reciente que ella (decide de
+    qué lado del plano va). Sin plano, la pieza se borra.
+    """
+    from services.web_barril import NOMBRE_MALLA, etiqueta_web, leer_elegido
+    e = leer_elegido(session_id)
+    if e is None:
+        return None
+    ruta = session_subdir(session_id, "meshes") / NOMBRE_MALLA
+    if not _pieza_web_al_dia(session_id, ruta):
+        _escribir_pieza_web(session_id, e["shape"], e["width_mm"], e["height_mm"])
+    url = (f"{mesh_url(session_id, NOMBRE_MALLA)}?v={int(ruta.stat().st_mtime * 1000)}"
+           if ruta.exists() else None)
+    return WebChoice(shape=e["shape"], width_mm=e["width_mm"], height_mm=e["height_mm"],
+                     label=etiqueta_web(e["shape"], e["width_mm"], e["height_mm"]),
+                     mesh_url=url)
+
+
+def _firma_plano_guardado(session_id: str) -> str:
+    from routers.detect import _read_saved_neck_plane
+    from services.web_barril import firma_plano
+    plano = _read_saved_neck_plane(session_id)
+    if plano is None:
+        return ""
+    o = plano.origin
+    return firma_plano((o.x, o.y, o.z), plano.normal)
+
+
+def _pieza_web_al_dia(session_id: str, ruta) -> bool:
+    """¿La pieza (o su ausencia) responde al plano y al saco guardados?"""
+    from services.web_barril import CLAVE_PLANO_PIEZA
+    firma = _firma_plano_guardado(session_id)
+    if firma != (read_state(session_id, CLAVE_PLANO_PIEZA, "") or ""):
+        return False
+    if not firma:
+        return not ruta.exists()
+    if not ruta.exists():
+        return False
+    sac_name = read_state(session_id, "morpho.sac_vtp_name", "")
+    sac = session_subdir(session_id, "meshes") / sac_name if sac_name else None
+    return sac is None or not sac.exists() or sac.stat().st_mtime <= ruta.stat().st_mtime
+
+
+def _escribir_pieza_web(session_id: str, forma: str, ancho: float, alto: float) -> None:
+    """Dibuja el barril sobre el plano del cuello; sin plano no hay dónde apoyarlo."""
+    import numpy as np
+    from routers.detect import _read_saved_neck_plane
+    from services.segmentation import write_vtp
+    from services.web_barril import CLAVE_PLANO_PIEZA, NOMBRE_MALLA, barril_web
+
+    ruta = session_subdir(session_id, "meshes") / NOMBRE_MALLA
+    plano = _read_saved_neck_plane(session_id)
+    # Se apunta sobre qué plano se dibujó (o que no había): `_web_elegido` rehace la pieza si cambia.
+    write_state(session_id, CLAVE_PLANO_PIEZA, _firma_plano_guardado(session_id))
+    if plano is None:
+        ruta.unlink(missing_ok=True)
+        return
+    o = plano.origin
+    n = np.asarray(plano.normal, dtype=float)
+    # La normal puede apuntar hacia dentro del saco o hacia fuera: el barril
+    # va del lado del saco, como el semielipsoide con el que se mide.
+    sac_name = read_state(session_id, "morpho.sac_vtp_name", "")
+    sac = session_subdir(session_id, "meshes") / sac_name if sac_name else None
+    if sac is not None and sac.exists():
+        from services.segmentation import read_vtp
+        from vtkmodules.util.numpy_support import vtk_to_numpy
+        pts = vtk_to_numpy(read_vtp(sac).GetPoints().GetData())
+        if float(np.mean((pts - np.array([o.x, o.y, o.z])) @ n)) < 0:
+            n = -n
+    write_vtp(barril_web(np.array([o.x, o.y, o.z]), n, ancho, alto), ruta)
+
+
+@router.put(
+    "/web-sizing/{session_id}/elegido",
+    response_model=WebChoice,
+    summary="Elegir una talla de WEB «para el plan»",
+    description=(
+        "Guarda la talla (una del catálogo SL o SLS), dibuja su pieza 3D sobre "
+        "el plano del cuello y la deja para el informe y el vídeo del caso. "
+        "No cuenta como dispositivo colocado."
+    ),
+)
+async def elegir_web(session_id: str, req: WebChoiceRequest) -> WebChoice:
+    import asyncio
+    from services.web_barril import guardar_elegido
+    from services.web_sizing import CATALOGUE_SL, CATALOGUE_SLS
+    if not session_exists(session_id):
+        raise HTTPException(status_code=404, detail=f"Sesión '{session_id}' no encontrada: puede haber caducado; vuelve a cargar el estudio")
+    catalogo = CATALOGUE_SL if req.shape == "SL" else CATALOGUE_SLS
+    if not any(abs(req.width_mm - w) < 1e-6 and abs(req.height_mm - h) < 1e-6 for w, h in catalogo):
+        raise HTTPException(
+            status_code=422,
+            detail=f"La talla {req.width_mm:g} × {req.height_mm:g} mm no está en el catálogo WEB {req.shape}.")
+    await asyncio.to_thread(_escribir_pieza_web, session_id, req.shape, req.width_mm, req.height_mm)
+    guardar_elegido(session_id, req.shape, req.width_mm, req.height_mm)
+    return await asyncio.to_thread(_web_elegido, session_id)
+
+
+@router.delete(
+    "/web-sizing/{session_id}/elegido",
+    status_code=204,
+    summary="Quitar la talla de WEB elegida",
+)
+async def quitar_web(session_id: str) -> None:
+    from services.web_barril import NOMBRE_MALLA, olvidar_elegido
+    if not session_exists(session_id):
+        raise HTTPException(status_code=404, detail=f"Sesión '{session_id}' no encontrada: puede haber caducado; vuelve a cargar el estudio")
+    olvidar_elegido(session_id)
+    (session_subdir(session_id, "meshes") / NOMBRE_MALLA).unlink(missing_ok=True)

@@ -23,6 +23,10 @@ export function escenasDisponibles(hay: { lesion: boolean; abordaje: boolean; li
 /** La escena siguiente o anterior, sin dar la vuelta: al final se queda. */
 export const escenaVecina = (i: number, d: 1 | -1, n: number): number => Math.min(n - 1, Math.max(0, i + d));
 
+/** Etiquetas de las cifras de la lesión (el guion del vídeo las distingue por ellas). */
+export const ETIQUETA_DIAMETRO = "Ø máximo";
+export const ETIQUETA_CUELLO = "Cuello";
+
 export interface CifraClave { etiqueta: string; valor: string; unidad: string; estimada?: boolean }
 
 /** Las cifras de la lesión que se leen desde el fondo de la sala. Con la
@@ -31,10 +35,10 @@ export interface CifraClave { etiqueta: string; valor: string; unidad: string; e
  *  detector, marcado como estimación. Nada que no esté medido. */
 export function cifrasClave(m: MorphometryResult | null | undefined, c: AneurysmCandidate | null | undefined): CifraClave[] {
   if (m) {
-    const out: CifraClave[] = [{ etiqueta: "Ø máximo", valor: cifra(m.max_diameter_mm, 1), unidad: "mm" }];
+    const out: CifraClave[] = [{ etiqueta: ETIQUETA_DIAMETRO, valor: cifra(m.max_diameter_mm, 1), unidad: "mm" }];
     if (m.neck_valid !== false) {
       out.push(
-        { etiqueta: "Cuello", valor: cifra(m.neck_mm, 1), unidad: "mm" },
+        { etiqueta: ETIQUETA_CUELLO, valor: cifra(m.neck_mm, 1), unidad: "mm" },
         { etiqueta: "Altura del domo", valor: cifra(m.dome_height_mm, 1), unidad: "mm" },
         { etiqueta: "Relación de aspecto", valor: cifra(m.ar, 2), unidad: "" },
       );
@@ -42,7 +46,7 @@ export function cifrasClave(m: MorphometryResult | null | undefined, c: Aneurysm
     return out;
   }
   if (c && Number.isFinite(c.max_diameter_mm) && c.max_diameter_mm > 0) {
-    return [{ etiqueta: "Ø máximo", valor: cifra(c.max_diameter_mm, 1), unidad: "mm", estimada: true }];
+    return [{ etiqueta: ETIQUETA_DIAMETRO, valor: cifra(c.max_diameter_mm, 1), unidad: "mm", estimada: true }];
   }
   return [];
 }

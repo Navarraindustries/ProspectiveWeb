@@ -12,62 +12,21 @@
    Es una visualización de la colocación prevista, no una simulación: nada aquí
    deforma tejido, modela el aplicador ni dice si el corredor es alcanzable. */
 
-import { mat4, vec3 } from "gl-matrix";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../../api/client";
-import type { ClipAnimationResult, Position3D } from "../../api/types";
+import type { ClipAnimationResult } from "../../api/types";
 import { Badge } from "../Badge";
 import { Button } from "../Button";
 import { Card, ErrorNote, SectionLabel } from "../PanelHead";
 import { Slider } from "../Slider";
 import { usePlanning } from "../../store/planning";
 import type { Vec3 } from "../../vtk/geometry";
+import { duracionDelEnsayoMs, easeOut, poseDelEnsayo, recorrido, sacFrameFor } from "./ensayoClip";
 import { activeClip, neckPlacement, neckRoll, toPlacement } from "./placedClips";
 import { cifraCorta } from "../../lib/numero";
-import {
-  largoDePolilinea, puntoDelRecorrido, puntoEnPolilinea, segundosDeViaje, tramoEnPolilinea,
-  tramosDelRecorrido, VIAJE_MIN_SEG,
-} from "./recorridoEnsayo";
+import { tramoEnPolilinea } from "./recorridoEnsayo";
 
-/** Seconds the close lasts: a snap. The travel is the long one, and how long
- *  depends on the run (see `recorrido`). */
-const CLOSE_SEC = 1.0;
-
-const v = (p: Position3D) => vec3.fromValues(p.x, p.y, p.z);
-const p3 = (p: Position3D): Vec3 => [p.x, p.y, p.z];
-/** Ease so the run in settles rather than stopping dead. */
-const easeOut = (t: number) => 1 - Math.pow(1 - t, 3);
-
-/** Por dónde va ESTE ensayo y cuánto dura.
- *
- *  Con Entrada y Diana marcadas, dos tramos: por el eje del corredor hasta la
- *  altura del clip y de ahí al cuello, y el viaje dura según lo que mida (un
- *  corredor de 60 mm en los 2,4 s de siempre no se veía bajar). Con el corredor
- *  por defecto nada cambia: recta de la entrada al clip en 2,4 s. La «diana»
- *  es entonces el propio clip, que deja el pie sobre él y un solo tramo. */
-function recorrido(anim: ClipAnimationResult) {
-  const entrada = p3(anim.approach_entry);
-  const posicion = p3(anim.position);
-  const diana = anim.approach_is_default ? posicion : p3(anim.approach_target);
-  // El camino del servidor (desde el 05-12-2026): por el eje del corredor y los
-  // últimos milímetros con las puntas por delante, probado contra los vasos.
-  // Sin él (un servidor anterior), los dos tramos de antes.
-  const camino = anim.path && anim.path.length >= 2 ? anim.path.map(p3) : null;
-  const { ejeMm, lateralMm } = tramosDelRecorrido(entrada, diana, posicion);
-  const total = camino ? largoDePolilinea(camino) : ejeMm + lateralMm;
-  const viajeSeg = anim.approach_is_default ? VIAJE_MIN_SEG : segundosDeViaje(total);
-  return {
-    entrada, diana, posicion, camino, largoMm: total, viajeSeg, totalSeg: viajeSeg + CLOSE_SEC,
-    // Fracción del recorrido en la que deja el eje. Un tramo lateral de menos
-    // de medio milímetro no se cuenta como tramo: no se vería.
-    uPie: total > 1e-9 && lateralMm > 0.5 ? ejeMm / total : 1,
-  };
-}
-
-/** Dónde va el clip con la fracción `u` del recorrido. */
-function puntoDe(r: ReturnType<typeof recorrido>, u: number): Vec3 {
-  return r.camino ? puntoEnPolilinea(r.camino, u) : puntoDelRecorrido(r.entrada, r.diana, r.posicion, u);
-}
+export { sacFrameFor };
 
 /** Milímetros del recorrido, en entero: «59», no «59,4» ni «93,013339». */
 const mm = (v: number) => cifraCorta(Math.round(v));
@@ -82,44 +41,6 @@ export function tramosEnTexto(hits: { from_mm: number; to_mm: number }[]): strin
 /** La trayectoria como texto: lo que se compara es dónde están los puntos, no
  *  si el store hizo una lista nueva con los mismos números. */
 const claveTrayectoria = (entrada: Vec3 | null, diana: Vec3 | null) => JSON.stringify([entrada, diana]);
-
-/** The pose that `pose_transform` builds on the backend, as a matrix.
- *  Local +Z is turned onto the neck normal, then rolled, then translated. */
-function poseMatrix(position: vec3, normal: vec3, rollDeg: number): mat4 {
-  const n = vec3.normalize(vec3.create(), normal);
-  const m = mat4.create();
-  mat4.translate(m, m, position);
-  const z = vec3.fromValues(0, 0, 1);
-  const axis = vec3.cross(vec3.create(), z, n);
-  const len = vec3.length(axis);
-  if (len > 1e-9) {
-    vec3.scale(axis, axis, 1 / len);
-    mat4.rotate(m, m, Math.acos(Math.max(-1, Math.min(1, vec3.dot(z, n)))), axis);
-  } else if (n[2] < 0) {
-    mat4.rotate(m, m, Math.PI, vec3.fromValues(1, 0, 0));
-  }
-  mat4.rotateZ(m, m, (rollDeg * Math.PI) / 180);
-  return m;
-}
-
-/** One blade's own turn about the hinge, in the clip's local frame. */
-function bladeMatrix(hinge: vec3, axis: vec3, deg: number): mat4 {
-  const m = mat4.create();
-  mat4.translate(m, m, hinge);
-  mat4.rotate(m, m, (deg * Math.PI) / 180, axis);
-  mat4.translate(m, m, vec3.negate(vec3.create(), hinge));
-  return m;
-}
-
-/** Qué fotograma del saco constreñido toca en este momento del cierre.
-
-    `null` mientras el clip baja: durante el recorrido las hojas todavía no
-    agarran nada, y enseñar el saco ya deformado diría que el clip aprieta antes
-    de llegar. */
-export function sacFrameFor(close: number, frames: number): number | null {
-  if (frames <= 0 || close <= 0) return null;
-  return Math.min(frames - 1, Math.floor(Math.min(1, close) * frames - 1e-6));
-}
 
 export function ClipRehearsal({ clipId, clipName }: { clipId: string; clipName: string }) {
   const { sessionId, morphometry, clipRehearsal, setClipRehearsal, clipParts,
@@ -138,30 +59,11 @@ export function ClipRehearsal({ clipId, clipName }: { clipId: string; clipName: 
   /** Put the three parts where they belong at time t (0 = start, 1 = seated). */
   const poseAt = useCallback((t: number, anim: ClipAnimationResult) => {
     if (!clipParts) return;
-    const r = recorrido(anim);
-    const travel = Math.min(1, (t * r.totalSeg) / r.viajeSeg);
-    const close = Math.max(0, ((t * r.totalSeg) - r.viajeSeg) / CLOSE_SEC);
-
-    // Down the corridor axis, then across to the placed pose. The orientation
-    // is the final one all the way: only the position travels.
-    const here = vec3.fromValues(...puntoDe(r, easeOut(travel)));
-    const world = poseMatrix(here, vec3.fromValues(...(anim.normal as [number, number, number])), anim.rotation_deg);
-
-    // Open on the way in, closed once seated.
-    const open = anim.swing_deg * (1 - Math.min(1, close));
-    const hinge = v(anim.hinge);
-    const axis = vec3.normalize(vec3.create(), vec3.fromValues(...(anim.hinge_axis as [number, number, number])));
-
-    // El saco constreñido no se puede mover con una matriz: es OTRA geometría
-    // por cada momento del cierre, calculada en el backend. El ensayo dice cuál
-    // toca y el visor la enseña.
-    setSacFrame(sacFrameFor(close, anim.sac_frames.length));
-
-    clipParts.setMatrix("clip-body", Array.from(world));
-    for (const [id, sign] of [["clip-blade-a", +1], ["clip-blade-b", -1]] as const) {
-      const m = mat4.multiply(mat4.create(), world, bladeMatrix(hinge, axis, sign * open));
-      clipParts.setMatrix(id, Array.from(m));
-    }
+    const pose = poseDelEnsayo(anim, t);
+    setSacFrame(pose.fotogramaSaco < 0 ? null : pose.fotogramaSaco);
+    clipParts.setMatrix("clip-body", pose.cuerpo);
+    clipParts.setMatrix("clip-blade-a", pose.hojaA);
+    clipParts.setMatrix("clip-blade-b", pose.hojaB);
     clipParts.render();
   }, [clipParts, setSacFrame]);
 
@@ -176,7 +78,7 @@ export function ClipRehearsal({ clipId, clipName }: { clipId: string; clipName: 
   const play = useCallback((anim: ClipAnimationResult, fromT = 0) => {
     stop();
     setPlaying(true);
-    const totalMs = recorrido(anim).totalSeg * 1000;
+    const totalMs = duracionDelEnsayoMs(anim);
     startedAt.current = performance.now() - fromT * totalMs;
     const tick = () => {
       const t = Math.min(1, (performance.now() - startedAt.current) / totalMs);

@@ -301,9 +301,19 @@ html[data-presentacion-activa] [data-presentacion="fija"] { visibility: visible;
 .hud-video-acciones { display: flex; justify-content: flex-end; gap: 28px; font-family: var(--font-mono); font-size: 14px; letter-spacing: .08em; text-transform: uppercase; }
 .hud-video-acciones button { padding: 6px 8px; }
 .hud-video-acciones .hud-video-grabar { color: var(--hud-amber); }
+/* «Ver la detección» (HudDeteccion): la cuenta y la barra, centradas abajo y por encima del dock. */
+.hud-pres .hud-det-cuenta, .hud-pres .hud-det-barra { left: 0; right: 0; margin: 0 auto; width: fit-content; max-width: calc(100% - 32px); bottom: calc(34px + var(--hud-bl-extra, 0px)); }
+.hud-det-cuenta { font-family: var(--font-display); font-size: clamp(22px, 3vw, 40px); font-weight: 600; line-height: 1.2; text-align: center; padding-bottom: 40px; color: var(--hud-text); }
+.hud-det-barra { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px 18px; }
+.hud-det-barra > button { font-size: 28px !important; line-height: 1; padding: 8px 14px; }
+.hud-det-sitio { display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 270px; text-align: center; }
+.hud-det-punto { display: inline-block; width: .5em; height: .5em; margin-right: .5em; border-radius: 50%; vertical-align: .1em; }
+.hud-pres .hud-det-elegir { font-family: var(--font-mono); font-size: 13px !important; letter-spacing: .06em; padding: 10px 14px; border: var(--hud-line) solid currentColor; border-radius: 8px; color: var(--hud-text); }
+.hud-pres .hud-det-saltar { left: 0; right: 0; margin: 0 auto; width: fit-content; bottom: calc(24px + var(--hud-bl-extra, 0px)); padding: 8px 14px; font-family: var(--font-mono); font-size: 13px; letter-spacing: .08em; }
+.hud-det-entra { animation: hud-pres-entra var(--dur-3) var(--ease-out) both; }
 @keyframes hud-pres-entra { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) {
-  .hud-pres-escena { animation-name: hud-pres-aparece; }
+  .hud-pres-escena, .hud-det-entra { animation-name: hud-pres-aparece; }
   .hud-pres-puntos span { transition: opacity var(--dur-2) var(--ease-out); }
   .hud-pres-puntos span.on { transform: none; }
 }

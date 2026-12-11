@@ -11,7 +11,12 @@ import { Icon } from "../Icon";
 import { PanelHead, ErrorNote } from "../PanelHead";
 import { PanelActions, PanelFooter } from "../PanelFooter";
 import { ProgressBar } from "../ProgressBar";
+import { IaBloque, IaSoloSitios } from "./IaDeteccion";
+import { candidatosIa, coincidentesIa, sitiosSoloIa } from "./iaSitios";
 import { LesionConfirm } from "./LesionConfirm";
+import { requestLesion } from "./lesionMarker";
+import { useIaDeteccion } from "./useIaDeteccion";
+import { pedirDeteccion } from "./verDeteccion";
 import { SegmentProgress } from "../segmentation/SegmentProgress";
 import { CONNECTION_LOST, useProgress } from "../../api/progress";
 import { usePlanning } from "../../store/planning";
@@ -34,6 +39,9 @@ export const TEXTO_MIN_TABLETA = 13;
  *  respuesta vieja llegaría después y pisaría la nueva en el store. Solo la
  *  respuesta de la última petición escribe. */
 let detectSeq = 0;
+
+/** Lo que «Ver la detección» espera, como mucho, a saber con qué coincide la IA. */
+const ESPERA_IA_MS = 4000;
 
 /** «5 candidatos · 1 descartado»: «5 encontrados» no contaba los descartados. */
 export function cuentaCandidatos(n: number, descartados: number): string {
@@ -110,8 +118,9 @@ export function DetectPanel({ onNext }: { onNext: () => void }) {
   const fs = (px: number) => (tableta ? Math.max(TEXTO_MIN_TABLETA, px) : px);
   const {
     sessionId, candidates, rejectedCandidates, allCandidates, selectedCandidate,
-    morphoInvalidatedNotice,
+    morphoInvalidatedNotice, iaDeteccion,
   } = planning;
+  const ia = useIaDeteccion();
   const [busy, setBusy] = useState(false);
   // Medio minuto en una malla real: la fase que va (curvatura, calibre y
   // cociente, regiones) en vez de una barra muda.
@@ -148,6 +157,15 @@ export function DetectPanel({ onNext }: { onNext: () => void }) {
   // «encontrados» es lo que encontró el detector: un punto marcado a mano y
   // confirmado (F1-146) está en la lista, pero no lo encontró él.
   const found = candidates.filter((c) => !isManual(c)).length;
+  // Sin una lista ya detectada, o mientras llegan las coincidencias con la de
+  // ahora, no se sabe cuáles ve solo la IA: no se dice.
+  const comparada = ran && !ia.cargando;
+  const deIa = candidatosIa(iaDeteccion);
+  const coincideIa = coincidentesIa(deIa, candidates);
+  // «Ver la detección»: en el bloque de la IA cuando ya tiene resultado; si no,
+  // sobre la lista. Siempre que haya algún sitio que enseñar.
+  const hayPelicula = ran && !busy && (found > 0 || deIa.length > 0);
+  const verDeteccion = () => pedirDeteccion("boton");
   // Índice combinado: los descartados van detrás de los aceptados.
   const selectedRejected = selectedCandidate >= candidates.length
     ? rejectedCandidates[selectedCandidate - candidates.length] ?? null
@@ -165,6 +183,8 @@ export function DetectPanel({ onNext }: { onNext: () => void }) {
       const res = await api.detect(sessionId);
       if (seq !== detectSeq || planning.epocaActual() !== epoca) return;
       const rejected = res.rejected ?? [];
+      // Antes que la lista: la entrada de siempre, en el 3D, le deja el sitio.
+      pedirDeteccion("espera");
       planning.setCandidates(res.candidates);
       planning.setRejectedCandidates(rejected);
       planning.setSelectedCandidate(0);
@@ -173,6 +193,7 @@ export function DetectPanel({ onNext }: { onNext: () => void }) {
       if (res.morphometry_invalidated === true) planning.clearMorphometry();
       planning.setMorphoInvalidatedNotice(res.morphometry_invalidated === true);
       setRan(true);
+      void Promise.race([ia.refrescar(), new Promise((r) => setTimeout(r, ESPERA_IA_MS))]).then(() => pedirDeteccion("ya"));
       setDiag(res.diagnostics ?? null);
       if (!res.found && rejected.length === 0) {
         setError("No se encontraron candidatos aneurismáticos en la malla.");
@@ -203,6 +224,7 @@ export function DetectPanel({ onNext }: { onNext: () => void }) {
       setDiag(null);
       planning.setMorphoInvalidatedNotice(false);
       setRan(false);
+      void ia.refrescar();
     } catch (err) {
       setError(err instanceof Error ? err.message : "No se pudieron limpiar los candidatos. Vuelve a intentarlo.");
     } finally {
@@ -249,6 +271,20 @@ export function DetectPanel({ onNext }: { onNext: () => void }) {
           que el árbol se vuelve a segmentar a resolución nativa en su banda
           (fallback_note lo cuenta en Segmentación), la cifra ya no era cierta y
           sembraba una duda delante del caso: fuera (30-10). */}
+
+      <IaBloque
+        ia={iaDeteccion}
+        coinciden={comparada ? coincideIa.size : null}
+        enviando={ia.enviando}
+        error={ia.error}
+        onBuscar={ia.buscar}
+        onCancelar={ia.cancelar}
+        onVer={hayPelicula && comparada ? verDeteccion : undefined}
+        fs={fs}
+      />
+      {hayPelicula && iaDeteccion?.estado !== "listo" && (
+        <Button size="sm" variant="outline" style={{ marginBottom: 12 }} onClick={verDeteccion}>Ver la detección</Button>
+      )}
 
       {/* F1-142: tres párrafos delante de la lista, con una cifra fija («los
           dos casos con diagnóstico») que ya no era verdad. Tres líneas y el
@@ -315,6 +351,7 @@ export function DetectPanel({ onNext }: { onNext: () => void }) {
                       </Badge>
                     </span>
                   ))}
+                {coincideIa.has(c.id) && <Badge variant="ia" title="La IA también señala este sitio">IA</Badge>}
                 {/* Decisión nº 20 (F1-144): sin «Puesto bajo». El nombre
                     («Candidato 4») ya dice el orden, y la marca juzgaba con un
                     orden que no está validado. */}
@@ -433,6 +470,18 @@ export function DetectPanel({ onNext }: { onNext: () => void }) {
             </div>
           )}
         </div>
+      )}
+
+      {comparada && (
+        <IaSoloSitios
+          sitios={sitiosSoloIa(deIa, candidates)}
+          sinMalla={!!iaDeteccion?.motivo}
+          puedeMarcar={!busy}
+          // Por evento: la meta del volumen (mm → vóxel) solo la tiene el visor.
+          onVer={(p) => window.dispatchEvent(new CustomEvent("viewer:ver-punto", { detail: p }))}
+          onMarcar={requestLesion}
+          fs={fs}
+        />
       )}
 
       {/* Si el elegido es un descartado con el desplegable cerrado, la

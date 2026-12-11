@@ -137,6 +137,7 @@ import type {
   PortState,
   DockProposalOut,
   HeadSurfacesOut,
+  IaDeteccion,
   TrajectoryRequest,
   TrajectoryResult,
   TreatmentDecisionRequest,
@@ -722,6 +723,13 @@ export const api = {
     request<{ status: string; candidate_meshes_removed: number }>(
       `/api/detect/${sessionId}`, { method: "DELETE" },
     ),
+  /** Cómo está la IA en esta sesión y, si hay resultado, sus candidatos. */
+  iaDeteccion: (sessionId: string) => get<IaDeteccion>(`/api/detect/${sessionId}/ia`),
+  /** Empieza el cálculo (unos 40 min, de fondo) y responde al momento; con
+   *  resultado guardado devuelve ya «listo». 409 si se calcula otro estudio. */
+  iniciarIaDeteccion: (sessionId: string) => post<IaDeteccion>(`/api/detect/${sessionId}/ia`),
+  cancelarIaDeteccion: (sessionId: string) =>
+    request<IaDeteccion>(`/api/detect/${sessionId}/ia`, { method: "DELETE" }),
   centerline: (sessionId: string, req: CenterlineRequest) =>
     post<CenterlineResult>(`/api/centerline/${sessionId}`, req),
   /** La línea central ya extraída en la sesión (métricas incluidas), o null. */

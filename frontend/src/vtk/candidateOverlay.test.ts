@@ -1,13 +1,16 @@
 /* Todos los candidatos a la vez en el 3D: la zona detectada de cada uno
    coloreada, la del elegido en azul, las demás en gris, las descartadas más
    tenues, con su número; y el clic sobre la malla que elige el más cercano. */
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import type { AneurysmCandidate } from "../api/types";
+import type { AneurysmCandidate, IaCandidato } from "../api/types";
 import {
   CANDIDATE_HEX, CANDIDATE_OTHER_OPACITY, CANDIDATE_REJECTED_HEX, CANDIDATE_REJECTED_OPACITY, CANDIDATE_SELECTED_HEX,
-  candidateOverlay, nearestCandidate,
+  COINCIDE_HEX, IA_HEX, candidateOverlay, nearestCandidate,
 } from "./candidateOverlay";
 import { hexToRgb01 } from "./planeColors";
+import { geometryKey, sceneKey } from "./sceneKeys";
 
 function cand(id: string, x: number, diam = 6, extra: Partial<AneurysmCandidate> = {}): AneurysmCandidate {
   return {
@@ -70,6 +73,81 @@ describe("candidateOverlay", () => {
     const o = candidateOverlay({ ...base, candidates: [manual], rejected: [], selected: 0 });
     expect(o.layers).toEqual([]);
     expect(o.labels[0].text).toBe("M");
+  });
+});
+
+describe("con la IA", () => {
+  const sitio = (id: string, x: number, extra: Partial<IaCandidato> = {}): IaCandidato => ({
+    id, center_mm: { x, y: 0, z: 0 }, volumen_mm3: 300, confianza: 0.99, mesh_url: `/m/${id}.vtp`,
+    en_vaso: true, coincide_con: null, distancia_mm: null, ...extra,
+  });
+  const ia = [sitio("ia-001", 20.5, { coincide_con: "b", distancia_mm: 0.5 }), sitio("ia-002", 60), sitio("ia-003", 80)];
+
+  it("sin IA (o sin sitios) es idéntico a hoy", () => {
+    const hoy = candidateOverlay({ ...base, selected: 0 });
+    expect(candidateOverlay({ ...base, selected: 0, ia: [] })).toEqual(hoy);
+    expect(hoy).toEqual({
+      layers: [
+        { url: "/m/a.vtp", color: hexToRgb01(CANDIDATE_SELECTED_HEX), opacity: 1, id: "cand:a" },
+        { url: "/m/b.vtp", color: hexToRgb01(CANDIDATE_HEX), opacity: CANDIDATE_OTHER_OPACITY, id: "cand:b" },
+        { url: "/m/d1.vtp", color: hexToRgb01(CANDIDATE_REJECTED_HEX), opacity: CANDIDATE_REJECTED_OPACITY, id: "cand:d1" },
+      ],
+      labels: [
+        { pos: [0, 0, 0], text: "1", color: CANDIDATE_SELECTED_HEX },
+        { pos: [20, 0, 0], text: "2", color: CANDIDATE_HEX },
+        { pos: [40, 0, 0], text: "D7", color: CANDIDATE_REJECTED_HEX },
+      ],
+    });
+  });
+
+  it("los sitios que solo ve la IA van en violeta, con su malla y su rótulo, detrás de los geométricos", () => {
+    const o = candidateOverlay({ ...base, selected: 0, ia });
+    expect(o.layers.map((l) => l.id)).toEqual(["cand:a", "cand:b", "cand:d1", "ia:ia-002", "ia:ia-003"]);
+    expect(o.layers[3]).toMatchObject({ url: "/m/ia-002.vtp", color: hexToRgb01(IA_HEX), opacity: CANDIDATE_OTHER_OPACITY });
+    expect(o.labels.map((l) => l.text)).toEqual(["1", "2", "D7", "IA 1", "IA 2"]);
+    expect(o.labels[3]).toEqual({ pos: [60, 0, 0], text: "IA 1", color: IA_HEX });
+  });
+
+  it("el geométrico que la IA también señala va en verde, y su zona de IA no se pinta aparte", () => {
+    const o = candidateOverlay({ ...base, selected: 0, ia });
+    expect(o.layers[1]).toMatchObject({ id: "cand:b", color: hexToRgb01(COINCIDE_HEX), opacity: CANDIDATE_OTHER_OPACITY });
+    expect(o.labels[1].color).toBe(COINCIDE_HEX);
+    expect(o.layers.some((l) => l.id === "ia:ia-001")).toBe(false);
+  });
+
+  it("el elegido sigue en azul aunque coincida", () => {
+    const o = candidateOverlay({ ...base, selected: 1, ia });
+    expect(o.layers[1]).toMatchObject({ color: hexToRgb01(CANDIDATE_SELECTED_HEX), opacity: 1 });
+    expect(o.labels[1].color).toBe(CANDIDATE_SELECTED_HEX);
+  });
+
+  it("un sitio sin vaso (sin malla) solo lleva su rótulo, y el ya marcado a mano ni eso: lleva la «M»", () => {
+    const sinMalla = candidateOverlay({ ...base, selected: 0, ia: [sitio("ia-001", 60, { mesh_url: "", en_vaso: false })] });
+    expect(sinMalla.layers).toHaveLength(3);
+    expect(sinMalla.labels[3].text).toBe("IA 1");
+    const manual = cand("m", 60, 0, { patch_kind: "manual", channels: ["manual"], rank: 0, dome_mesh_url: "" });
+    const marcado = candidateOverlay({ ...base, candidates: [...aceptados, manual], rejected: [], selected: 0, ia: [sitio("ia-001", 60)] });
+    expect(marcado.layers.some((l) => l.id === "ia:ia-001")).toBe(true);
+    expect(marcado.labels.map((l) => l.text)).toEqual(["1", "2", "M"]);
+  });
+
+  it("fuera de Detección tampoco dibuja nada", () => {
+    expect(candidateOverlay({ ...base, selected: 0, step: "morpho", ia })).toEqual({ layers: [], labels: [] });
+  });
+
+  it("que la IA llegue o se vaya no rehace la escena: solo se ponen o quitan sus zonas", () => {
+    const sin = candidateOverlay({ ...base, selected: 0 }).layers;
+    const con = candidateOverlay({ ...base, selected: 0, ia }).layers;
+    expect(sceneKey(con)).toBe(sceneKey(sin));
+    expect(geometryKey(con)).not.toBe(geometryKey(sin));
+  });
+
+  it("el violeta y el verde son los de --ia y --success del tema oscuro, que es el del visor", () => {
+    const css = readFileSync(resolve(__dirname, "../styles/tokens/colors.css"), "utf8");
+    const valor = (n: string) => css.match(new RegExp(`${n}:\\s*(#[0-9A-Fa-f]{6})`))?.[1].toLowerCase();
+    expect(IA_HEX).toBe("#B794F6");
+    expect(valor("--ia")).toBe(IA_HEX.toLowerCase());
+    expect(valor("--success")).toBe(COINCIDE_HEX.toLowerCase());
   });
 });
 

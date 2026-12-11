@@ -32,7 +32,8 @@ ARCHIVOS_DE_LA_MALLA = (
     "clips_placed.vtp", "clip_field.vtp", "aneurysm_remnant.vtp",
     "perforators_risk.vtp", "ivus_pullback.u8", "ivus_pullback.json", "ivus_compare.json",
 )
-PATRONES_DE_LA_MALLA = ("anim_*.vtp", "cl_stent_cmp_*.vtp", "web_cmp_*.vtp")
+#: `ia_cand_*`: la pared que se pinta en cada marca de la IA (services/ia_deteccion.py).
+PATRONES_DE_LA_MALLA = ("anim_*.vtp", "cl_stent_cmp_*.vtp", "web_cmp_*.vtp", "ia_cand_*.vtp")
 
 #: Claves del estado que describen algo medido sobre la malla y que no borra
 #: ya la limpieza de la detección (candidatos, morfometría, saco, decisión y
@@ -42,7 +43,7 @@ PATRONES_DE_LA_MALLA = ("anim_*.vtp", "cl_stent_cmp_*.vtp", "web_cmp_*.vtp")
 #: valiendo sobre la malla recortada (routers/segment.py). Ese va con el volumen.
 CLAVES_DE_LA_MALLA = (
     "devices.clips", "devices.coils", "devices.stent", "devices.placed_clips.json",
-    "followup.registro_json",
+    "followup.registro_json", "ia.zonas_json",
 )
 
 #: La malla misma y lo que solo sirve para hacerla: cambia con el volumen.

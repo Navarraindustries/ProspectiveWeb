@@ -5,7 +5,7 @@ import { act, renderHook } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import type { ReactNode } from "react";
 import { PlanningProvider, useCursor, usePlanning, type Vec3 } from "./planning";
-import type { MorphometryResult, PortState, SegmentResult, VolumeMeta } from "../api/types";
+import type { IaDeteccion, MorphometryResult, PortState, SegmentResult, VolumeMeta } from "../api/types";
 import { PUERTO_VACIO } from "../vtk/puerto";
 
 const wrapper = ({ children }: { children: ReactNode }) => (
@@ -66,6 +66,23 @@ describe("switching to another study", () => {
     act(() => result.current.setPatient({ id: 3, full_name: "Paciente A" } as never));
     act(() => result.current.reset());
     expect(result.current.patient).toBeNull();
+  });
+});
+
+describe("la IA de la detección", () => {
+  const ia: IaDeteccion = {
+    estado: "listo", motivo: null, avance: null, candidatos: [], calculado_el: "2026-12-10T11:01:00", segundos: 1, modelo: "x",
+  };
+  it("se vacía al cambiar de sesión y al cambiar la malla, y no cuenta como cambio sin guardar", () => {
+    const { result } = renderHook(() => usePlanning(), { wrapper });
+    expect(result.current.iaDeteccion).toBeNull();
+    for (const vaciar of ["reset", "resetDownstream", "olvidarLoDeLaMalla"] as const) {
+      act(() => result.current.setIaDeteccion(ia));
+      expect(result.current.iaDeteccion).toEqual(ia);
+      expect(result.current.dirty).toBe(false);
+      act(() => result.current[vaciar]());
+      expect(result.current.iaDeteccion, vaciar).toBeNull();
+    }
   });
 });
 

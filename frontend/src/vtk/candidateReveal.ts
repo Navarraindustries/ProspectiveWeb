@@ -26,7 +26,12 @@ export interface PasoEntrada { capa?: string; rotulo: number }
 
 /** Lo que MeshView necesita para reproducir la entrada una sola vez: `token`
  *  cambia con cada lista nueva de candidatos. */
-export interface EntradaCandidatos { token: number; pasos: PasoEntrada[] }
+export interface EntradaCandidatos {
+  token: number;
+  pasos: PasoEntrada[];
+  /** Espera invisible: en su lugar va a salir «Ver la detección». */
+  retenida?: boolean;
+}
 
 /** Los pasos en el orden de los rótulos de `candidateOverlay` (aceptados por
  *  puesto y, si se ven, los descartados detrás). */

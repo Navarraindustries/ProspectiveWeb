@@ -1524,6 +1524,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/detect/{session_id}/ia": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Candidatos de la IA y cómo va su cálculo */
+        get: operations["get_ia_api_detect__session_id__ia_get"];
+        put?: never;
+        /**
+         * Buscar aneurismas con la IA (trabajo de fondo)
+         * @description Empieza el cálculo, que tarda unos 40 minutos y va de uno en uno en todo el servidor. Si esta serie ya tiene resultado o ya se está calculando, devuelve cómo está. 409 si se está calculando otro estudio; 422 si no es TC o el servidor no puede calcularlo.
+         */
+        post: operations["post_ia_api_detect__session_id__ia_post"];
+        /** Cancelar el cálculo de la IA */
+        delete: operations["delete_ia_api_detect__session_id__ia_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/devices/{session_id}": {
         parameters: {
             query?: never;
@@ -6944,6 +6966,111 @@ export interface components {
             reason: string;
             /** Skin Url */
             skin_url: string | null;
+        };
+        /**
+         * IaAvance
+         * @description Por dónde va el cálculo de fondo (unos 40 min por estudio en CPU).
+         */
+        IaAvance: {
+            /**
+             * Hecho
+             * @description Bloques del volumen ya leídos
+             */
+            hecho: number;
+            /**
+             * Quedan S
+             * @description Segundos que quedan, al ritmo de los bloques ya leídos; None si aún no se sabe
+             */
+            quedan_s?: number | null;
+            /**
+             * Total
+             * @description Bloques en total
+             */
+            total: number;
+        };
+        /**
+         * IaCandidato
+         * @description Un sitio que la IA marca como posible aneurisma.
+         */
+        IaCandidato: {
+            /** @description Centro en el marco de la sesión (mm), el mismo de las mallas y los candidatos geométricos */
+            center_mm: components["schemas"]["Position3D"];
+            /**
+             * Coincide Con
+             * @description El candidato geométrico aceptado más cercano, a 5 mm como mucho, uno a uno («cand-001»)
+             */
+            coincide_con?: string | null;
+            /**
+             * Confianza
+             * @description Probabilidad máxima que le dio el modelo
+             */
+            confianza: number;
+            /**
+             * Distancia Mm
+             * @description Distancia a ese candidato (mm)
+             */
+            distancia_mm?: number | null;
+            /**
+             * En Vaso
+             * @description Hay pared del vaso de la sesión alrededor del centro. Sin malla segmentada es siempre False
+             * @default false
+             */
+            en_vaso: boolean;
+            /**
+             * Id
+             * @description Identificador («ia-001»), en orden de confianza
+             */
+            id: string;
+            /**
+             * Mesh Url
+             * @description Malla (.vtp) de la pared del vaso alrededor del centro; vacía si no hay vaso a esa distancia
+             * @default
+             */
+            mesh_url: string;
+            /**
+             * Volumen Mm3
+             * @description Volumen de lo que marcó la IA (mm³); no es la medida del saco
+             */
+            volumen_mm3: number;
+        };
+        /**
+         * IaDeteccion
+         * @description Situación de la IA en una sesión.
+         */
+        IaDeteccion: {
+            /** @description Solo «en_curso», desde que empieza el primer bloque */
+            avance?: components["schemas"]["IaAvance"] | null;
+            /**
+             * Calculado El
+             * @description Cuándo se calculó (ISO 8601, hora local)
+             */
+            calculado_el?: string | null;
+            /**
+             * Candidatos
+             * @description Solo «listo»: de más a menos confianza
+             */
+            candidatos?: components["schemas"]["IaCandidato"][];
+            /**
+             * Estado
+             * @description «no_disponible»: el servidor no tiene la IA configurada, o no puede calcular este estudio y no hay resultado guardado. «no_aplica»: no es TC. «sin_calcular»: se puede pedir con POST. «en_curso»: calculando (ver `avance`). «listo»: hay resultado, aunque sea sin candidatos. «error»: el último cálculo falló, o el resultado no se pudo situar en la imagen (ver `motivo`).
+             * @enum {string}
+             */
+            estado: "no_disponible" | "no_aplica" | "sin_calcular" | "en_curso" | "listo" | "error";
+            /**
+             * Modelo
+             * @description Qué modelo lo calculó
+             */
+            modelo?: string | null;
+            /**
+             * Motivo
+             * @description Una frase para la pantalla: por qué está así o qué falta
+             */
+            motivo?: string | null;
+            /**
+             * Segundos
+             * @description Cuánto tardó el cálculo
+             */
+            segundos?: number | null;
         };
         /**
          * IvusBranch
@@ -15475,6 +15602,99 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_ia_api_detect__session_id__ia_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IaDeteccion"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_ia_api_detect__session_id__ia_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IaDeteccion"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_ia_api_detect__session_id__ia_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IaDeteccion"];
                 };
             };
             /** @description Validation Error */

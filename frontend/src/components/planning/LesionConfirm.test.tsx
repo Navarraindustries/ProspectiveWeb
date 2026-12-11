@@ -1,6 +1,6 @@
 /* «¿Cuál es la lesión?»: lo que manda y lo que enseña. */
 
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useEffect, type ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AneurysmCandidate, LesionConfirmation, LesionSummary, MorphometryResult } from "../../api/types";
@@ -16,6 +16,7 @@ vi.mock("../../api/client", () => ({
 
 import { api } from "../../api/client";
 import { LesionConfirm, summaryText } from "./LesionConfirm";
+import { requestLesion } from "./lesionMarker";
 import { PlanningProvider, usePlanning } from "../../store/planning";
 
 const cand = (i: number) => ({
@@ -239,5 +240,40 @@ describe("confirmar el punto marcado", () => {
     fireEvent.click(await screen.findByText("Confirmar el punto marcado"));
     await screen.findByText(/coincide con «Candidato 2»/);
     expect(screen.getByTestId("lista")).toHaveTextContent("cand-001:curvatura* cand-002:curvatura cand-003:curvatura");
+  });
+});
+
+/* Un sitio de la IA se marca desde su tarjeta (y desde la película del visor)
+   por este mismo camino: es un punto marcado a mano. */
+describe("marcar un punto desde fuera", () => {
+  const nuevo = confirmacion({ source: "marked", candidate_rank: null, candidate_id: "cand-005", position: { x: 40, y: 2, z: 3 } });
+
+  it("registra el punto como marcado a mano, lo añade a la lista y lo elige", async () => {
+    vi.mocked(api.confirmLesion).mockResolvedValue(nuevo);
+    montar();
+    await screen.findByText("¿Cuál es la lesión?");
+    act(() => { expect(requestLesion([40, 2, 3])).toBe(true); });
+    await waitFor(() => expect(api.confirmLesion).toHaveBeenCalledWith({
+      session_id: "s1", imaging_study_id: null, source: "marked", position: { x: 40, y: 2, z: 3 },
+    }));
+    await waitFor(() => expect(screen.getByTestId("lista")).toHaveTextContent("cand-005:manual*"));
+  });
+
+  it("con algo medido pregunta antes, y «Cancelar» no registra nada", async () => {
+    vi.mocked(api.confirmLesion).mockResolvedValue(nuevo);
+    montar({ measured: true });
+    await screen.findByText("¿Cuál es la lesión?");
+    act(() => { requestLesion([40, 2, 3]); });
+    expect(screen.getByRole("alertdialog", { name: "¿Marcar este sitio como la lesión?" })).toHaveTextContent("se descartan");
+    fireEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+    expect(api.confirmLesion).not.toHaveBeenCalled();
+    act(() => { requestLesion([40, 2, 3]); });
+    fireEvent.click(screen.getByRole("button", { name: "Marcar y descartar la medida" }));
+    await waitFor(() => expect(screen.getByTestId("medida")).toHaveTextContent("sin medida"));
+    expect(api.confirmLesion).toHaveBeenCalledTimes(1);
+  });
+
+  it("sin el panel a la vista nadie lo atiende", () => {
+    expect(requestLesion([40, 2, 3])).toBe(false);
   });
 });

@@ -58,6 +58,12 @@ os.environ.setdefault("CLIP_LIBRARY_ROOT", tempfile.mkdtemp(prefix="prospective_
 # (cada uno fabrica los suyos en su propia carpeta temporal).
 os.environ.setdefault("PUERTO_MODELOS_ROOT", tempfile.mkdtemp(prefix="prospective_puerto_modelos_"))
 
+# La IA de la detección, igual: ni los resultados reales ni, sobre todo, el
+# modelo (40 minutos y 5 GB) si quien lanza los tests lo tiene configurado.
+os.environ["PROSPECTIVE_IA_RESULTADOS"] = tempfile.mkdtemp(prefix="prospective_ia_")
+for _v in ("PROSPECTIVE_IA_MODELO", "PROSPECTIVE_IA_PYTHON"):
+    os.environ.pop(_v, None)
+
 # Fotos y CV de las cuentas, igual: sin esto los tests escribían en el
 # backend/user_files real con nombres «<id>.png» que podían pisar las fotos de
 # cuentas reales con el mismo id.

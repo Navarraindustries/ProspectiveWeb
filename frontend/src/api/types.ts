@@ -1250,6 +1250,42 @@ export interface AneurysmDetectionResult {
   diagnostics: DetectionDiagnostics;
 }
 
+/* ── IA en la detección: segundo detector, en pruebas (solo investigación) ── */
+export interface IaAvance {
+  hecho: number;
+  total: number;
+  /** Segundos que quedan; null hasta tener con qué calcularlo. */
+  quedan_s: number | null;
+}
+
+export interface IaCandidato {
+  /** «ia-001», en orden de confianza. */
+  id: string;
+  center_mm: Position3D;
+  /** Volumen de lo que marcó la IA; no es la medida del saco. */
+  volumen_mm3: number;
+  /** De 0 a 1. */
+  confianza: number;
+  /** La pared del vaso alrededor del centro, ya con `?v=…`; vacía si ahí no hay vaso. */
+  mesh_url: string;
+  en_vaso: boolean;
+  /** El candidato geométrico aceptado a 5 mm como mucho, uno a uno («cand-001»). */
+  coincide_con: string | null;
+  distancia_mm: number | null;
+}
+
+export interface IaDeteccion {
+  estado: "no_disponible" | "no_aplica" | "sin_calcular" | "en_curso" | "listo" | "error";
+  /** Una frase para la pantalla: por qué está así o qué falta (también puede venir con «listo»). */
+  motivo: string | null;
+  /** Solo «en_curso»; null hasta que empieza el primer bloque. */
+  avance: IaAvance | null;
+  candidatos: IaCandidato[];
+  calculado_el: string | null;
+  segundos: number | null;
+  modelo: string | null;
+}
+
 export type RiskLabel = "Alto" | "Moderado" | "Bajo";
 
 /** El ± de cada medida por la resolución de la malla (backend

@@ -5,7 +5,7 @@
    surface (for centreline endpoints) and small sphere markers. */
 
 import { followContainer, pixelesDelLienzo } from "./followContainer";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from "react";
 import { toPixels } from "./planeTrace";
 import { esDeEntorno, geometryKey, sceneKey } from "./sceneKeys";
 import type { PlaneOutline } from "./planeOutlines";
@@ -47,6 +47,7 @@ import { flightDurationMs, interpolateCamera } from "./cameraFlight";
 import type { CamaraTubo } from "./puertoVista";
 import { duracionEntrada, progresoEntrada, type EntradaCandidatos } from "./candidateReveal";
 import type { CenterlineTrack } from "./centerlineWalk";
+import { montarPelicula, type EscenaDeteccion } from "./escenaDeteccion";
 import { frenteBarrido, superiorEnMalla, tramoBarrido } from "./meshSweep";
 import { urlSuave } from "./mallaSuave";
 import { esCapaCalibre, MAPA_SECUENCIAL, pedirCalibre } from "./mapaCalibre";
@@ -505,6 +506,7 @@ export function MeshView({
   showInset = true,
   entrada,
   barrido,
+  escenaDeteccion,
   handles: handleList = NO_HANDLES,
   onHandleDrag,
   onHandleDoubleClick,
@@ -573,6 +575,8 @@ export function MeshView({
   entrada?: EntradaCandidatos;
   /** Llegada de la malla recién segmentada (meshSweep). */
   barrido?: BarridoMalla;
+  /** Por donde «Ver la detección» pinta sobre la escena (escenaDeteccion). */
+  escenaDeteccion?: Ref<EscenaDeteccion>;
   /** Asas agarrables en la capa superior. Con la lista vacía el ratón es todo
    *  de la cámara, igual que antes de que existieran. */
   handles?: Handle[];
@@ -714,6 +718,8 @@ export function MeshView({
   labelsRef.current = labels;
   const layersRef = useRef(layers);
   layersRef.current = layers;
+  const focusUrlRef = useRef(focusUrl);
+  focusUrlRef.current = focusUrl;
   // Entrada de los candidatos: la pedida, la última ya reproducida, la que va
   // en curso y los rótulos que aún esperan su turno (ocultos).
   const entradaRef = useRef(entrada);
@@ -765,7 +771,7 @@ export function MeshView({
    *  en un halo por candidato; sin estado de React (como los rótulos). */
   const reproducirEntrada = () => {
     const e = entradaRef.current, h = handles.current, el = containerRef.current;
-    if (!e || !h || !el || e.token === entradaHecha.current || entradaViva.current) return;
+    if (!e || !h || !el || e.retenida || e.token === entradaHecha.current || entradaViva.current) return;
     if (e.pasos.length === 0 || movimientoReducido()) { entradaHecha.current = e.token; rotulosOcultos.current.clear(); placeLabels(); return; }
     if (e.pasos.some((p) => p.capa && !namedActors.current.has(p.capa))) return;   // la escena aún carga
     const token = e.token, pasos = e.pasos, svg = labelSvg.current;
@@ -900,6 +906,102 @@ export function MeshView({
   };
   const reproducirBarridoRef = useRef(reproducirBarrido);
   reproducirBarridoRef.current = reproducirBarrido;
+  // «Ver la detección»: la película abierta sobre esta escena, si hay una.
+  const peliculaViva = useRef<{ repintar: () => void; cortar: () => void; antes: CameraState | null } | null>(null);
+  /** Cada capa, con el color y la opacidad que pide ahora. La del foco conserva
+   *  su realce salvo que se pida (`conFoco`: la película se lo quitó). */
+  const aplicarAspecto = (h: Handles, conFoco = false): boolean => {
+    let hay = false, aparece = false;
+    for (const l of latestLayers.current) {
+      // Por nombre primero: una capa con nombre cambia de URL sin reconstruir
+      // la escena, así que `actorByUrl` la tendría con la URL vieja.
+      const actor = (l.id ? namedActors.current.get(l.id) : undefined) ?? h.actorByUrl.get(l.url);
+      if (!actor) continue;
+      const prop = actor.getProperty();
+      const foco = !!focusUrlRef.current && l.url === focusUrlRef.current;
+      if (!foco || conFoco) {
+        prop.setColor(...l.color);
+        prop.setOpacity(foco ? 1 : l.opacity ?? 1);
+      }
+      if (esDeEntorno(l)) { if (verEntorno(actor, l.opacity ?? 1)) aparece = true; }
+      else if (conFoco) actor.setVisibility(true);
+      const outline = outlineActors.current.get(l.id ?? l.url);
+      if (outline) {
+        outline.getProperty().setColor(...l.color);
+        outline.getProperty().setOpacity(outlineOpacity(l.opacity ?? 1));
+      }
+      hay = true;
+    }
+    if (aparece) abarcarEntorno(h);
+    return hay;
+  };
+  useImperativeHandle(escenaDeteccion, (): EscenaDeteccion => ({
+    lista: () => escenaLista.current,
+    abrir: ({ sitios, antes, alCortar }) => {
+      const h = handles.current, el = containerRef.current;
+      // El árbol es la capa que abre la lista, sin nombre.
+      const url = latestLayers.current.find((l) => !l.id)?.url;
+      const arbol = url ? h?.actorByUrl.get(url) : undefined;
+      if (!h || !el || !arbol || !escenaLista.current || peliculaViva.current) return null;
+      // La película sustituye a la entrada de los candidatos, que ya no tiene nada que enseñar.
+      entradaViva.current?.cortar();
+      barridoVivo.current?.fin();
+      entradaHecha.current = entradaRef.current?.token ?? entradaHecha.current;
+      rotulosOcultos.current.clear();
+      const capas = new Set(sitios.map((s) => s.capa));
+      const m = montarPelicula({
+        renderer: h.renderer, arbol, sitios, superior: superiorEnMalla(orientationRef.current),
+        aspectoArbol: () => {
+          const l = latestLayers.current.find((x) => x.url === url);
+          return { color: (l?.color ?? [1, 1, 1]) as Vec3, opacidad: l?.opacity ?? 1 };
+        },
+        zona: (capa) => namedActors.current.get(capa),
+        otras: () => [...namedActors.current].flatMap(([id, a]) => (/^(cand|ia):/.test(id) && !capas.has(id) ? [a] : [])),
+        svg: () => labelSvg.current,
+        px: (p) => {
+          const w = el.clientWidth, ht = el.clientHeight;
+          if (w < 1 || ht < 1) return null;
+          const d = h.renderer.worldToNormalizedDisplay(p[0], p[1], p[2], w / ht);
+          return d[2] >= 0 && d[2] <= 1 ? toPixels([d[0], d[1]], w, ht) : null;
+        },
+      });
+      let ultimo: Parameters<typeof m.pintar>[0] | null = null;
+      const viva = {
+        antes,
+        repintar: () => { if (ultimo) m.pintar(ultimo); },
+        // La escena se va con sus actores.
+        cortar: () => { peliculaViva.current = null; m.quitar(false); alCortar(); },
+      };
+      peliculaViva.current = viva;
+      return {
+        tramo: m.tramo, eje: m.eje, centro: m.centro,
+        pintar: (f, giro = 0) => {
+          if (peliculaViva.current !== viva) return;
+          ultimo = f;
+          m.pintar(f);
+          // Un vuelo o el giro lento ya pintan: pintar dos veces por fotograma los haría ir a tirones.
+          if (vueloRef.current || giroRef.current) return;
+          if (giro) {
+            const cam = h.renderer.getActiveCamera();
+            cam.azimuth(giro);
+            cam.orthogonalizeViewUp();
+            h.renderer.resetCameraClippingRange();
+            h.renderer.updateLightsGeometryToFollowCamera();
+          }
+          h.renderWindow.render();
+        },
+        cerrar: () => {
+          if (peliculaViva.current !== viva) return;
+          peliculaViva.current = null;
+          m.quitar(true);
+          aplicarAspecto(h, true);
+          h.renderWindow.render();
+        },
+      };
+    },
+    // Todo lo que usa se lee de refs: la misma para toda la vida del componente.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), []);
   const labelKey = labels.map((l) => `${l.pos.join(",")}|${l.text}|${l.color}`).join(";");
 
   // Latest pick config, read inside the vtk interactor callback without
@@ -1730,7 +1832,7 @@ export function MeshView({
             prop.setDiffuse(0.7);
             prop.setSpecular(0.4);
             prop.setSpecularPower(30);
-            prop.setOpacity(1);
+            if (!entradaPendiente(layer.id)) prop.setOpacity(1);
           } else if (layer.frame && !focusBounds) {
             focusBounds = poly.getBounds();
           }
@@ -1883,6 +1985,14 @@ export function MeshView({
       cancelled = true;
       pararVuelo();
       entradaViva.current?.cortar();
+      // La película se corta con la escena: si la nueva conserva la cámara, que sea la de antes de empezar.
+      const pelicula = peliculaViva.current;
+      if (pelicula) {
+        if (pelicula.antes && handles.current) {
+          try { escribir(handles.current.renderer.getActiveCamera(), pelicula.antes); } catch { /* escena a medio borrar */ }
+        }
+        pelicula.cortar();
+      }
       // Los actores se van con la escena: no hay capas que devolver. La cámara
       // sí: vuelve a la de antes de entrar, para que la escena nueva (que la
       // conserva en Dispositivos o tras medir a mano) no se quede dentro del vaso.
@@ -2022,26 +2132,8 @@ export function MeshView({
   useEffect(() => {
     const h = handles.current;
     if (!h) return;
-    let changed = false, aparece = false;
-    for (const l of layers) {
-      // Por nombre primero: una capa con nombre cambia de URL sin reconstruir
-      // la escena, así que `actorByUrl` la tendría con la URL vieja.
-      const actor = (l.id ? namedActors.current.get(l.id) : undefined) ?? h.actorByUrl.get(l.url);
-      if (!actor) continue;
-      const prop = actor.getProperty();
-      if (!(focusUrl && l.url === focusUrl)) {   // the focused layer keeps its highlight
-        prop.setColor(...l.color);
-        prop.setOpacity(l.opacity ?? 1);
-      }
-      if (esDeEntorno(l) && verEntorno(actor, l.opacity ?? 1)) aparece = true;
-      const outline = outlineActors.current.get(l.id ?? l.url);
-      if (outline) {
-        outline.getProperty().setColor(...l.color);
-        outline.getProperty().setOpacity(outlineOpacity(l.opacity ?? 1));
-      }
-      changed = true;
-    }
-    if (aparece) abarcarEntorno(h);
+    const changed = aplicarAspecto(h);
+    peliculaViva.current?.repintar();
     if (changed) h.renderWindow.render();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [appearanceKey]);
@@ -2315,7 +2407,8 @@ export function MeshView({
     placeLabels();
   }, [entradaToken, placeLabels]);
   // Se reproduce cuando hay token nuevo y la escena ya tiene sus capas.
-  useEffect(() => { reproducirEntradaRef.current(); }, [entradaToken, sceneEpoch]);
+  const entradaRetenida = !!entrada?.retenida;
+  useEffect(() => { reproducirEntradaRef.current(); }, [entradaToken, entradaRetenida, sceneEpoch]);
   useEffect(() => () => entradaViva.current?.cortar(), []);
   const barridoToken = barrido?.token;
   useEffect(() => { reproducirBarridoRef.current(); }, [barridoToken, sceneEpoch]);

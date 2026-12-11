@@ -5,6 +5,8 @@ Step 6 — Exportar › Informe PDF + Impresión 3D.
 """
 from __future__ import annotations
 
+from datetime import date
+
 from pydantic import BaseModel, Field
 
 
@@ -75,6 +77,26 @@ class ShortReportRequest(BaseModel):
             "Captura PNG del visor en base64, la misma que admite el informe completo. "
             "Si llega y se lee, se pinta como mucho a media página; si no se lee, el "
             "informe sale sin imagen."
+        ),
+    )
+
+
+class PatientSheetRequest(BaseModel):
+    """POST /api/report/patient-sheet: la hoja de una página para el paciente."""
+
+    session_id: str
+    fecha: date | None = Field(
+        None,
+        description=(
+            "El día (AAAA-MM-DD) que lleva la hoja, el del navegador: el servidor no conoce la "
+            "zona de quien la imprime. Sin él, el día del servidor."
+        ),
+    )
+    screenshot_png_b64: str | None = Field(
+        None,
+        description=(
+            "Captura PNG del visor en base64, la misma que el informe corto. Si no se lee, la "
+            "hoja sale sin foto."
         ),
     )
 

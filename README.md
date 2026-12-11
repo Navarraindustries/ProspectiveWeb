@@ -3434,6 +3434,7 @@ of leaving it in the state.
 |---|---|---|
 | `POST` | `/api/report` | PDF surgical planning report |
 | `POST` | `/api/report/short` | Informe corto de una página para la vía de urgencia (etiqueta y motivos, sin cifras de riesgo) |
+| `POST` | `/api/report/patient-sheet` | Hoja de una página para el paciente, en palabras de la calle (qué es, dónde está, cuánto mide a tamaño real, qué se va a hacer) |
 | `POST` | `/api/report/dicom-sr` | DICOM Structured Report (TID 1500) |
 | `POST` | `/api/export/stl` | Binary STL export |
 | `POST` | `/api/export/glb/{sid}` | Scene as glTF 2.0 binary: one coloured object per mesh, metres, centred |

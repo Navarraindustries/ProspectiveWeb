@@ -17,7 +17,8 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
-from models import ReportRequest, ReportResult, ExportRequest, ShortReportRequest
+from models import (ExportRequest, PatientSheetRequest, ReportRequest, ReportResult,
+                    ShortReportRequest)
 from models.report import DicomSegResult, GlbExportResult
 from models.detection import Position3D
 from models.trajectory import (CorridorAssessmentOut, ProposedCorridorOut,
@@ -274,6 +275,62 @@ async def generate_short_report(
                  **_paciente_auditoria(db, req.session_id, ""))
     return ReportResult(
         pdf_url=_versioned(f"/data/sessions/{req.session_id}/reports/{req.session_id}_short.pdf"),
+        generated_at=datetime.now(timezone.utc).isoformat(),
+        page_count=1,
+    )
+
+
+# ── POST /report/patient-sheet ───────────────────────────────────────────────── #
+
+@router.post(
+    "/report/patient-sheet",
+    response_model=ReportResult,
+    summary="Hoja para el paciente (una página, en palabras de la calle)",
+    description=(
+        "Una página A4 para entregar al paciente: la imagen de su aneurisma, qué es, dónde "
+        "está, cuánto mide (con un dibujo a tamaño real) y qué se va a hacer. Lo que la "
+        "sesión no tiene no sale. Sin cifras de riesgo. 409 si falta la lesión confirmada."
+    ),
+)
+async def generate_patient_sheet(
+    req: PatientSheetRequest,
+    db: Annotated[Session, Depends(get_db)],
+    current_user: Annotated[User | None, Depends(get_current_user)],
+) -> ReportResult:
+    from services.hoja_paciente import datos_hoja_paciente, pdf_hoja_paciente
+
+    if not session_exists(req.session_id):
+        raise HTTPException(
+            status_code=404,
+            detail=f"Sesión '{req.session_id}' no encontrada: puede haber caducado; vuelve a cargar el estudio",
+        )
+    # Como en el informe corto: una captura ilegible se descarta sin tumbar nada.
+    imagen: bytes | None = None
+    if req.screenshot_png_b64:
+        try:
+            imagen = base64.b64decode(req.screenshot_png_b64)
+        except Exception:  # noqa: BLE001
+            logger.warning("Hoja del paciente: screenshot_png_b64 ilegible, se genera sin foto")
+    loop = asyncio.get_event_loop()
+    try:
+        # En el hilo de trabajo: revisar el saco aislado tarda.
+        datos = await loop.run_in_executor(
+            _executor, datos_hoja_paciente, req.session_id, db, imagen, req.fecha)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    out_path = session_subdir(req.session_id, "reports") / f"{req.session_id}_paciente.pdf"
+    try:
+        await loop.run_in_executor(_executor, pdf_hoja_paciente, datos, out_path)
+    except Exception as exc:
+        logger.exception("Hoja del paciente fallida en la sesión %s", req.session_id)
+        raise HTTPException(status_code=500, detail=mensaje_error("No se pudo generar la hoja para el paciente", exc)) from exc
+
+    from services.audit import audit_append, ACT_REPORT_GENERATED
+    audit_append(ACT_REPORT_GENERATED, {"session_id": req.session_id, "pages": 1, "patient_sheet": True},
+                 username=current_user.username if current_user else "",
+                 **_paciente_auditoria(db, req.session_id, ""))
+    return ReportResult(
+        pdf_url=_versioned(f"/data/sessions/{req.session_id}/reports/{req.session_id}_paciente.pdf"),
         generated_at=datetime.now(timezone.utc).isoformat(),
         page_count=1,
     )

@@ -310,6 +310,17 @@ html[data-presentacion-activa] [data-presentacion="fija"] { visibility: visible;
 .hud-det-punto { display: inline-block; width: .5em; height: .5em; margin-right: .5em; border-radius: 50%; vertical-align: .1em; }
 .hud-pres .hud-det-elegir { font-family: var(--font-mono); font-size: 13px !important; letter-spacing: .06em; padding: 10px 14px; border: var(--hud-line) solid currentColor; border-radius: 8px; color: var(--hud-text); }
 .hud-pres .hud-det-saltar { left: 0; right: 0; margin: 0 auto; width: fit-content; bottom: calc(24px + var(--hud-bl-extra, 0px)); padding: 8px 14px; font-family: var(--font-mono); font-size: 13px; letter-spacing: .08em; }
+/* La película sale en la celda del 3D, que muchas veces es media pantalla: la
+   letra va con el ancho de la celda y no con el de la ventana, que la ponía a
+   tamaño de proyector encima del árbol. */
+.hud-det { container-type: inline-size; }
+.hud-det .hud-pres-caso { top: 20px; left: 24px; max-width: calc(100% - 140px); }
+.hud-det .hud-pres-salir { top: 20px; right: 24px; }
+.hud-det .hud-pres-titulo { font-size: clamp(17px, 3.4cqi, 36px); }
+.hud-det .hud-det-cuenta { font-size: clamp(14px, 2.9cqi, 30px); }
+.hud-det .hud-pres-escena-t { font-size: clamp(15px, 2.6cqi, 24px); }
+.hud-det .hud-det-sitio { min-width: min(270px, 52cqi); }
+.hud-det .hud-det-elegir, .hud-det .hud-det-saltar { font-size: 12px !important; padding: 7px 12px; }
 .hud-det-entra { animation: hud-pres-entra var(--dur-3) var(--ease-out) both; }
 @keyframes hud-pres-entra { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) {

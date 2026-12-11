@@ -36,7 +36,7 @@ export function HudDeteccion({ guion, estado, elegido, onSaltar, onMover, onEleg
 
   const sitio = guion.sitios[estado.sitio], uno = guion.sitios.length < 2;
   return (
-    <div className="hud-pres" onPointerDown={stop} onDoubleClick={stop}>
+    <div className="hud-pres hud-det" onPointerDown={stop} onDoubleClick={stop}>
       <div className="hud-pres-caso">
         {guion.conIa && <span className="hud-pres-ceja">IA en pruebas · solo investigación</span>}
         {/* `key`: cada título estrena su entrada, como los rótulos de escena. */}

@@ -421,6 +421,43 @@ def resegment_local_mesh(
     return tpf.GetOutput()
 
 
+def _solo_a_esa_altura(poly, z_min: float, z_max: float):
+    """La malla con los triángulos que tocan alturas entre `z_min` y `z_max`.
+
+    `vtkPolyDataToImageStencil` corta TODOS los triángulos en cada altura de la
+    rejilla: con un árbol de 350 000 y un clip de 1 cm, casi todo el tiempo se
+    iba en los que no llegan a ninguna. Quitarlos no cambia el resultado, porque
+    el contorno de cada corte solo lo forman los que lo cruzan. Solo se filtra
+    en z: recortar en x o en y dejaría contornos abiertos, y VTK los cierra por
+    donde no es.
+    """
+    import numpy as np
+    from vtkmodules.util.numpy_support import numpy_to_vtk, numpy_to_vtkIdTypeArray, vtk_to_numpy
+
+    celdas = poly.GetPolys()
+    n = celdas.GetNumberOfCells()
+    if n < 20_000 or poly.GetNumberOfStrips() or celdas.GetMaxCellSize() != 3:
+        return poly
+    tri = vtk_to_numpy(celdas.GetConnectivityArray())
+    if tri.size != 3 * n:
+        return poly
+    tri = tri.reshape(-1, 3)
+    z = vtk_to_numpy(poly.GetPoints().GetData())[:, 2][tri]
+    tri = tri[(z.max(axis=1) >= z_min) & (z.min(axis=1) <= z_max)]
+    if len(tri) == n:
+        return poly
+    usados, conexion = np.unique(tri, return_inverse=True)
+    puntos = vtk.vtkPoints()
+    puntos.SetDataType(poly.GetPoints().GetDataType())
+    puntos.SetData(numpy_to_vtk(vtk_to_numpy(poly.GetPoints().GetData())[usados], deep=True))
+    nuevas = vtk.vtkCellArray()
+    nuevas.SetData(3, numpy_to_vtkIdTypeArray(conexion.ravel().astype(np.int64), deep=True))
+    out = vtk.vtkPolyData()
+    out.SetPoints(puntos)
+    out.SetPolys(nuevas)
+    return out
+
+
 def _mesh_mask_on_grid(poly, origin, spacing, shape_zyx):
     """Interior de `poly` sobre una rejilla (z, y, x) con ese origen y paso.
 
@@ -439,7 +476,8 @@ def _mesh_mask_on_grid(poly, origin, spacing, shape_zyx):
     img.GetPointData().GetScalars().Fill(1)
 
     stencil = vtk.vtkPolyDataToImageStencil()
-    stencil.SetInputData(poly)
+    stencil.SetInputData(_solo_a_esa_altura(
+        poly, origin[2] - sz, origin[2] + zdim * sz))
     stencil.SetOutputOrigin(img.GetOrigin())
     stencil.SetOutputSpacing(img.GetSpacing())
     stencil.SetOutputWholeExtent(img.GetExtent())

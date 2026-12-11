@@ -60,3 +60,27 @@ def test_la_esfera_del_cuello_no_cuenta():
     hoja = _cubo((0, 0, 1.0), (3.0, 1.0, 1.0))             # hundida, pero dentro del cuello
     assert vessel_overlap(ARTERIA, hoja, exclude_center=(0, 0, 1.5), exclude_radius_mm=4.0) == 0
     assert vessel_overlap(ARTERIA, hoja) > 0
+
+
+def test_filtrar_por_altura_da_el_mismo_interior(monkeypatch):
+    """Con una malla grande solo se rasterizan los triángulos a la altura de la
+    rejilla: más rápido, y tiene que salir vóxel a vóxel lo mismo."""
+    from services import sac_isolation as si
+
+    esfera = vtk.vtkSphereSource()
+    esfera.SetRadius(20.0); esfera.SetThetaResolution(150); esfera.SetPhiResolution(150); esfera.Update()
+    otra = vtk.vtkTransform(); otra.Translate(0.0, 12.0, 25.0)
+    tf = vtk.vtkTransformPolyDataFilter(); tf.SetInputData(esfera.GetOutput()); tf.SetTransform(otra); tf.Update()
+    junta = vtk.vtkAppendPolyData(); junta.AddInputData(esfera.GetOutput()); junta.AddInputData(tf.GetOutput()); junta.Update()
+    malla = junta.GetOutput()
+
+    rejillas = [((-6.0, -22.0, -3.0), (40, 60, 50)), ((-5.0, 5.0, 8.0), (60, 70, 40)),
+                ((-5.0, -5.0, 60.0), (10, 10, 10))]
+    filtrada = si._solo_a_esa_altura(malla, -3.5, 5.5)
+    assert 0 < filtrada.GetNumberOfCells() < malla.GetNumberOfCells() / 2
+    con = [si._mesh_mask_on_grid(malla, o, (0.5,) * 3, n) for o, n in rejillas]
+    monkeypatch.setattr(si, "_solo_a_esa_altura", lambda poly, z_min, z_max: poly)
+    sin = [si._mesh_mask_on_grid(malla, o, (0.5,) * 3, n) for o, n in rejillas]
+    assert con[0].any() and con[1].any() and not con[2].any()
+    for a, b in zip(con, sin):
+        assert (a == b).all()

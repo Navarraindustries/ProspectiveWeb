@@ -665,3 +665,47 @@ describe("DevicesPanel · el resultado medido con otra colocación", () => {
     await waitFor(() => expect(screen.queryByText(/Medido con otra colocación/)).toBeNull());
   });
 });
+
+// Comparar lado a lado, «Usar en el plan»: `colocarClip` cambia la lista y lo
+// planificado a la vez, y con la pestaña de clips abierta su efecto sobre la
+// lista no debe tomarlo por un movimiento pendiente y volver a colocarlo.
+describe("DevicesPanel · un clip colocado desde comparar no se coloca dos veces", () => {
+  beforeEach(() => { vi.useFakeTimers({ shouldAdvanceTime: true }); vi.clearAllMocks(); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it("con la pestaña montada y un campo que tarda más de 250 ms, una sola /clips/plan", async () => {
+    const { colocarClip } = await import("./accionesPlan");
+    const tienda: { actual: ReturnType<typeof usePlanning> | null } = { actual: null };
+    function Asa() { tienda.actual = usePlanning(); return null; }
+    render(<PlanningProvider><Seed><Asa /><DevicesPanel onNext={() => {}} /></Seed></PlanningProvider>);
+    const addBtn = () => screen.getByRole("button", { name: /Añadir al plan y colocar/ });
+    await waitFor(() => expect(addBtn()).not.toBeDisabled());
+    fireEvent.click(addBtn());
+    fireEvent.click(screen.getByRole("button", { name: "Colocar y verificar (1 clip)" }));
+    await screen.findByText(/Estimación geométrica/);
+    expect(api.planClips).toHaveBeenCalledTimes(1);
+
+    const campo = await vi.mocked(api.clipField).mock.results[0].value;
+    let soltarCampo: () => void = () => {};
+    vi.mocked(api.clipField).mockImplementationOnce(() => new Promise((r) => { soltarCampo = () => r(campo); }));
+    const s = tienda.actual!;
+    const key = s.placedClips[0].key;
+    let hecho: Promise<unknown> = Promise.resolve();
+    act(() => {
+      hecho = colocarClip({
+        api, morphometry: s.morphometry, placedClips: s.placedClips, epocaActual: s.epocaActual,
+        setPlacedClips: s.setPlacedClips, setClipField: s.setClipField, setSelectedClipKey: s.setSelectedClipKey,
+        setClipPlan: s.setClipPlan, setPlannedClips: s.setPlannedClips, setDeviceMesh: s.setDeviceMesh,
+      }, "s1", { clip_id: "aesculap-recto-7", name: "Aesculap Recto 7 mm", pose: { position: [4, 5, 6], normal: [0, 0, 1], rotation_deg: 0 } }, "sustituir", key);
+    });
+    await waitFor(() => expect(api.clipField).toHaveBeenCalledTimes(2));
+    expect(api.planClips).toHaveBeenCalledTimes(2);
+    // El campo sigue en vuelo: pasado el debounce del panel, nadie vuelve a colocar.
+    act(() => { vi.advanceTimersByTime(400); });
+    await act(async () => { await Promise.resolve(); });
+    expect(api.planClips).toHaveBeenCalledTimes(2);
+    await act(async () => { soltarCampo(); await hecho; });
+    act(() => { vi.advanceTimersByTime(400); });
+    expect(api.planClips).toHaveBeenCalledTimes(2);
+  });
+});

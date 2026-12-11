@@ -5,7 +5,7 @@
    qué guarda. El visor y los paneles de cada paso no pintan nada aquí: se
    sustituyen por cajas vacías para montar solo la barra superior. */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { act, render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, fireEvent, waitFor } from "@testing-library/react";
 
 const { saveSession, markSaved, captureCase, registerSaver, estado, Nada } = vi.hoisted(() => ({
   saveSession: vi.fn(), markSaved: vi.fn(), captureCase: vi.fn(), registerSaver: vi.fn(),
@@ -102,6 +102,34 @@ describe("«Guardar progreso»", () => {
     expect(screen.getByRole("button", { name: /Guardar progreso/ }).getAttribute("title")).toBe(
       "Guarda el estudio, la malla, las medidas, la decisión, los dispositivos y las anotaciones de esta sesión",
     );
+  });
+});
+
+describe("captura con la comparación abierta", () => {
+  beforeEach(() => { for (const k of Object.keys(estado)) delete estado[k]; });
+  afterEach(() => { delete estado.comparacion; });
+
+  it("«Captura» queda deshabilitada, dice que hay que salir, y la paleta igual", () => {
+    estado.comparacion = { familia: "fd" };
+    captureCase.mockReset();
+    montar();
+    const b = screen.getByRole("button", { name: "Captura" });
+    expect(b).toBeDisabled();
+    expect(b.getAttribute("title")).toBe("Sal de la comparación para capturar lo que se ve");
+    const mando = getCommands().find((c) => c.label === "Captura");
+    expect(mando?.disabled).toBe(true);
+    expect(mando?.hint).toBe("Sal de la comparación para capturar lo que se ve");
+    fireEvent.click(b);
+    expect(captureCase).not.toHaveBeenCalled();
+  });
+
+  it("el dock de pasos no se pinta: taparía la tabla de la comparación (las teclas 1–8 siguen)", () => {
+    montar();
+    expect(screen.getAllByLabelText("Flujo de planificación").length).toBeGreaterThan(0);
+    cleanup();
+    estado.comparacion = { familia: "fd" };
+    montar();
+    expect(screen.queryByLabelText("Flujo de planificación")).toBeNull();
   });
 });
 

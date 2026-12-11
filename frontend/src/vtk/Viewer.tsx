@@ -52,7 +52,8 @@ import { captureWithLayout, fotoSinContexto, type CaptureFn } from "./captureWit
 import type { SceneFramer } from "./captureRenderWindow";
 import { browserDeps, composeCapture, resolverColoresRotulo, type ColoresRotulo, type PaneShot } from "./composeCapture";
 import { anilloDelVideo, capasDelVideo, type EntradaCapasVideo, type SacoDeformado } from "./videoCapas";
-import { ANCHO_VIDEO_PX, apartarModos, cajaDelVideo, crearVideoCaso, type DatosVideo, type EstadoVideo, type PreguntaVideo } from "./videoCaso";
+import { ANCHO_VIDEO_PX, apartarModos, cajaDelVideo, COLOR_WEB, crearVideoCaso, type DatosVideo, type EstadoVideo, type PreguntaVideo } from "./videoCaso";
+import { CompareView, VisorOComparacion, type EscenaBaseComparar } from "../components/compare/CompareView";
 import type { FotogramaVideo } from "./videoDirector";
 import type { RotuloVideo } from "./videoGuion";
 import { HudVideo, HudVideoAvisos, HudVideoPreparando } from "./hud/HudVideo";
@@ -310,7 +311,7 @@ export function ViewerWorkspace({ step }: { step: string }) {
     setCenterOnLesion, setVerPorElEje, vistaTubo, setVistaTubo, setPuedeVerPorElTubo, profundidadPuerto, registerSceneFramer, volumeVersion, mipPlane: storeMipPlane, setMipPlane,
     volumeMode, volumePreset, setVolumePreset, freePlane, setFreePlane, clipMode, cutFaceVisible, volumeWindows,
     slices3dMeshVisible, setSlices3dMeshVisible, cine, setCine, focusedPane, setFocusedPane,
-    imagingStudyId, setCaptureCase, setViewerRecording, setCaseVideo, aneurysmSite,
+    imagingStudyId, setCaptureCase, setViewerRecording, setCaseVideo, aneurysmSite, comparacion, setComparacion,
     placedClips, setPlacedClips, plannedClips, fieldClips, fieldMeshOnScreen, setFieldMeshShown, setFieldMeshUrl, clipsTabActive, selectedClipKey,
     centerline, obliqueWalk, setObliqueWalk, setVolumeReady, recorridoVaso, setRecorridoVaso, caseLabel, segmentando,
     pickMiss, setPickMiss,
@@ -617,15 +618,16 @@ export function ViewerWorkspace({ step }: { step: string }) {
   stepRef.current = step;
   const devicesCameras = useRef(new WeakSet<CameraController>());
   // MeshView publica la cámara cuando la escena ya cargó: el vídeo del caso
-  // espera aquí a su escena (y a la de vuelta, al salir).
-  const alEscenaLista = useRef<(() => void) | null>(null);
+  // espera aquí a su escena (y a la de vuelta, al salir), y al salir de la
+  // comparación aquí se repone la cámara de trabajo en la escena nueva.
+  const alEscenaLista = useRef<((c: CameraController) => void) | null>(null);
   const registerCamera = useCallback((c: CameraController | null) => {
     if (c && stepRef.current === "devices") devicesCameras.current.add(c);
     setCamera(c);
     if (c) {
       const f = alEscenaLista.current;
       alEscenaLista.current = null;
-      f?.();
+      f?.(c);
     }
   }, []);
 
@@ -2103,6 +2105,11 @@ export function ViewerWorkspace({ step }: { step: string }) {
   // Pone el modo vídeo y espera a que su escena cargue (MeshView publica la
   // cámara al terminar) y el lienzo tome la medida de la caja.
   const montarVideo = (capas: EntradaCapasVideo) => new Promise<PartsHandle>((resolve, reject) => {
+    // Con la comparación abierta no hay escena de trabajo que grabar.
+    if (comparacion) {
+      reject(new Error("Sal de la comparación para grabar el vídeo del caso."));
+      return;
+    }
     if (!meshVisible || viewerLayout.hidden.includes("scene")) {
       reject(new Error("Abre la vista 3D para grabar el vídeo del caso."));
       return;
@@ -2970,6 +2977,34 @@ export function ViewerWorkspace({ step }: { step: string }) {
     );
   };
 
+  // ── Comparar dispositivos lado a lado (components/compare) ────────────── #
+  // Mientras dura, la vista de comparación ocupa el sitio de la rejilla, que no
+  // se monta. Sus dos escenas llevan los vasos y el saco como aquí (sin piel,
+  // hueso ni candidatos) y el dispositivo con los colores y el mapa del stent
+  // del visor. Otro paso u otra serie la cierran, y también quedarse sin malla
+  // (VisorOComparacion). Al salir vuelven la distribución, las capas y la
+  // cámara 3D; la vista por el tubo, el recorrido por el vaso y el zoom de los
+  // cortes 2D no (se desmontaron con la rejilla; ver VisorOComparacion).
+  const baseComparar = useMemo<EscenaBaseComparar | null>(() => {
+    if (!displayMeshUrl) return null;
+    return {
+      vasos: { url: displayMeshUrl, color: VESSEL_COLOR, opacity: 0.45, suavizar: displayMeshUrl === meshUrl },
+      saco: morphometry?.sac_mesh_url ? { url: morphometry.sac_mesh_url, color: SAC_COLOR, opacity: 0.5, id: "sac", silhouette: true } : null,
+      dispositivo: (p) => {
+        if (p.tipo === "web") return { url: p.url, color: COLOR_WEB, opacity: 1, id: p.id };
+        const capa = p.tipo === "clip"
+          ? deviceLayer({ kind: "clips", url: p.url, color: DEVICE_COLOR }, stentMap)
+          : deviceLayer({ kind: "stent", url: p.url, color: STENT_COLOR }, stentMap);
+        return { ...capa, id: p.id, ...(p.userMatrix ? { userMatrix: p.userMatrix } : null) };
+      },
+    };
+  }, [displayMeshUrl, meshUrl, morphometry?.sac_mesh_url, stentMap]);
+  useEffect(() => { setComparacion(null); }, [step, series?.series_id, setComparacion]);
+  const salirComparacion = (aviso?: string) => {
+    setComparacion(null);
+    if (aviso) showHintText(aviso);
+  };
+
   const onLayoutKey = (e: ReactKeyboardEvent) => {
     // Durante el vídeo del caso la distribución no se toca: movería la escena que se graba.
     if (e.ctrlKey || e.metaKey || enVideo) return;
@@ -3027,6 +3062,18 @@ export function ViewerWorkspace({ step }: { step: string }) {
           del salto de paso de Workspace, que ignora Alt. */}
       {/* `data-hud` en la rejilla y no en la raíz: la banda de cabecera queda
           fuera, y sus botones (TEXTOS ▸ incluido) se ven en cualquier nivel. */}
+      <VisorOComparacion
+        comparacion={comparacion}
+        puedeComparar={!!baseComparar}
+        cerrar={() => setComparacion(null)}
+        salir={salirComparacion}
+        leerCamara={() => cameraRef.current?.getState() ?? null}
+        reponerCamara={(estado) => { alEscenaLista.current = (c) => c.setState(estado); }}
+        comparar={(c, salir) => baseComparar && (
+          <CompareView familia={c.familia} onSalir={salir} base={baseComparar}
+            orientation={orientation} encuadre={lesion ? { centro: lesion, radioMm: lesionFrameRadiusMm(lesionDiam) } : null} />
+        )}
+        rejilla={() => (
       <div ref={gridHostRef} data-hud={hudLevel} data-tactil={tactil ? "true" : undefined} style={{ flex: "1 1 0", position: "relative", minHeight: 0, overflow: "hidden" }}
            tabIndex={0}
            // Los lienzos de vtk.js y los cortes anulan la acción por defecto del
@@ -3081,6 +3128,8 @@ export function ViewerWorkspace({ step }: { step: string }) {
           }
         />
       </div>
+        )}
+      />
     </div>
   );
 }

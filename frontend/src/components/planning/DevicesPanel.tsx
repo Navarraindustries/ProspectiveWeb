@@ -3,7 +3,7 @@
    Coils: GET /api/coils · GET /api/coils/recommendations · POST /api/coils/{sid}/construct/preview · POST /api/coils/plan
    Stents: GET /api/stents · POST /api/plan */
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError } from "../../api/client";
 import type {
   ClipPlacement,
@@ -50,7 +50,10 @@ import { Tabs } from "../Tabs";
 import { TILT_MAX_DEG } from "../../vtk/clipPose";
 import { angleReferenceLabel } from "../../vtk/approachView";
 import { usePlanning, type PlacedClip } from "../../store/planning";
-import { envolverGiro, neckPlacement, neckRoll, toPlacement, toStoredClip, poseKey, isStale, fieldColoursOnScreen } from "./placedClips";
+import { useMovil } from "../../hooks/useEstrecho";
+import { candidatosDe, type Familia } from "../../vtk/compararCandidatos";
+import { envolverGiro, neckPlacement, toPlacement, poseKey, isStale, fieldColoursOnScreen } from "./placedClips";
+import { aplicarPlanClips, desplegarStentCl, limpiezaClips, pedirPlanClips, planesDeClipsEnVuelo, poseInicialClip, tramoDeOpcion } from "./accionesPlan";
 import { cifra, cifraCorta } from "../../lib/numero";
 import { Explica } from "../Explica";
 
@@ -64,6 +67,33 @@ export { neckPlacement };
 const TAB_STENT = "Stent recto";
 const TAB_STENT_CL = "Stent sobre la línea central";
 const TABS = ["Clips", "Coils", TAB_STENT, TAB_STENT_CL, "WEB"] as const;
+
+/** Punto de entrada de «Comparar lado a lado». Sin sitio para dos escenas, en
+ *  móvil no se ofrece. Deshabilitado, dice por qué (la línea y el título). */
+function BotonComparar({ familia, motivo, etiqueta = "Comparar…" }: {
+  familia: Familia;
+  /** Por qué no se puede abrir; null si se puede. */
+  motivo: string | null;
+  etiqueta?: string;
+}) {
+  const { setComparacion } = usePlanning();
+  const movil = useMovil();
+  if (movil) return null;
+  return (
+    <div style={{ marginTop: 12 }}>
+      <Button
+        variant="outline" style={{ width: "100%" }}
+        disabled={!!motivo} title={motivo ?? undefined}
+        onClick={() => setComparacion({ familia })}
+      >
+        {etiqueta}
+      </Button>
+      {motivo && (
+        <div style={{ fontSize: 12, color: "var(--muted-foreground)", marginTop: 4, lineHeight: 1.5 }}>{motivo}</div>
+      )}
+    </div>
+  );
+}
 
 /** Verificado en el backend: `devices.stent` es UNA ranura de estado que
  *  escriben los dos planificadores (routers/plan.py y routers/centerline.py
@@ -178,13 +208,15 @@ const clipReplace = {
   // tarjeta del plan describía clips que el servidor ya no tiene.
   forgetters: new Set<() => void>(),
   clears: 0,
-  clearSeq: 0,
+  // Vive en accionesPlan.ts: «Usar en el plan» de comparar también lo mira.
+  get clearSeq() { return limpiezaClips.seq; },
+  set clearSeq(v: number) { limpiezaClips.seq = v; },
   // Las peticiones de plan en vuelo. La limpieza las espera antes de mandar el
   // DELETE: el servidor atiende las dos en su pool de hilos y, si el plan llegaba
   // después del borrado, volvía a apuntar el clip; el informe lo listaba con el
   // visor vacío. clearSeq descarta la respuesta en el cliente, esto ordena el
-  // servidor.
-  inflight: new Set<Promise<unknown>>(),
+  // servidor. Es el mismo conjunto que usa «Usar en el plan» de comparar.
+  inflight: planesDeClipsEnVuelo,
 };
 
 function cancelPendingReplace() {
@@ -348,7 +380,7 @@ function ClipsTab() {
     clipField, setClipField, showClipField, setShowClipField,
     placedClips: placed, setPlacedClips: setPlaced, plannedClips, setPlannedClips,
     fieldClips, fieldMeshOnScreen, selectedClipKey, setSelectedClipKey, setClipsTabActive,
-    clipPlan: plan, setClipPlan: setPlan, trajectorySavedAt, epocaActual,
+    clipPlan: plan, setClipPlan: setPlan, trajectorySavedAt, epocaActual, setClipSelection,
   } = usePlanning();
   // El que maneja el asa del 3D: el elegido en la lista o, si no hay, el último.
   const activeKey = placed.some((c) => c.key === selectedClipKey) ? selectedClipKey : placed.at(-1)?.key ?? null;
@@ -446,6 +478,8 @@ function ClipsTab() {
 
   /** La selección por criterios acaba de llegar (la de las tarjetas). */
   const onSelectionLoaded = (r: ClipSelectionResult) => {
+    // La comparación lado a lado la reutiliza en vez de volver a pedirla.
+    setClipSelection(r);
     setStockCount(r.stock_count);
     setRecs(r.recommended);
     setRecsLoaded(true);
@@ -550,11 +584,11 @@ function ClipsTab() {
     // plano del cuello (P1): centrado en él, la hoja entraba en la arteria madre.
     const caida = recs.find((r) => r.clip_id === sel)?.blade_drop_mm
       ?? catalogo.find((c) => c.id === sel)?.blade_drop_mm ?? 0;
-    const { position } = neckPlacement(morphometry, caida);
+    const { position, rotation_deg } = poseInicialClip(morphometry, caida);
     const key = Math.max(nextKey.current, ...placed.map((c) => c.key + 1));
     nextKey.current = key + 1;
     setPlaced((p) => [...p, {
-      key, clip_id: sel, name: nameFor(sel), position, rotation_deg: neckRoll(morphometry), azimuthDeg: 0, elevationDeg: 0,
+      key, clip_id: sel, name: nameFor(sel), position, rotation_deg, azimuthDeg: 0, elevationDeg: 0,
       ...(caida > 0 ? { bladeDropMm: caida } : {}),
     }]);
     setSelectedClipKey(key);
@@ -644,25 +678,13 @@ function ClipsTab() {
     const epoca = epocaActual();
     const cleared = () => clearSeq !== clipReplace.clearSeq || epocaActual() !== epoca;
     try {
-      const request = api.planClips({ session_id: sessionId, placements });
-      clipReplace.inflight.add(request);
-      let res: Awaited<typeof request>;
-      try {
-        res = await request;
-      } finally {
-        clipReplace.inflight.delete(request);
-      }
+      // Queda en vuelo (clipReplace.inflight) hasta que conteste.
+      const res = await pedirPlanClips({ api }, sessionId, placements);
       if (cleared()) return;
       lastPlacedKey.current = key;
-      setPlan(res);
-      // Con esta lista se cocieron las mallas que llegan: el visor compara con
-      // ella para saber cuánto se ha movido el clip desde entonces.
-      setPlannedClips(clips);
-      setDeviceMesh("clips", res.clips_mesh_url || null);
-      // La fila editable viaja con la sesión: reanudar devolvía el clip como
-      // malla, sin poder moverlo ni verificarlo (F1-28). Si no se guarda, el
-      // plan sigue en pie; solo se perdería al reanudar.
-      api.putPlacedClips(sessionId, { clips: clips.map(toStoredClip), plan: res }).catch(() => { /* ver arriba */ });
+      // Verificación, lista planificada, malla y fila guardada: lo mismo que
+      // hace «Usar en el plan» en comparar (accionesPlan.ts).
+      aplicarPlanClips({ api, setClipPlan: setPlan, setPlannedClips, setDeviceMesh }, sessionId, clips, res);
       await requestField(clips, placements, clearSeq);
     } catch (err) {
       if (cleared()) return;
@@ -710,6 +732,15 @@ function ClipsTab() {
     // Volver a la pose ya pedida no pide nada, y anula lo encolado: lo que está
     // en vuelo (o ya colocado) es justo la pose que la lista dice.
     if (poseKey(placed) === lastRequestedKey.current) { pendingPlace.current = false; return; }
+    // La lista ya es la planificada y el panel no tiene nada en vuelo: la colocó
+    // otro (comparar lado a lado, «Usar en el plan», con `colocarClip`), que ya
+    // pidió el plan y el campo. Se toma por pedida y colocada; recolocarla
+    // repetiría la petición y su campo.
+    if (!placing.current && poseKey(placed) === poseKey(plannedClips)) {
+      lastRequestedKey.current = lastPlacedKey.current = poseKey(placed);
+      pendingPlace.current = false;
+      return;
+    }
     fieldTimer.current = setTimeout(() => {
       fieldTimer.current = null;
       if (canReplace()) void placeRef.current(latestPlaced.current);
@@ -752,6 +783,10 @@ function ClipsTab() {
           pestañas, también para quien planifica coils o stent (auditoría F3;
           decidido el 11-11). Es lo primero de Clips. */}
       <TrajectoryTool />
+      <BotonComparar
+        familia="clips"
+        motivo={morphometry?.plane_origin && morphometry.plane_normal ? null : "Sin plano del cuello: márcalo en Morfometría para comparar clips."}
+      />
       {/* Dos preguntas, dos pantallas. «Qué clip» y «dónde va» se hacían en una
           sola columna de más de mil píxeles, con el razonamiento, el ensayo, el
           selector, los colocados, sus coordenadas y la verificación seguidos:
@@ -1592,23 +1627,16 @@ function ClStentTab() {
     if (!sessionId || !hasCenterline) return;
     setBusy(true);
     setError(null);
-    try {
-      const res = await api.deployClStent(sessionId, {
-        session_id: sessionId,
-        stent_diameter_mm: diameter,
-        start_arc_mm: startArc,
-        end_arc_mm: endArc,
-        braid,
-        braid_count: 6,
-        device_id: deviceId,
-      });
-      setPlan(res);
-      setDeviceMesh("stent", res.stent_mesh_url || null);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Error desplegando el stent");
-    } finally {
-      setBusy(false);
-    }
+    // La misma acción que «Usar en el plan» de comparar (accionesPlan.ts).
+    const r = await desplegarStentCl({ api, setDeviceMesh, alDesplegar: setPlan }, sessionId, {
+      stent_diameter_mm: diameter,
+      start_arc_mm: startArc,
+      end_arc_mm: endArc,
+      braid,
+      device_id: deviceId,
+    });
+    if (!r.ok) setError(r.motivo);
+    setBusy(false);
   };
 
   if (!hasCenterline) {
@@ -1621,6 +1649,7 @@ function ClStentTab() {
           (paso Morfometría → Línea central). El stent se desplegará siguiendo su curvatura,
           a diferencia del de la pestaña «{TAB_STENT}».
         </div>
+        <BotonComparar familia="fd" motivo="Sin línea central no hay tallas de flow diverter: extráela en Morfometría." />
       </div>
     );
   }
@@ -1629,14 +1658,16 @@ function ClStentTab() {
     <div style={{ marginTop: 12 }}>
       <UnSoloStent />
       {tresClics}
+      <BotonComparar familia="fd" motivo={null} />
       {sessionId && (
         <FdSizing
           sessionId={sessionId}
           onApply={(d, a, b, id) => {
+            const [inicio, fin] = tramoDeOpcion([a, b]);
             setDeviceId(id);
             setDiameter(d);
-            setStartArc(Math.floor(a));
-            setEndArc(Math.ceil(b));
+            setStartArc(inicio);
+            setEndArc(fin);
           }}
         />
       )}
@@ -2355,7 +2386,7 @@ const STRATEGY_OPTIONS: { value: DeviceStrategy | ""; label: string }[] = [
  *  stent looked like whichever tab was open. This is the one place that says
  *  what the plan really contains — and lets it be emptied in one action. */
 function PlacedDevicesBar() {
-  const { sessionId, deviceMeshes, restoreDeviceMesh, clearDeviceMeshes } = usePlanning();
+  const { sessionId, deviceMeshes, restoreDeviceMesh, clearDeviceMeshes, contarCambioEstrategia, cambiosEstrategia, cambiosWeb } = usePlanning();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Como F1-22: «Limpiar todos los dispositivos» quitaba de golpe los clips
@@ -2366,16 +2397,28 @@ function PlacedDevicesBar() {
   // equipo; el informe las daba todas como planificadas. Vive en el servidor
   // (`devices.strategy`) y vuelve con GET /devices, también al reanudar.
   const [strategy, setStrategy] = useState<DeviceStrategy | null>(null);
+  // Las columnas que tendría «Comparar colocados» (las familias que enseña:
+  // clips, stent y WEB; los coils no): necesita al menos dos. El mismo
+  // criterio que el modo (`candidatosDe`).
+  const [familiasColocadas, setFamiliasColocadas] = useState(0);
+  // La sesión cuyo plan guardado ya se repuso en el visor.
+  const repuesta = useRef<string | null>(null);
 
-  // A resumed session rebuilds the store from scratch, so ask the backend what
-  // it still has on record — otherwise the devices are in the report but not in
-  // the viewer, and there is nothing to clear.
+  // Una sola lectura de GET /devices, que se repite cuando cambia lo colocado
+  // (las mallas del visor, la estrategia o la talla de WEB): «Comparar
+  // colocados» refleja lo colocado AHORA. La primera respuesta de cada sesión,
+  // además, repone lo guardado: una sesión reanudada reconstruye el store
+  // desde cero y, sin preguntar al servidor, los dispositivos estarían en el
+  // informe pero no en el visor, y no habría nada que limpiar.
   useEffect(() => {
     if (!sessionId) return;
     let alive = true;
     api.placedDevices(sessionId)
       .then((r) => {
         if (!alive) return;
+        setFamiliasColocadas(candidatosDe("colocados", { colocados: r.summary ?? [] }).length);
+        if (repuesta.current === sessionId) return;
+        repuesta.current = sessionId;
         setStrategy(r.strategy ?? null);
         for (const kind of r.remaining) {
           const url = r.mesh_urls[kind];
@@ -2385,10 +2428,10 @@ function PlacedDevicesBar() {
           if (url) restoreDeviceMesh(kind, url);
         }
       })
-      .catch(() => { /* nothing placed, or the session is gone */ });
+      .catch(() => { if (alive) setFamiliasColocadas(0); /* nada colocado, o la sesión ya no está */ });
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sessionId]);
+  }, [sessionId, deviceMeshes, cambiosEstrategia, cambiosWeb]);
 
   const placed = (Object.keys(KIND_LABEL) as DeviceKind[]).filter((k) => !!deviceMeshes[k]);
 
@@ -2415,6 +2458,8 @@ function PlacedDevicesBar() {
     setError(null);
     try {
       await api.setDeviceStrategy(sessionId, value);
+      // Una comparación abierta comparaba el plan de antes: se cierra.
+      contarCambioEstrategia();
     } catch (err) {
       // Sin guardar, el informe sigue con la anterior: el selector vuelve a ella.
       setStrategy(before);
@@ -2451,9 +2496,13 @@ function PlacedDevicesBar() {
           El informe la pone en «Plan elegido»; las demás salen como alternativas evaluadas.
         </div>
       </div>
+      <BotonComparar
+        familia="colocados" etiqueta="Comparar colocados"
+        motivo={familiasColocadas >= 2 ? null : "Hacen falta dos familias colocadas para compararlas."}
+      />
       {placed.length > 0 && (
         <Button
-          variant="outline" size="sm" style={{ width: "100%" }}
+          variant="outline" size="sm" style={{ width: "100%", marginTop: 8 }}
           disabled={busy} onClick={() => setAskingClear(true)}
           leadingIcon={<Icon name="CLEAR" size={14} />}
         >
@@ -2494,7 +2543,7 @@ export function DevicesPanel({ onNext, onSkipToReport }: {
   /** Fabricación es opcional: el pie ofrece ir directo al informe. */
   onSkipToReport?: () => void;
 }) {
-  const { sessionId, treatment } = usePlanning();
+  const { sessionId, treatment, refrescoDispositivos, morphometry, contarCambioWeb } = usePlanning();
   const [tab, _setTab] = useState<string>(() => tabForTeam(treatment?.team));
   // Una pestaña elegida a mano manda sobre la lectura que llega tarde.
   const picked = useRef(false);
@@ -2516,11 +2565,22 @@ export function DevicesPanel({ onNext, onSkipToReport }: {
       <PanelHead title="Planificación de dispositivos" desc="Prueba clip, coils, stent o WEB sobre el saco medido; el abordaje quirúrgico se traza en Clips" />
       <PlacedDevicesBar />
       <Tabs tabs={TABS} value={tab} onChange={setTab} />
-      {tab === "Clips" && <ClipsTab />}
-      {tab === "Coils" && <CoilsTab />}
-      {tab === TAB_STENT && <StentsTab />}
-      {tab === TAB_STENT_CL && <ClStentTab />}
-      {tab === "WEB" && sessionId && <WebSizing sessionId={sessionId} />}
+      {/* «Usar en el plan» desde la comparación cambia el plan por fuera de la
+          pestaña (su estado local no se entera): sube el contador y la pestaña
+          se remonta leyendo el plan nuevo. */}
+      <Fragment key={refrescoDispositivos}>
+        {tab === "Clips" && <ClipsTab />}
+        {tab === "Coils" && <CoilsTab />}
+        {tab === TAB_STENT && <StentsTab />}
+        {tab === TAB_STENT_CL && <ClStentTab />}
+        {tab === "WEB" && sessionId && (<>
+          <WebSizing sessionId={sessionId} alCambiarPlan={contarCambioWeb} />
+          <BotonComparar
+            familia="web"
+            motivo={(morphometry?.neck_mm ?? 0) > 0 ? null : "Sin cuello medido no hay tallas de WEB: mídelo en Morfometría."}
+          />
+        </>)}
+      </Fragment>
       <PanelFooter>
         <Button variant="outline" style={{ width: "100%" }} onClick={onNext} trailingIcon={<Icon name="SETTINGS" />}>
           Continuar a fabricación

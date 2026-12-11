@@ -383,6 +383,12 @@ def _clear_morphometry_state(session_id: str, meshes_dir: Path) -> int:
             removed += 1
         except OSError as exc:  # noqa: BLE001
             logger.warning("Could not delete %s: %s", pieza.name, exc)
+    for cmp in meshes_dir.glob("web_cmp_*.vtp"):
+        try:
+            cmp.unlink()
+            removed += 1
+        except OSError as exc:  # noqa: BLE001
+            logger.warning("Could not delete %s: %s", cmp.name, exc)
     return removed
 
 

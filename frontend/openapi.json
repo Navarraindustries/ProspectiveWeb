@@ -2177,6 +2177,64 @@
     "title": "ClStentCoverage",
     "type": "object"
    },
+   "ClStentPreviewRequest": {
+    "description": "Vista previa de un flow diverter para la comparación: no se guarda.",
+    "properties": {
+     "device_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Dispositivo del catálogo (da la trenza del mapa de cobertura)",
+      "title": "Device Id"
+     },
+     "diameter_mm": {
+      "description": "Diámetro nominal (mm)",
+      "maximum": 10.0,
+      "minimum": 1.0,
+      "title": "Diameter Mm",
+      "type": "number"
+     },
+     "end_arc_mm": {
+      "description": "Fin del tramo sobre la línea central (mm)",
+      "minimum": 0.0,
+      "title": "End Arc Mm",
+      "type": "number"
+     },
+     "length_mm": {
+      "description": "Longitud etiquetada del catálogo (mm)",
+      "exclusiveMinimum": 0.0,
+      "title": "Length Mm",
+      "type": "number"
+     },
+     "slot": {
+      "description": "Hueco de la comparación (0 o 1): fichero cl_stent_cmp_{slot}.vtp",
+      "maximum": 1.0,
+      "minimum": 0.0,
+      "title": "Slot",
+      "type": "integer"
+     },
+     "start_arc_mm": {
+      "description": "Inicio del tramo sobre la línea central (mm)",
+      "minimum": 0.0,
+      "title": "Start Arc Mm",
+      "type": "number"
+     }
+    },
+    "required": [
+     "diameter_mm",
+     "length_mm",
+     "start_arc_mm",
+     "end_arc_mm",
+     "slot"
+    ],
+    "title": "ClStentPreviewRequest",
+    "type": "object"
+   },
    "ClStentRequest": {
     "description": "Deploy a virtual stent along the extracted centreline.",
     "properties": {
@@ -4602,6 +4660,18 @@
    "DeviceSummaryItem": {
     "description": "Un dispositivo colocado, con su rótulo y si es el del plan.",
     "properties": {
+     "coverage_pct": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Solo el stent; su significado depende de `kind`. stent_cl: Ø del stent / Ø medio del vaso en %, puede pasar de 100. stent (recto): % del cuello más 5 mm de anclaje a cada lado que cruza el dispositivo, de 0 a 100. Ninguno es la cobertura metálica del cuello. Null si no se guardó",
+      "title": "Coverage Pct"
+     },
      "diameter_mm": {
       "anyOf": [
        {
@@ -4642,6 +4712,18 @@
       "description": "Rótulo para una persona: nombre y medidas, con coma decimal",
       "title": "Label",
       "type": "string"
+     },
+     "length_mm": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Solo el stent: su longitud guardada (mm); null si no se guardó",
+      "title": "Length Mm"
      }
     },
     "required": [
@@ -14535,6 +14617,66 @@
     "title": "WebOption",
     "type": "object"
    },
+   "WebPreviewOut": {
+    "properties": {
+     "mesh_url": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "La pieza sobre el plano del cuello; None si no hay plano",
+      "title": "Mesh Url"
+     },
+     "reason": {
+      "default": "",
+      "description": "Por qué no hay pieza («Sin plano del cuello»)",
+      "title": "Reason",
+      "type": "string"
+     }
+    },
+    "title": "WebPreviewOut",
+    "type": "object"
+   },
+   "WebPreviewRequest": {
+    "description": "Vista previa de una talla de WEB para la comparación: no se elige ni se guarda.",
+    "properties": {
+     "height_mm": {
+      "title": "Height Mm",
+      "type": "number"
+     },
+     "shape": {
+      "enum": [
+       "SL",
+       "SLS"
+      ],
+      "title": "Shape",
+      "type": "string"
+     },
+     "slot": {
+      "description": "Hueco de la comparación (0 o 1): fichero web_cmp_{slot}.vtp",
+      "maximum": 1.0,
+      "minimum": 0.0,
+      "title": "Slot",
+      "type": "integer"
+     },
+     "width_mm": {
+      "title": "Width Mm",
+      "type": "number"
+     }
+    },
+    "required": [
+     "shape",
+     "width_mm",
+     "height_mm",
+     "slot"
+    ],
+    "title": "WebPreviewRequest",
+    "type": "object"
+   },
    "WebSacDims": {
     "properties": {
      "height_mm": {
@@ -17040,6 +17182,64 @@
     ]
    }
   },
+  "/api/cl-stent/{session_id}/vista-previa": {
+   "post": {
+    "description": "Igual que el despliegue, pero escribe `cl_stent_cmp_{slot}.vtp` y no toca el estado de la sesión ni el stent del plan. Sirve a la comparación de dispositivos.",
+    "operationId": "vista_previa_cl_stent_api_cl_stent__session_id__vista_previa_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ClStentPreviewRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ClStentResult"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Vista previa de un flow diverter sin guardarlo",
+    "tags": [
+     "centerline"
+    ]
+   }
+  },
   "/api/clip-library": {
    "get": {
     "description": "`kind=stock` are clips actually in inventory — these join the built-in catalogue when a case is scored. `kind=template` are parametric manufacturing designs and never compete as stock: a design that has not been made is not something anyone can pick up in theatre.",
@@ -18285,6 +18485,26 @@
        ],
        "description": "Only for the case video: writes this clip's pieces and sac frames to their own files (`anim_v{slot}_…`), so the video's clips, requested one after another, do not overwrite each other nor the rehearsal panel's.",
        "title": "Video Slot"
+      }
+     },
+     {
+      "description": "Only for the side-by-side comparison: writes this clip's pieces and sac frames to their own files (`anim_c{slot}_…`), so neither the rehearsal panel nor the case video are overwritten. Not combinable with `video_slot`.",
+      "in": "query",
+      "name": "comparar_slot",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maximum": 1,
+         "minimum": 0,
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "Only for the side-by-side comparison: writes this clip's pieces and sac frames to their own files (`anim_c{slot}_…`), so neither the rehearsal panel nor the case video are overwritten. Not combinable with `video_slot`.",
+       "title": "Comparar Slot"
       }
      }
     ],
@@ -25035,6 +25255,64 @@
      }
     ],
     "summary": "Elegir una talla de WEB «para el plan»",
+    "tags": [
+     "planning"
+    ]
+   }
+  },
+  "/api/web-sizing/{session_id}/vista-previa": {
+   "post": {
+    "description": "Dibuja la pieza sobre el plano del cuello en `web_cmp_{slot}.vtp` y no toca el estado de la sesión ni la talla elegida. Sirve a la comparación de dispositivos.",
+    "operationId": "vista_previa_web_api_web_sizing__session_id__vista_previa_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/WebPreviewRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/WebPreviewOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Vista previa de una talla de WEB sin elegirla",
     "tags": [
      "planning"
     ]

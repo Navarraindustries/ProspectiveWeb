@@ -77,7 +77,7 @@ export function Workspace({
   const planning = usePlanning();
   const {
     morphometry, sessionId, caseId, caseLabel, imagingStudyId,
-    centerlineMesh, setPickMode, markSaved, captureCase,
+    centerlineMesh, setPickMode, markSaved, captureCase, comparacion,
     annotations, annotationsSync, setAnnotationsSync, annotationsLoadedRef, setAnnotationsLoaded, annotationsFlushRef,
     annotationsLoadState, noteFocusRequest, dirty, registerSaver,
   } = planning;
@@ -169,8 +169,11 @@ export function Workspace({
   // pasos, que era la pregunta: «¿en qué momento puedo hacer una captura?».
   const [shot, setShot] = useState<"idle" | "busy" | "ok" | "err">("idle");
   const [shotError, setShotError] = useState<string | null>(null);
+  // Con la comparación abierta la escena de trabajo no está montada: no hay
+  // nada que capturar (como el vídeo del caso, que tampoco graba entonces).
+  const capturaBloqueada = comparacion ? "Sal de la comparación para capturar lo que se ve" : null;
   const tomarCaptura = async () => {
-    if (!captureCase) return;
+    if (!captureCase || capturaBloqueada) return;
     setShot("busy");
     setShotError(null);
     try {
@@ -306,7 +309,8 @@ export function Workspace({
     { id: "guardar", group: "acciones" as const, label: "Guardar progreso",
       disabled: !sessionId || saving === "saving", run: () => void saveProgress() },
     { id: "captura", group: "acciones" as const, label: "Captura",
-      disabled: !captureCase || shot === "busy", run: () => void tomarCaptura() },
+      disabled: !captureCase || shot === "busy" || !!capturaBloqueada,
+      hint: capturaBloqueada ?? undefined, run: () => void tomarCaptura() },
     { id: "tema", group: "acciones" as const,
       label: theme === "light" ? "Cambiar a tema oscuro" : "Cambiar a tema claro",
       run: alternarTema },
@@ -502,13 +506,14 @@ export function Workspace({
           size={tamAccion}
           style={estiloBoton}
           onClick={() => void tomarCaptura()}
-          disabled={!captureCase || shot === "busy"}
+          disabled={!captureCase || shot === "busy" || !!capturaBloqueada}
           {...rotuloAccion(soloIcono,
             // El éxito lo dicen el icono ✓ y el aviso: «Captura descargada ✓»
             // ensanchaba la barra y recortaba la miga (auditoría F3).
             shot === "busy" ? "Capturando…"
               : shot === "err" ? "No se guardó" : "Captura",
-            !captureCase
+            capturaBloqueada ? capturaBloqueada
+              : !captureCase
               ? "Abre un paso con el visor para capturar lo que se ve"
               : !imagingStudyId
                 ? "Descarga una imagen de lo que se ve (sin estudio archivado no se puede guardar en el caso)"
@@ -555,8 +560,10 @@ export function Workspace({
 
       {/* Dock de pasos — pastilla de cristal sobre el visor, abajo a la izquierda.
           Con la hoja a «completa» no se pinta: taparía el centro de su contenido
-          (los atajos 1–8, ⌘K y P siguen valiendo). */}
-      {!(estrecho && alturaHoja === "completa") && <StepDock
+          (los atajos 1–8, ⌘K y P siguen valiendo). Tampoco con la comparación
+          lado a lado abierta: tapaba las primeras filas de su tabla, y otro
+          paso la cierra igual. */}
+      {!(estrecho && alturaHoja === "completa") && !comparacion && <StepDock
         steps={STEPS}
         activeIndex={stepIdx}
         missingFor={(i) => stepMissing(i, planning)}

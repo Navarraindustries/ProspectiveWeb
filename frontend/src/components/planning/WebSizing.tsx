@@ -9,6 +9,7 @@ import type { WebChoice, WebSizingResult } from "../../api/types";
 import { Button } from "../Button";
 import { Card, ErrorNote, SectionLabel } from "../PanelHead";
 import { cifra, mm } from "../../lib/numero";
+import { elegirWebEnPlan } from "./accionesPlan";
 
 /** F1-209: el rango aprobado con el que se decide la línea de indicación. Es
  *  el de backend/services/web_sizing.py (DOME_RANGE_MM, la regla de cuello
@@ -27,7 +28,11 @@ const FILA: CSSProperties = {
 const esLaMisma = (c: WebChoice, o: WebSizingResult["options"][number]) =>
   c.shape === o.shape && Math.abs(c.width_mm - o.width_mm) < 0.01 && Math.abs(c.height_mm - o.height_mm) < 0.01;
 
-export function WebSizing({ sessionId }: { sessionId: string }) {
+export function WebSizing({ sessionId, alCambiarPlan }: {
+  sessionId: string;
+  /** Se llama al elegir o quitar la talla del plan (`contarCambioWeb` del store). */
+  alCambiarPlan?: () => void;
+}) {
   const [r, setR] = useState<WebSizingResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -52,13 +57,10 @@ export function WebSizing({ sessionId }: { sessionId: string }) {
   const elegir = async (o: WebSizingResult["options"][number]) => {
     setElegiendo(true);
     setError(null);
-    try {
-      setChosen(await api.elegirWeb(sessionId, { shape: o.shape, width_mm: o.width_mm, height_mm: o.height_mm }));
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "No se pudo usar la talla en el plan. Vuelve a intentarlo.");
-    } finally {
-      setElegiendo(false);
-    }
+    // La misma acción que «Usar en el plan» de comparar (accionesPlan.ts).
+    const r = await elegirWebEnPlan({ api, alElegir: setChosen, contarCambioWeb: alCambiarPlan }, sessionId, o);
+    if (!r.ok) setError(r.motivo);
+    setElegiendo(false);
   };
 
   const quitar = async () => {
@@ -67,6 +69,7 @@ export function WebSizing({ sessionId }: { sessionId: string }) {
     try {
       await api.quitarWeb(sessionId);
       setChosen(null);
+      alCambiarPlan?.();
     } catch (e) {
       setError(e instanceof Error ? e.message : "No se pudo quitar la talla del plan. Vuelve a intentarlo.");
     } finally {

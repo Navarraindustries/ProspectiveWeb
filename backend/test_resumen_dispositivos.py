@@ -96,9 +96,10 @@ def test_get_devices_lo_devuelve():
     assert r.status_code == 200
     resumen = {i["kind"]: i for i in r.json()["summary"]}
     assert resumen["stent_cl"] == {"kind": "stent_cl", "label": "FD · 4,25 × 18,4 mm", "en_plan": True,
-                                   "diameter_mm": 4.25}
+                                   "diameter_mm": 4.25, "length_mm": 18.4,
+                                   "coverage_pct": None}
     assert resumen["clips"] == {"kind": "clips", "label": _NOMBRE_CLIP, "en_plan": False,
-                                "diameter_mm": None}
+                                "diameter_mm": None, "length_mm": None, "coverage_pct": None}
 
 
 def test_el_stent_lleva_su_diametro():
@@ -108,3 +109,11 @@ def test_el_stent_lleva_su_diametro():
     por_familia = {i.kind: i for i in resumen_dispositivos(sid)}
     assert por_familia["stent"].diameter_mm == 4.25
     assert por_familia["clips"].diameter_mm is None
+
+
+def test_el_stent_lleva_longitud_y_cobertura_guardadas():
+    sid = _sesion("stent", clip=True, stent={**_STENT, "coverage_pct": 31.5})
+    por_familia = {i.kind: i for i in resumen_dispositivos(sid)}
+    assert por_familia["stent_cl"].length_mm == 18.4
+    assert por_familia["stent_cl"].coverage_pct == 31.5
+    assert por_familia["clips"].length_mm is None

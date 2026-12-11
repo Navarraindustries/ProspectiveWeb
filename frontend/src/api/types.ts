@@ -823,6 +823,14 @@ export interface DeviceSummaryItem {
   en_plan: boolean | null;
   /** Solo el stent: su diámetro nominal (mm); null en los demás o si no se guardó. */
   diameter_mm?: number | null;
+  /** Solo el stent: su longitud guardada (mm); null si no se guardó. */
+  length_mm?: number | null;
+  /** Solo el stent; su significado depende de `kind` (como en models/plan.py).
+   *  stent_cl: Ø del stent / Ø medio del vaso en %, puede pasar de 100. stent
+   *  (recto): % del cuello más 5 mm de anclaje a cada lado que cruza el
+   *  dispositivo, de 0 a 100. Ninguno es la cobertura metálica del cuello.
+   *  Null si no se guardó. */
+  coverage_pct?: number | null;
 }
 
 /** Las pestañas de Dispositivos que pueden ser la estrategia del equipo. */
@@ -1100,6 +1108,20 @@ export interface ClStentRequest {
   braid_count?: number;
   /** Dispositivo del catálogo cuya trenza da el mapa de cobertura (por defecto, Pipeline). */
   device_id?: string | null;
+  /** Longitud etiquetada de la talla desplegada, si la eligió el dimensionado:
+   *  el resumen de cobertura da esa y no la estimada del tramo. */
+  catalogue_length_mm?: number | null;
+}
+
+/** Vista previa de un flow diverter para la comparación: no se guarda en el plan. */
+export interface ClStentPreviewRequest {
+  device_id?: string | null;
+  diameter_mm: number;
+  length_mm: number;
+  start_arc_mm: number;
+  end_arc_mm: number;
+  /** Hueco de la comparación (0 o 1): decide el fichero `cl_stent_cmp_{slot}.vtp`. */
+  slot: number;
 }
 
 export interface ClStentResult {
@@ -2769,6 +2791,22 @@ export interface WebChoice {
   label: string;
   /** La pieza 3D sobre el plano del cuello; null si no hay plano. */
   mesh_url: string | null;
+}
+
+/** POST /api/web-sizing/{sid}/vista-previa: una talla del catálogo para la comparación; no se elige. */
+export interface WebPreviewRequest {
+  shape: "SL" | "SLS";
+  width_mm: number;
+  height_mm: number;
+  /** Hueco de la comparación (0 o 1): decide el fichero `web_cmp_{slot}.vtp`. */
+  slot: number;
+}
+
+export interface WebPreviewOut {
+  /** La pieza sobre el plano del cuello; null si no hay plano. */
+  mesh_url: string | null;
+  /** Por qué no hay pieza («Sin plano del cuello»). */
+  reason: string;
 }
 
 export interface WebSizingResult {

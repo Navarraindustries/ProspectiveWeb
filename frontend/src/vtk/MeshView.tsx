@@ -613,6 +613,13 @@ export function MeshView({
   /** La escena se rehízo dentro de la vista por el tubo: la nueva arranca con la
    *  cámara de antes de entrar (guardada en `savedCamera`), pida o no `preserveCamera`. */
   const heredaCamara = useRef(false);
+  /** La escena de ahora ya cargó y encuadró. Mientras no, su cámara es la de
+   *  fábrica de vtk.js (a 1 mm del origen, mirando a la nada): el controlador no
+   *  la da (`getState` → null) y una cámara que le pongan (`setState`) espera a
+   *  que termine. Lo comparte el controlador de cada reconstrucción, que lee
+   *  siempre la escena de ahora: sin esto, la comparación lado a lado copiaba
+   *  la cámara de fábrica de la escena que se rehacía a la otra (las dos en negro). */
+  const camaraEncuadrada = useRef(false);
   // Set once the geometry is on screen; markers re-render at the new size.
   const [sceneDiagonal, setSceneDiagonal] = useState(0);
   const markerActors = useRef<vtkActor[]>([]);
@@ -940,6 +947,7 @@ export function MeshView({
     const container = containerRef.current;
     if (!container) return;
     escenaLista.current = false;
+    camaraEncuadrada.current = false;
 
     const fsrw = vtkFullScreenRenderWindow.newInstance({
       container,
@@ -1446,10 +1454,18 @@ export function MeshView({
       // Durante un vuelo, la cámara «tal como está» es a donde llega: quien la
       // guarda para devolverla (la foto del informe) quiere la vista pedida.
       getState: () => {
-        const h = handles.current; if (!h) return null;
+        const h = handles.current; if (!h || !camaraEncuadrada.current) return null;
         return tuboRef.current?.antes ?? vueloRef.current?.hasta ?? leer(h.renderer.getActiveCamera());
       },
       setState: (st: CameraState, move?: CameraMove) => {
+        if (handles.current && !camaraEncuadrada.current) {
+          // La escena aún carga: la cámara pedida es la que tomará al terminar
+          // (como la heredada de la vista por el tubo). Puesta ahora, la pisaría
+          // el encuadre de la carga.
+          savedCamera.current = { position: [...st.position], focalPoint: [...st.focalPoint], viewUp: [...st.viewUp], parallelScale: st.parallelScale };
+          heredaCamara.current = true;
+          return;
+        }
         const r = st.cercaMm;
         mover((cam) => escribir(cam, st), r ? (h) => recortarDelante(h, st.focalPoint, r) : rematarComun, move);
       },
@@ -1796,6 +1812,7 @@ export function MeshView({
         }
         renderer.updateLightsGeometryToFollowCamera();
         encuadrada = true;
+        camaraEncuadrada.current = true;
       }
       heredaCamara.current = false;
       renderWindow.render();
@@ -1912,6 +1929,7 @@ export function MeshView({
       // poner cuando la escena nueva haya cargado.
       deEntorno.clear();
       escenaLista.current = false;
+      camaraEncuadrada.current = false;
       markerActors.current = [];
       markerEncimaActors.current = [];
       markerEncimaBounds.current = null;

@@ -150,6 +150,14 @@ class DeviceSummaryItem(BaseModel):
     diameter_mm: float | None = Field(
         None, description=("Solo el stent: su diámetro nominal (mm). El vídeo del caso lo usa "
                            "para saber si la malla sigue la línea central"))
+    length_mm: float | None = Field(
+        None, description="Solo el stent: su longitud guardada (mm); null si no se guardó")
+    coverage_pct: float | None = Field(
+        None, description=("Solo el stent; su significado depende de `kind`. stent_cl: Ø del "
+                           "stent / Ø medio del vaso en %, puede pasar de 100. stent (recto): % "
+                           "del cuello más 5 mm de anclaje a cada lado que cruza el dispositivo, "
+                           "de 0 a 100. Ninguno es la cobertura metálica del cuello. Null si no "
+                           "se guardó"))
 
 
 class DeviceClearResult(BaseModel):
@@ -241,6 +249,19 @@ class WebChoiceRequest(BaseModel):
     shape: Literal["SL", "SLS"]
     width_mm: float
     height_mm: float
+
+
+class WebPreviewRequest(BaseModel):
+    """Vista previa de una talla de WEB para la comparación: no se elige ni se guarda."""
+    shape: Literal["SL", "SLS"]
+    width_mm: float
+    height_mm: float
+    slot: int = Field(..., ge=0, le=1, description="Hueco de la comparación (0 o 1): fichero web_cmp_{slot}.vtp")
+
+
+class WebPreviewOut(BaseModel):
+    mesh_url: str | None = Field(None, description="La pieza sobre el plano del cuello; None si no hay plano")
+    reason: str = Field("", description="Por qué no hay pieza («Sin plano del cuello»)")
 
 
 class WebSizingResult(BaseModel):

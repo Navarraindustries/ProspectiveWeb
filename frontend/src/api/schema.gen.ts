@@ -763,6 +763,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/cl-stent/{session_id}/vista-previa": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Vista previa de un flow diverter sin guardarlo
+         * @description Igual que el despliegue, pero escribe `cl_stent_cmp_{slot}.vtp` y no toca el estado de la sesión ni el stent del plan. Sirve a la comparación de dispositivos.
+         */
+        post: operations["vista_previa_cl_stent_api_cl_stent__session_id__vista_previa_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/clip-library": {
         parameters: {
             query?: never;
@@ -3426,6 +3446,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/web-sizing/{session_id}/vista-previa": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Vista previa de una talla de WEB sin elegirla
+         * @description Dibuja la pieza sobre el plano del cuello en `web_cmp_{slot}.vtp` y no toca el estado de la sesión ni la talla elegida. Sirve a la comparación de dispositivos.
+         */
+        post: operations["vista_previa_web_api_web_sizing__session_id__vista_previa_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -4800,6 +4840,42 @@ export interface components {
              * @description Hilos de la trenza a esta medida
              */
             wires?: number | null;
+        };
+        /**
+         * ClStentPreviewRequest
+         * @description Vista previa de un flow diverter para la comparación: no se guarda.
+         */
+        ClStentPreviewRequest: {
+            /**
+             * Device Id
+             * @description Dispositivo del catálogo (da la trenza del mapa de cobertura)
+             */
+            device_id?: string | null;
+            /**
+             * Diameter Mm
+             * @description Diámetro nominal (mm)
+             */
+            diameter_mm: number;
+            /**
+             * End Arc Mm
+             * @description Fin del tramo sobre la línea central (mm)
+             */
+            end_arc_mm: number;
+            /**
+             * Length Mm
+             * @description Longitud etiquetada del catálogo (mm)
+             */
+            length_mm: number;
+            /**
+             * Slot
+             * @description Hueco de la comparación (0 o 1): fichero cl_stent_cmp_{slot}.vtp
+             */
+            slot: number;
+            /**
+             * Start Arc Mm
+             * @description Inicio del tramo sobre la línea central (mm)
+             */
+            start_arc_mm: number;
         };
         /**
          * ClStentRequest
@@ -6403,6 +6479,11 @@ export interface components {
          */
         DeviceSummaryItem: {
             /**
+             * Coverage Pct
+             * @description Solo el stent; su significado depende de `kind`. stent_cl: Ø del stent / Ø medio del vaso en %, puede pasar de 100. stent (recto): % del cuello más 5 mm de anclaje a cada lado que cruza el dispositivo, de 0 a 100. Ninguno es la cobertura metálica del cuello. Null si no se guardó
+             */
+            coverage_pct?: number | null;
+            /**
              * Diameter Mm
              * @description Solo el stent: su diámetro nominal (mm). El vídeo del caso lo usa para saber si la malla sigue la línea central
              */
@@ -6423,6 +6504,11 @@ export interface components {
              * @description Rótulo para una persona: nombre y medidas, con coma decimal
              */
             label: string;
+            /**
+             * Length Mm
+             * @description Solo el stent: su longitud guardada (mm); null si no se guardó
+             */
+            length_mm?: number | null;
         };
         /**
          * DicomSegResult
@@ -12370,6 +12456,40 @@ export interface components {
             /** Width Mm */
             width_mm: number;
         };
+        /** WebPreviewOut */
+        WebPreviewOut: {
+            /**
+             * Mesh Url
+             * @description La pieza sobre el plano del cuello; None si no hay plano
+             */
+            mesh_url?: string | null;
+            /**
+             * Reason
+             * @description Por qué no hay pieza («Sin plano del cuello»)
+             * @default
+             */
+            reason: string;
+        };
+        /**
+         * WebPreviewRequest
+         * @description Vista previa de una talla de WEB para la comparación: no se elige ni se guarda.
+         */
+        WebPreviewRequest: {
+            /** Height Mm */
+            height_mm: number;
+            /**
+             * Shape
+             * @enum {string}
+             */
+            shape: "SL" | "SLS";
+            /**
+             * Slot
+             * @description Hueco de la comparación (0 o 1): fichero web_cmp_{slot}.vtp
+             */
+            slot: number;
+            /** Width Mm */
+            width_mm: number;
+        };
         /** WebSacDims */
         WebSacDims: {
             /**
@@ -13962,6 +14082,41 @@ export interface operations {
             };
         };
     };
+    vista_previa_cl_stent_api_cl_stent__session_id__vista_previa_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClStentPreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClStentResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_library_api_clip_library_get: {
         parameters: {
             query?: {
@@ -14701,6 +14856,8 @@ export interface operations {
             query?: {
                 /** @description Only for the case video: writes this clip's pieces and sac frames to their own files (`anim_v{slot}_…`), so the video's clips, requested one after another, do not overwrite each other nor the rehearsal panel's. */
                 video_slot?: number | null;
+                /** @description Only for the side-by-side comparison: writes this clip's pieces and sac frames to their own files (`anim_c{slot}_…`), so neither the rehearsal panel nor the case video are overwritten. Not combinable with `video_slot`. */
+                comparar_slot?: number | null;
             };
             header?: never;
             path: {
@@ -18789,6 +18946,41 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    vista_previa_web_api_web_sizing__session_id__vista_previa_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebPreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebPreviewOut"];
+                };
             };
             /** @description Validation Error */
             422: {

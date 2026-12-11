@@ -49,6 +49,7 @@ export type Contrato = [
   Cabe<Completo<S["CenterlinePoints"]>, ui.CenterlinePoints>,
   Cabe<Completo<S["ClStentApposition"]>, ui.ClStentApposition>,
   Cabe<Completo<S["ClStentCoverage"]>, ui.ClStentCoverage>,
+  Cabe<Completo<S["ClStentPreviewRequest"]>, ui.ClStentPreviewRequest>,
   Cabe<Completo<S["ClStentRequest"]>, ui.ClStentRequest>,
   Cabe<Completo<S["ClStentResult"]>, ui.ClStentResult>,
   Cabe<Completo<S["ClipAlignResult"]>, ui.ClipAlignResult>,
@@ -205,6 +206,7 @@ export type Contrato = [
   Cabe<Completo<S["TreatmentDecisionResult"]>, Laxo<ui.TreatmentDecisionResult>>,
   Cabe<Completo<S["Veto"]>, ui.Veto>,
   Cabe<Completo<S["WebChoice"]>, ui.WebChoice>,
+  Cabe<Completo<S["WebPreviewOut"]>, ui.WebPreviewOut>,
   Cabe<Completo<S["WebOption"]>, Laxo<ui.WebOption>>,
   Cabe<Completo<S["WebSacDims"]>, Laxo<ui.WebSacDims>>,
   Cabe<Completo<S["WebSizingResult"]>, Laxo<ui.WebSizingResult>>,
@@ -227,6 +229,8 @@ export type Peticiones = [
   Nada<Exclude<keyof ui.CeilingCompareRequest, keyof S["CeilingCompareRequest"]>>,
   Envia<ui.CenterlineRequest, S["CenterlineRequest"]>,
   Nada<Exclude<keyof ui.CenterlineRequest, keyof S["CenterlineRequest"]>>,
+  Envia<ui.ClStentPreviewRequest, S["ClStentPreviewRequest"]>,
+  Nada<Exclude<keyof ui.ClStentPreviewRequest, keyof S["ClStentPreviewRequest"]>>,
   Envia<ui.ClStentRequest, S["ClStentRequest"]>,
   Nada<Exclude<keyof ui.ClStentRequest, keyof S["ClStentRequest"]>>,
   Envia<ui.ClipAlignRequest, S["ClipAlignRequest"]>,
@@ -291,6 +295,8 @@ export type Peticiones = [
   Nada<Exclude<keyof ui.WorkshopIn, keyof S["WorkshopIn"]>>,
   Envia<ui.WebChoiceRequest, S["WebChoiceRequest"]>,
   Nada<Exclude<keyof ui.WebChoiceRequest, keyof S["WebChoiceRequest"]>>,
+  Envia<ui.WebPreviewRequest, S["WebPreviewRequest"]>,
+  Nada<Exclude<keyof ui.WebPreviewRequest, keyof S["WebPreviewRequest"]>>,
 ];
 
 /* FE-16: todos los tipos que existen con el mismo nombre en el esquema y en

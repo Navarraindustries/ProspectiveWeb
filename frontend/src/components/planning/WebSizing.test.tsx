@@ -66,13 +66,15 @@ describe("dimensionado de WEB", () => {
   it("al elegir llama a elegirWeb y marca la talla como elegida", async () => {
     vi.mocked(api.webSizing).mockResolvedValue(base);
     vi.mocked(api.elegirWeb).mockResolvedValue({ shape: "SL", width_mm: 7, height_mm: 5, label: "WEB SL 7×5", mesh_url: "/m.stl" });
-    render(<WebSizing sessionId="s1" />);
+    const alCambiarPlan = vi.fn();
+    render(<WebSizing sessionId="s1" alCambiarPlan={alCambiarPlan} />);
     fireEvent.click(screen.getByText("Dimensionar"));
     await screen.findByText("WEB SL 7×5");
     fireEvent.click(screen.getAllByRole("button", { name: "Usar en el plan" })[0]!);
     expect(await screen.findByText("En el plan")).toBeInTheDocument();
     expect(api.elegirWeb).toHaveBeenCalledWith("s1", { shape: "SL", width_mm: 7, height_mm: 5 });
     expect(screen.getAllByRole("button", { name: "Usar en el plan" })).toHaveLength(1);
+    expect(alCambiarPlan).toHaveBeenCalledTimes(1);
     expect(screen.queryByText(/Sin plano del cuello/)).toBeNull();
   });
 
@@ -81,11 +83,13 @@ describe("dimensionado de WEB", () => {
       ...base, chosen: { shape: "SL", width_mm: 7, height_mm: 5, label: "WEB SL 7×5", mesh_url: "/m.stl" },
     });
     vi.mocked(api.quitarWeb).mockResolvedValue(undefined);
-    render(<WebSizing sessionId="s1" />);
+    const alCambiarPlan = vi.fn();
+    render(<WebSizing sessionId="s1" alCambiarPlan={alCambiarPlan} />);
     fireEvent.click(screen.getByText("Dimensionar"));
     fireEvent.click(await screen.findByRole("button", { name: "Quitar del plan" }));
     await waitFor(() => expect(api.quitarWeb).toHaveBeenCalledWith("s1"));
     await waitFor(() => expect(screen.queryByText("En el plan")).toBeNull());
+    expect(alCambiarPlan).toHaveBeenCalledTimes(1);
     expect(screen.getAllByRole("button", { name: "Usar en el plan" })).toHaveLength(2);
   });
 

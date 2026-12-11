@@ -25,8 +25,9 @@ import { Slider } from "../Slider";
 import { shapeWithBend } from "./clipShape";
 import { cifra } from "../../lib/numero";
 
-const VERDICT_MARK: Record<ClipVerdict, string> = { ok: "✓", warn: "!", fail: "✕" };
-const VERDICT_COLOR: Record<ClipVerdict, string> = {
+/** Exportados para la tabla de la comparación lado a lado: los veredictos se leen igual. */
+export const VERDICT_MARK: Record<ClipVerdict, string> = { ok: "✓", warn: "!", fail: "✕" };
+export const VERDICT_COLOR: Record<ClipVerdict, string> = {
   ok: "var(--success)",
   warn: "var(--warning)",
   fail: "var(--destructive)",

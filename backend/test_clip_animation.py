@@ -495,6 +495,24 @@ class TestRecorridoYVasos:
         assert b["path_checked"] is True and b["path_hits"] == []
         assert b["path_length_mm"] == pytest.approx(40.0, abs=0.01)
 
+    def test_la_entrada_es_corta_si_no_toca_nada_y_larga_si_toca(self):
+        # El último tramo saca al clip del eje del corredor: limpio, basta con el
+        # largo de la hoja; si toca un vaso, el brazo entero de la mordaza.
+        from services import clip_choque as cc
+
+        def ultimo(vaso):
+            sid = _sesion_con(vaso)
+            b = client.post(f"/api/clips/animation/{sid}", json=_alineado()).json()
+            c = [np.array([p["x"], p["y"], p["z"]]) for p in b["path"]]
+            return float(np.linalg.norm(c[-1] - c[-2])), b["path_hits"]
+
+        corta, limpio = ultimo(_tubo_en_z(30.0, 30.0))
+        larga, choques = ultimo(_tubo_en_z(0.0, -30.0))
+        hoja = float(_alineado()["placements"][0]["clip_id"].split(":")[3])
+        assert not limpio and choques
+        assert corta == pytest.approx(hoja + cc.MARGEN_CORTO_MM, abs=0.01)
+        assert larga > corta + 0.5
+
     def test_un_vaso_que_cruza_el_corredor_se_dice_donde(self):
         # Cruza el corredor a 10 mm de la entrada; lo bastante lejos del cuello
         # para que el mango no lo toque con el clip ya colocado (llega a −19 mm).

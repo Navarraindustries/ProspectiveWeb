@@ -54,6 +54,7 @@ import { browserDeps, composeCapture, resolverColoresRotulo, type ColoresRotulo,
 import { anilloDelVideo, capasDelVideo, type EntradaCapasVideo, type SacoDeformado } from "./videoCapas";
 import { ANCHO_VIDEO_PX, apartarModos, cajaDelVideo, COLOR_WEB, crearVideoCaso, type DatosVideo, type EstadoVideo, type PreguntaVideo } from "./videoCaso";
 import { CompareView, VisorOComparacion, type EscenaBaseComparar } from "../components/compare/CompareView";
+import { corredorDelVideo } from "./videoCorredor";
 import type { FotogramaVideo } from "./videoDirector";
 import type { RotuloVideo } from "./videoGuion";
 import { HudVideo, HudVideoAvisos, HudVideoPreparando } from "./hud/HudVideo";
@@ -2117,8 +2118,11 @@ export function ViewerWorkspace({ step }: { step: string }) {
     // Centrada en px enteros: medio píxel emborronaría el lienzo.
     setCajaVideo({ ...c, x: Math.floor((r.width - c.w) / 2), y: Math.floor((r.height - c.h) / 2) });
   }, [enVideo]);
-  // El anillo del cuello, con el saco (en el vídeo no hay más líneas).
-  const lineasVideo = useMemo(() => (video ? anilloDelVideo(morphometry, MO_NECK_COLOR, video) : SIN_LINEAS), [video, morphometry]);
+  // El anillo del cuello, con el saco, y el corredor mientras se ve un clip.
+  const lineasVideo = useMemo(() => (video ? [
+    ...anilloDelVideo(morphometry, MO_NECK_COLOR, video),
+    ...corredorDelVideo(video.capas, video, trajEntry, trajTarget, { color: TRAJ_LINE_COLOR, radiusMm: CORRIDOR_RADIUS_MM, opacity: CORRIDOR_OPACITY }),
+  ] : SIN_LINEAS), [video, morphometry, trajEntry, trajTarget]);
   // Pone el modo vídeo y espera a que su escena cargue (MeshView publica la
   // cámara al terminar) y el lienzo tome la medida de la caja.
   const montarVideo = (capas: EntradaCapasVideo) => new Promise<PartsHandle>((resolve, reject) => {

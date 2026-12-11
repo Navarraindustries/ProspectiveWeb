@@ -122,8 +122,11 @@ describe("prepararVideo", () => {
     expect(v.poses.arbol.position).toEqual([0, 0, 300]);
     expect(v.poses.lesion?.focalPoint).toEqual([1, 2, 3]);
     expect(v.poses.abordaje?.position[0]).toBeCloseTo(51);
-    // El clip se ve desde el abordaje.
-    expect(v.poses.colocacion[0]).toEqual(v.poses.abordaje);
+    // El clip se ve con el corredor de lado, no a lo largo: si no, no se le ve bajar por él.
+    expect(v.poses.colocacion[0]).not.toEqual(v.poses.abordaje);
+    const [mira] = c.cam.lookAlong.mock.calls.at(-1)! as unknown as [[number, number, number]];
+    const l = Math.hypot(1, 2, 57), eje = [1 / l, 2 / l, -57 / l];
+    expect(Math.abs(mira[0] * eje[0] + mira[1] * eje[1] + mira[2] * eje[2])).toBeLessThan(0.5);
     expect(v.guion.map((e) => e.id)).toEqual(["arbol", "lesion", "abordaje", "colocacion", "resumen"]);
     expect(v.guion[1].rotulo.titulo).toBe("Aneurisma · Tronco basilar");
   });
@@ -148,11 +151,11 @@ describe("prepararVideo", () => {
     expect(partes.setMatrix.mock.calls.every(([id]) => String(id).startsWith("video-clip-1-"))).toBe(true);
   });
 
-  it("la pose del abordaje lleva su recorte de delante, y la del clip también", async () => {
+  it("el recorte de delante del clip queda más lejos que el del abordaje: no lo parte", async () => {
     const { d } = deps();
     const v = await prepararVideo(d);
     expect(v.poses.abordaje?.cercaMm).toBe(15);
-    expect(v.poses.colocacion[0].cercaMm).toBe(15);
+    expect(v.poses.colocacion[0].cercaMm).toBe(30);
     expect(v.poses.lesion?.cercaMm).toBeUndefined();
   });
 

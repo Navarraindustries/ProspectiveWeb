@@ -135,6 +135,8 @@ class VasosEnRejilla:
 #: Lo que se recorre con las puntas por delante antes de quedar en su sitio, por
 #: encima del brazo de la mordaza: que las hojas abiertas pasen el cuello entero.
 MARGEN_DE_ENTRADA_MM: float = 2.0
+#: Lo mismo por encima de la hoja sola: la entrada corta, si no toca nada.
+MARGEN_CORTO_MM: float = 1.0
 #: Tramos más cortos que esto no se cuentan: no se verían y no cambian el camino.
 _TRAMO_MIN_MM: float = 0.5
 #: Cada cuánto se prueba el clip a lo largo del recorrido.

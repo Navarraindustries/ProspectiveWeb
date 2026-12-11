@@ -1377,7 +1377,8 @@ def clip_animation(
         except Exception as exc:  # noqa: BLE001 — un dibujo no hunde el ensayo
             logger.warning("Sac constriction frames skipped: %s", exc)
 
-    camino = _recorrido_del_ensayo(session_id, local, geom, swing, pl, normal, entry, target, marked)
+    camino = _recorrido_del_ensayo(session_id, local, geom, swing, pl, normal, entry, target, marked,
+                                     hoja_mm=float(blade_mm))
     logger.info("Clip animation — session=%s clip=%s swing=%.1f marked_path=%s frames=%d "
                 "path=%.1f mm checked=%s hits=%d", session_id, pl.clip_id, swing, marked,
                 len(sac_frames), camino.largo_mm, camino.comprobado, len(camino.tramos))
@@ -1417,13 +1418,17 @@ class CaminoDelEnsayo:
 
 
 def _recorrido_del_ensayo(session_id: str, local, geom: dict, swing: float, pl, normal,
-                          entry, target, marked: bool) -> CaminoDelEnsayo:
+                          entry, target, marked: bool, hoja_mm: float | None = None) -> CaminoDelEnsayo:
     """Por dónde va el clip en el ensayo y si entra en algún vaso por el camino.
 
     El camino es el de `clip_choque.recorrido`. Se prueba cada milímetro con la
     mordaza abierta, como se ve: la misma pregunta que el plan (lo que entra en
     la luz de un vaso, fuera de la esfera del cuello). Sin malla de vasos o sin
     cuello medido el camino se da igual, sin comprobar, y se dice por qué.
+
+    El último tramo, con las puntas por delante, saca al clip del eje del
+    corredor. Con `hoja_mm` se prueba primero el más corto que sirve, el largo
+    de la hoja, y solo si toca algo se usa el de siempre (el brazo entero).
     """
     import numpy as np
 
@@ -1461,15 +1466,26 @@ def _recorrido_del_ensayo(session_id: str, local, geom: dict, swing: float, pl, 
         todos = np.vstack(puntos)
         rejilla = cc.VasosEnRejilla(read_vtp(vaso_path), todos.min(axis=0) - alcance,
                                     todos.max(axis=0) + alcance, cuello, exclusion_radius(cuello_mm))
-        golpes = []
-        for mm, q in cc.muestras(puntos):
-            Mq = M.copy()
-            Mq[:3, 3] = q
-            golpes.append((mm, rejilla.contactos(cc.mover(nube, Mq))))
+
+        def choques(camino):
+            golpes = []
+            for mm, q in cc.muestras(camino):
+                Mq = M.copy()
+                Mq[:3, 3] = q
+                golpes.append((mm, rejilla.contactos(cc.mover(nube, Mq))))
+            return cc.tramos_con_choque(golpes)
+
+        # El camino corto va dentro de la rejilla del largo: se aparta menos.
+        if marked and hoja_mm and hoja_mm + cc.MARGEN_CORTO_MM < avance:
+            corto = cc.recorrido(entry, target, posicion, punta, hoja_mm + cc.MARGEN_CORTO_MM, por_defecto=False)
+            if not choques(corto):
+                largo_corto = float(sum(np.linalg.norm(b - a) for a, b in zip(corto[:-1], corto[1:])))
+                return CaminoDelEnsayo(corto, largo_corto, True, [])
+        tramos = choques(puntos)
     except Exception as exc:  # noqa: BLE001 — el ensayo sale igual, sin comprobar
         logger.warning("Rehearsal path check failed: %s", exc)
         return sin_comprobar("No se pudo comprobar el recorrido contra los vasos.")
-    return CaminoDelEnsayo(puntos, largo, True, cc.tramos_con_choque(golpes))
+    return CaminoDelEnsayo(puntos, largo, True, tramos)
 
 
 # ── El clip, girado hacia el corredor de abordaje ─────────────────────────── #

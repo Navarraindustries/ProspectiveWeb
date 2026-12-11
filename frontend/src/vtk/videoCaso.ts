@@ -32,7 +32,8 @@ import type { CameraController, CameraState, MeshLayer, PartsHandle } from "./Me
 import { cifrasClave } from "./presentation";
 import type { FrameSource } from "./viewerRecorder";
 import { VERSION_CASO, duracionConMarcaMs, duracionMarcaMs, momentoDelVideo, type VersionVideo } from "./versionVideo";
-import type { EntradaCapasVideo, SacoDeformado } from "./videoCapas";
+import { ID_VASOS_VIDEO, type EntradaCapasVideo, type SacoDeformado } from "./videoCapas";
+import { CERCA_DE_LADO_MM, entraPorLaIzquierda, focoDeLado, RADIO_DE_LADO_MM, vistasDeLado } from "./videoCorredor";
 import { coilsEn, parametrizarStentDelCaso, stentEn, webEn, type EjeStent, type PistasStent } from "./videoColocacion";
 import { duracionTotalMs, fotograma, type FotogramaVideo, type PosesVideo } from "./videoDirector";
 import {
@@ -437,8 +438,22 @@ export async function prepararVideo(deps: DepsVideo, version: VersionVideo = VER
       // imagen (auditoría F3), y los vasos de delante taparían la lesión.
       abordaje = { ...leer(cam), cercaMm: r };
     }
-    // Stent, coils y WEB, desde la lesión; el clip, desde el abordaje si lo hay.
-    const colocacion = piezas.map((p) => (p.d.tipo === "clip" ? abordaje ?? lesion : lesion) ?? arbol);
+    // El clip, con el corredor de lado: se le ve bajar por él, entero (ver
+    // videoCorredor). De las vistas casi igual de despejadas, una en la que
+    // entre por la izquierda, que a la derecha va la ficha del resumen.
+    let deLado: CameraState | undefined;
+    if (dir && datos.entrada && datos.diana && piezas.some((p) => p.d.tipo === "clip")) {
+      const vistas = vistasDeLado(datos.entrada, datos.diana, partes.getPoints(ID_VASOS_VIDEO));
+      const foco = focoDeLado(datos.entrada, datos.diana);
+      for (const v of vistas.filter((x) => x.estorbo <= vistas[0].estorbo * 1.5 + 100)) {
+        cam.lookAlong(v.dir, foco, RADIO_DE_LADO_MM);
+        const pose: CameraState = { ...leer(cam), cercaMm: CERCA_DE_LADO_MM };
+        deLado ??= pose;
+        if (entraPorLaIzquierda(datos.entrada, datos.diana, v.dir, pose.viewUp as Vec3)) { deLado = pose; break; }
+      }
+    }
+    // Stent, coils y WEB, desde la lesión; el clip, con el corredor de lado si lo hay.
+    const colocacion = piezas.map((p) => (p.d.tipo === "clip" ? deLado ?? lesion : lesion) ?? arbol);
     const poses: PosesVideo = { arbol, lesion, abordaje, colocacion };
 
     const totalMs = duracionTotalMs(guion);

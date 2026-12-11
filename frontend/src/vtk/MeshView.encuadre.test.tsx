@@ -77,4 +77,11 @@ describe("MeshView: encuadre de la lesión", () => {
     (await camara()).frame([0, 0, 0], 10, { soloZona: true });
     expect(fx.llamadas).toEqual(["encuadre"]);
   });
+
+  it("seguir el punto compartido no mueve la cámara mientras la escena carga", async () => {
+    // Sin ninguna malla cargada la cámara es la de vtk por defecto, a 1 mm de
+    // su foco: llevarla al punto la dejaba pegada a él, dentro del saco.
+    (await camara()).focus([50, 50, 50], { volar: true });
+    expect(fx.llamadas).toEqual([]);
+  });
 });

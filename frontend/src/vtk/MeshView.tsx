@@ -1533,6 +1533,11 @@ export function MeshView({
         // Por el tubo la cámara no sigue al foco: un clic en un corte para
         // orientarse la sacaría del eje. Es una sincronía, no una vista pedida.
         if (tuboRef.current) return;
+        // La escena aún carga: su cámara es la de vtk por defecto, a 1 mm de su
+        // foco, y el vuelo seguía después de encuadrar y la dejaba pegada al
+        // punto, dentro del saco (de Dispositivos a Detección, 10-12). Al
+        // terminar de cargar, quien sigue al foco lo vuelve a pedir.
+        if (!camaraEncuadrada.current) return;
         mover((cam) => {
           const f = cam.getFocalPoint(), pos = cam.getPosition();
           cam.setFocalPoint(p[0], p[1], p[2]);

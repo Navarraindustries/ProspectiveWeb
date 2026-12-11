@@ -30,7 +30,8 @@
 import type { Shape } from "./annotationOverlay";
 import type { CaptureFn } from "./captureRenderWindow";
 import type { HudLevel } from "./viewerPrefs";
-import type { RotuloVideo } from "./videoGuion";
+import { BLANCO_MARCA } from "./pintarMarca";
+import type { ClipFicha, FichaResumen, RotuloVideo } from "./videoGuion";
 
 export type Corner = "tl" | "tr" | "bl" | "br";
 
@@ -70,7 +71,7 @@ export interface Ctx2D {
   /** Separación entre letras, como `letter-spacing` (el rótulo); no la fijan los dobles. */
   letterSpacing?: string;
   fillRect(x: number, y: number, w: number, h: number): void;
-  fillText(text: string, x: number, y: number): void;
+  fillText(text: string, x: number, y: number, maxWidth?: number): void;
   drawImage(img: unknown, x: number, y: number, w: number, h: number): void;
   beginPath(): void;
   moveTo(x: number, y: number): void;
@@ -153,6 +154,9 @@ export type FrameLayout = Pick<ComposeInput, "width" | "height" | "heading" | "n
   panes: Omit<PaneShot, "capture">[];
   /** El rótulo del vídeo del caso; va encima de todo. Sin él, el fotograma sale como siempre. */
   rotulo?: { r: RotuloVideo; c: ColoresRotulo };
+  /** Los logos del vídeo con versión (Navarro): se pintan sobre el fondo y los
+   *  paneles, antes del rótulo. Sin ella, el fotograma sale como siempre. */
+  marca?: (ctx: Ctx2D, w: number, h: number) => void;
 };
 
 /** Los colores y familias del rótulo del vídeo, ya resueltos desde las variables CSS. */
@@ -215,7 +219,78 @@ export function paintFrame(
   });
 
   if (!limpio) drawTopBand(ctx, frame);
+  frame.marca?.(ctx, width, height);
   if (frame.rotulo) pintarRotulo(ctx, frame.rotulo.r, frame.rotulo.c, width, height);
+}
+
+/** La ficha lateral del resumen del vídeo Navarro: un velo del color de fondo
+ *  sobre el 34 % derecho (0 → 0,82, el máximo al 38 % de ese ancho) y, sin caja,
+ *  una línea azul con ceja y un bloque por clip. A 1080 de alto: margen 86 px,
+ *  ancho 480 px, texto a 31 px de la línea (escalan con `h / 1080`). */
+function pintarFicha(ctx: Ctx2D, f: FichaResumen, c: ColoresRotulo, w: number, h: number): void {
+  const k = h / 1080;
+  // El velo, con franjas de opacidad (el contexto mínimo no tiene degradados).
+  const anchoVelo = w * 0.34, n = 48;
+  ctx.fillStyle = c.fondo;
+  for (let i = 0; i < n; i++) {
+    ctx.globalAlpha = 0.82 * Math.min(1, (i + 0.5) / n / 0.38);
+    ctx.fillRect(w - anchoVelo + (anchoVelo * i) / n, 0, anchoVelo / n + 0.5, h);
+  }
+  ctx.globalAlpha = 1;
+
+  const linea = 5 * k, margen = 86 * k, ancho = 480 * k, sangria = 31 * k;
+  const xLinea = w - margen - ancho;
+  const x = xLinea + linea + sangria;
+  const anchoTexto = ancho - linea - sangria;
+  // Alturas de cada bloque (la ceja, y por clip: modelo, forma, cifra, etiqueta).
+  const altoCeja = 14 * k, hCeja = altoCeja + 18 * k;
+  const bloque = (cl: ClipFicha) => 48 * k * 1.1 + (cl.forma ? 8 * k + 26 * k * 1.2 : 0) + (cl.medidaMm !== undefined ? 26 * k + 64 * k + 10 * k + 14 * k : 0);
+  const sep = 40 * k;
+  const alto = hCeja + f.clips.reduce((a, cl) => a + bloque(cl), 0) + sep * (f.clips.length - 1);
+  let y = (h - alto) / 2;
+  ctx.fillStyle = c.texto;
+  ctx.fillRect(xLinea, y, linea, alto);
+
+  ctx.textAlign = "left";
+  ctx.textBaseline = "top";
+  ctx.font = `${14 * k}px ${c.mono}`;
+  ctx.letterSpacing = `${1.68 * k}px`;
+  ctx.fillStyle = c.tenue;
+  ctx.fillText(f.ceja.toUpperCase(), x, y);
+  ctx.letterSpacing = "0px";
+  y += hCeja;
+  f.clips.forEach((cl, i) => {
+    if (i > 0) y += sep;
+    ctx.font = `700 ${48 * k}px ${c.display}`;
+    ctx.fillStyle = BLANCO_MARCA;
+    ctx.fillText(cl.modelo, x, y, anchoTexto);
+    y += 48 * k * 1.1;
+    if (cl.forma) {
+      y += 8 * k;
+      ctx.font = `${26 * k}px ${c.display}`;
+      ctx.fillStyle = c.tenue;
+      ctx.fillText(cl.forma, x, y, anchoTexto);
+      y += 26 * k * 1.2;
+    }
+    if (cl.medidaMm !== undefined) {
+      y += 26 * k;
+      const valor = cl.medidaMm.toFixed(1).replace(".", ",");
+      ctx.font = `600 ${64 * k}px ${c.display}`;
+      ctx.fillStyle = c.texto;
+      ctx.fillText(valor, x, y);
+      const anchoV = ctx.measureText(valor).width;
+      ctx.font = `${16 * k}px ${c.mono}`;
+      ctx.fillStyle = c.tenue;
+      ctx.fillText("mm", x + anchoV + 6 * k, y + 64 * k - 16 * k * 1.1);
+      y += 64 * k + 10 * k;
+      ctx.font = `${14 * k}px ${c.mono}`;
+      ctx.letterSpacing = `${1.4 * k}px`;
+      ctx.fillStyle = c.tenue;
+      ctx.fillText("LONGITUD DE PALA", x, y, anchoTexto);
+      ctx.letterSpacing = "0px";
+      y += 14 * k;
+    }
+  });
 }
 
 /** El rótulo del vídeo, espejo de `.hud-pres*` y de `HudVideo`. Los tamaños son
@@ -301,7 +376,7 @@ export function pintarRotulo(ctx: Ctx2D, r: RotuloVideo, c: ColoresRotulo, w: nu
 
   // Tarjeta del resumen: un panel de --viewer-bg al 80 % (para que se lea sobre
   // el 3D) con las líneas alineadas a la izquierda y, al pie, la cautela.
-  if (r.lineas?.length) {
+  if (r.lineas?.length && !r.ficha) {
     ctx.textBaseline = "top";
     ctx.font = `600 ${28 * k}px ${c.display}`;
     const paso = 44 * k, alto = 28 * k, pad = 28 * k, radio = 14 * k;
@@ -329,6 +404,7 @@ export function pintarRotulo(ctx: Ctx2D, r: RotuloVideo, c: ColoresRotulo, w: nu
     const y0 = yTop + pad;
     r.lineas.forEach((l, i) => ctx.fillText(l, x0 + pad, y0 + i * paso));
   }
+  if (r.ficha?.clips.length) pintarFicha(ctx, r.ficha, c, w, h);
   if (r.pie) {
     ctx.textAlign = "right";
     ctx.textBaseline = "alphabetic";

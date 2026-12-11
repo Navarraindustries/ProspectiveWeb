@@ -21,6 +21,22 @@ describe("HudVideo", () => {
   });
 });
 
+describe("HudVideo con ficha", () => {
+  it("muestra ceja, modelo, forma y medida en español", () => {
+    const ficha = { ceja: "CLIP COLOCADO", clips: [{ modelo: "NAVARRO™ T3", forma: "Angulado 30°", medidaMm: 10 }] };
+    const { container } = render(<HudVideo rotulo={{ ...R, ficha }} progreso={{ t: 0, total: 1000 }} />);
+    expect(container.querySelector(".hud-video-ficha-ceja")?.textContent).toBe("CLIP COLOCADO");
+    expect(container.querySelector(".hud-video-ficha-modelo")?.textContent).toBe("NAVARRO™ T3");
+    expect(container.querySelector(".hud-video-ficha-forma")?.textContent).toBe("Angulado 30°");
+    expect(container.querySelector(".hud-video-ficha-num")?.textContent).toBe("10,0");
+    expect(container.textContent).toContain("LONGITUD DE PALA");
+  });
+  it("sin ficha no hay ficha", () => {
+    const { container } = render(<HudVideo rotulo={R} progreso={{ t: 0, total: 1000 }} />);
+    expect(container.querySelector(".hud-video-ficha")).toBeNull();
+  });
+});
+
 // Revisión final (menor 2): dos líneas iguales (dos coils de la misma talla
 // en grupos distintos, p. ej.) chocaban como claves de React.
 describe("HudVideo con líneas repetidas", () => {

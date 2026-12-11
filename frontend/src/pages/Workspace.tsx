@@ -40,6 +40,7 @@ import { ViewerWorkspace } from "../vtk/Viewer";
 import { matchShortcut } from "../vtk/shortcuts";
 import { RecordButton } from "../components/RecordButton";
 import { CaseVideoButton } from "../components/CaseVideoButton";
+import { VERSION_NAVARRO } from "../vtk/versionVideo";
 import { ARCHIVAR_EN_CASO, sinCasoAviso } from "../lib/textos";
 import { PREF_PANEL_COLLAPSED, RightPanelColumn, useUnfoldForNote } from "../components/RightPanelColumn";
 import { useStoredFlag } from "../vtk/viewerPrefs";
@@ -516,6 +517,7 @@ export function Workspace({
         />}
         {!movil && <RecordButton step={step} onMessage={setRecMessage} soloIcono={soloIcono} size={tamAccion} />}
         {!movil && <CaseVideoButton onMessage={setRecMessage} soloIcono={soloIcono} size={tamAccion} />}
+        {!movil && <CaseVideoButton version={VERSION_NAVARRO} onMessage={setRecMessage} soloIcono={soloIcono} size={tamAccion} />}
         {/* Sin estudio archivado: la sesión aún no es de nadie. Con el
             paciente ya fijado, «Adjuntar a un caso» sonaba a elegir paciente
             otra vez; lo que falta es el caso donde archivar (F1-107). */}

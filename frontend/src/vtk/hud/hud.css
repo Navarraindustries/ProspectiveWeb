@@ -278,6 +278,20 @@ html[data-presentacion-activa] [data-presentacion="fija"] { visibility: visible;
 .hud-video-aviso { color: var(--hud-red); }
 .hud-video-panel { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); padding: 28px; border-radius: 14px; background: color-mix(in srgb, var(--viewer-bg) 80%, transparent); }
 .hud-video-lineas { margin: 0; padding: 0; list-style: none; text-align: left; font-family: var(--font-display); font-size: 28px; font-weight: 600; color: var(--hud-text); display: flex; flex-direction: column; gap: 10px; }
+/* La ficha lateral del resumen del vídeo Navarro: espejo de `pintarFicha`
+   (composeCapture.ts). Velo del fondo sobre el 34 % derecho y, sin caja, una
+   línea azul con la ceja y un bloque por clip. */
+.hud-video-velo { position: absolute; top: 0; right: 0; bottom: 0; width: 34%; background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--viewer-bg) 82%, transparent) 38%); }
+.hud-video-ficha { position: absolute; right: 86px; top: 50%; transform: translateY(-50%); width: 480px; box-sizing: border-box; padding-left: 31px; border-left: 5px solid var(--hud-text); display: flex; flex-direction: column; color: var(--on-media); }
+.hud-video-ficha-ceja { font-family: var(--font-mono); font-size: 14px; letter-spacing: .12em; text-transform: uppercase; color: var(--hud-text-dim); margin-bottom: 18px; }
+.hud-video-ficha-clip { display: flex; flex-direction: column; }
+.hud-video-ficha-clip + .hud-video-ficha-clip { margin-top: 40px; }
+.hud-video-ficha-modelo { font-family: var(--font-display); font-size: 48px; font-weight: 700; line-height: 1.1; }
+.hud-video-ficha-forma { margin-top: 8px; font-family: var(--font-display); font-size: 26px; line-height: 1.2; color: var(--hud-text-dim); }
+.hud-video-ficha-medida { margin-top: 26px; display: flex; align-items: baseline; gap: 6px; color: var(--hud-text); }
+.hud-video-ficha-num { font-family: var(--font-display); font-size: 64px; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; }
+.hud-video-ficha-mm { font-family: var(--font-mono); font-size: 16px; color: var(--hud-text-dim); }
+.hud-video-ficha-etiqueta { margin-top: 10px; font-family: var(--font-mono); font-size: 14px; letter-spacing: .1em; color: var(--hud-text-dim); }
 .hud-video-pie { right: 36px; bottom: 34px; font-family: var(--font-mono); font-size: 14px; color: var(--hud-text-dim); }
 .hud-video-estado { right: 36px; top: 96px; font-family: var(--font-mono); font-size: 12px; letter-spacing: .08em; color: var(--hud-text-dim); }
 /* La pregunta de antes de grabar (HudVideoAvisos): los avisos en la tarjeta, con filete ámbar, y las dos salidas. */

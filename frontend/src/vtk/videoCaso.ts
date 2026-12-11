@@ -25,16 +25,18 @@ import { duracionDelEnsayoMs, poseDelEnsayo } from "../components/planning/ensay
 import { fromStoredClip, toPlacement } from "../components/planning/placedClips";
 import type { GrabFn } from "./captureRenderWindow";
 import type { ColoresRotulo, FrameLayout } from "./composeCapture";
+import { pintarLogo, type CrearTrazo, type CtxMarca } from "./pintarMarca";
 import type { Vec3 } from "./geometry";
 import { lesionFrameRadiusMm } from "./lesionFrame";
 import type { CameraController, CameraState, MeshLayer, PartsHandle } from "./MeshView";
 import { cifrasClave } from "./presentation";
 import type { FrameSource } from "./viewerRecorder";
+import { VERSION_CASO, duracionConMarcaMs, duracionMarcaMs, momentoDelVideo, type VersionVideo } from "./versionVideo";
 import type { EntradaCapasVideo, SacoDeformado } from "./videoCapas";
 import { coilsEn, parametrizarStentDelCaso, stentEn, webEn, type EjeStent, type PistasStent } from "./videoColocacion";
 import { duracionTotalMs, fotograma, type FotogramaVideo, type PosesVideo } from "./videoDirector";
 import {
-  DURACION_COLOCACION_MS, DURACION_MS, MAX_CLIPS, agruparNombres, guionDelVideo,
+  DURACION_COLOCACION_MS, DURACION_MS, MAX_CLIPS, agruparNombres, guionDelVideo, partirNombreClip,
   type CasoVideo, type DispositivoVideo, type EscenaVideo, type RotuloVideo,
 } from "./videoGuion";
 
@@ -111,6 +113,12 @@ export interface VideoListo {
   /** Pone el fotograma en el visor: piezas, cámara (que pinta) y rótulo.
    *  `tMs`, si se sabe, es para el reloj del HUD. */
   aplicar: (f: FotogramaVideo, tMs?: number) => void;
+  /** La versión con la que se preparó (el caso, o Navarro con sus logos).
+   *  `prepararVideo` siempre la pone; sin ella, `VERSION_CASO`. */
+  version?: VersionVideo;
+  /** Lo que dura la grabación entera: entrada de logos + caso + salida.
+   *  `prepararVideo` siempre la pone; sin ella, `duracionTotalMs(guion)`. */
+  totalMs?: number;
 }
 
 /** Lo que el grabador necesita del visor en cada fotograma. */
@@ -127,7 +135,7 @@ export interface CaseVideo {
   /** Prepara el vídeo. `alCancelar` avisa si el visor lo corta después (Esc
    *  no: lo atiende quien graba; sí la pestaña oculta, otro paso o el visor
    *  desmontado): entonces no se entrega nada. Rechaza si se cancela a medias. */
-  preparar: (alCancelar?: () => void) => Promise<VideoListo>;
+  preparar: (alCancelar?: () => void, version?: VersionVideo) => Promise<VideoListo>;
   fuente: (v: VideoListo, t0: number) => FrameSource;
   /** Enseña los avisos en la capa del modo vídeo (el topbar está oculto) y
    *  resuelve true con «Grabar igualmente», false con «Volver y arreglarlo».
@@ -214,6 +222,11 @@ function piezasDelVideo(
     atraviesaVaso: false, ilustrativo: tipo === "coils" || tipo === "web",
   });
 
+  // Modelo, forma y longitud de pala del clip para la ficha del vídeo Navarro.
+  // El clip guardado (`PlacedClipState`) solo trae su nombre, el mismo del
+  // resumen: no hay forma ni longitud aparte que tenga prioridad sobre él.
+  const datosFicha = (nombre: string) => partirNombreClip(nombre);
+
   // Sin malla en la escena (no se cargó, o se quitó) no hay nada que
   // enseñar: va en el resumen, sin una escena vacía.
   const sinMalla = (url: string | null) => (url ? {} : { sinColocar: true });
@@ -283,7 +296,7 @@ function piezasDelVideo(
     // clip: la malla cocida los lleva todos juntos y el diseño la deja fuera.
     // Sin escena; va en el resumen.
     if (!anim) {
-      out.push({ d: { ...base(it, "clip", [], DURACION_MS.quieto), sinColocar: true }, capas: [], capasSaco: [], animar: () => null });
+      out.push({ d: { ...base(it, "clip", [], DURACION_MS.quieto), ...datosFicha(it.label), sinColocar: true }, capas: [], capasSaco: [], animar: () => null });
       return;
     }
     const i = out.length;
@@ -293,7 +306,7 @@ function piezasDelVideo(
     const saco = datos.saco;
     const capasSaco: MeshLayer[] = saco ? anim.sac_frames.map((url, f) => ({ ...saco, url, id: `video-saco-${i}-${f}` })) : [];
     out.push({
-      d: { ...base(it, "clip", ids, duracionDelEnsayoMs(anim)), atraviesaVaso: (anim.path_hits?.length ?? 0) > 0 },
+      d: { ...base(it, "clip", ids, duracionDelEnsayoMs(anim)), ...datosFicha(it.label), atraviesaVaso: (anim.path_hits?.length ?? 0) > 0 },
       capas: ids.map((id, j) => ({ url: urls[j], color: datos.colores.clip, opacity: 1, id })),
       capasSaco,
       // Las matrices del ensayo son de gl-matrix (por columnas): van tal cual,
@@ -342,7 +355,10 @@ const leer = (cam: CameraController): CameraState => {
 
 const claveVisibles = (v: FotogramaVideo["visibles"]) => `${v.saco ? 1 : 0}:${v.dispositivos.join(",")}`;
 
-export async function prepararVideo(deps: DepsVideo): Promise<VideoListo> {
+/** El caso, o una versión suya: con `familias` solo se prepara lo de esas
+ *  familias (el vídeo Navarro, solo clips), y con `neutro` el guion no habla
+ *  de estrategia. Sin versión, el vídeo del caso de siempre. */
+export async function prepararVideo(deps: DepsVideo, version: VersionVideo = VERSION_CASO): Promise<VideoListo> {
   const { datos, api } = deps;
   const sid = datos.sessionId;
   const seguir = () => { if (deps.vivo && !deps.vivo()) throw new Error("Vídeo del caso cancelado."); };
@@ -351,7 +367,10 @@ export async function prepararVideo(deps: DepsVideo): Promise<VideoListo> {
   try {
     const res = await api.placedDevices(sid);
     seguir();
-    const summary = res.summary ?? [];
+    // Antes de nada: así los índices de piezas, animadores, poses y capas
+    // coinciden, y no se pide nada de otras familias (webSizing, mallas).
+    const familias = version.familias;
+    const summary = (res.summary ?? []).filter((s) => !familias || familias.includes(s.kind));
     // Los clips, de la misma respuesta que sus nombres (el resumen sale de esa
     // lista guardada, en su orden): nombre, sitio, informe y vídeo, de una fuente.
     const guardados = res.placed_clips?.clips ?? [];
@@ -380,8 +399,11 @@ export async function prepararVideo(deps: DepsVideo): Promise<VideoListo> {
     // Morfometría el visor no las carga); las del visor, de respaldo.
     const mallas = { stent: res.mesh_urls?.stent ?? datos.mallas.stent, coils: res.mesh_urls?.coils ?? datos.mallas.coils };
     const piezas = piezasDelVideo(summary, anims, web, { ...datos, mallas });
+    if (version.id === "navarro" && !piezas.some((p) => p.d.tipo === "clip" && !p.d.sinColocar)) {
+      throw new Error("Ningún clip se pudo animar: guarda el plan de clips y vuelve a intentarlo.");
+    }
     const caso = casoDelVideo(datos, res.strategy ?? null, piezas.map((p) => p.d));
-    const guion = guionDelVideo(caso);
+    const guion = guionDelVideo(caso, { neutro: version.neutro });
     const avisos = avisosDelVideo(caso.dispositivos, caso.hayAbordaje);
     montado = true;
     const partes = await conPlazo(
@@ -452,7 +474,7 @@ export async function prepararVideo(deps: DepsVideo): Promise<VideoListo> {
         deps.publicar({ rotulo: f.rotulo, tMs: t, totalMs, visibles: f.visibles, sacoDeformado });
       }
     };
-    return { guion, poses, aplicar, avisos };
+    return { guion, poses, aplicar, avisos, version, totalMs: duracionConMarcaMs(version, totalMs) };
   } catch (e) {
     if (montado) deps.salir();
     throw e;
@@ -475,16 +497,49 @@ function direccion(a: Vec3, b: Vec3): Vec3 | null {
   return l < 1e-6 ? null : [d[0] / l, d[1] / l, d[2] / l];
 }
 
-/** El `FrameSource` del vídeo: solo la escena 3D, a su tamaño, y el rótulo del instante. */
-export function fuenteDelVideo(v: VideoListo, t0: number, leerEscena: () => EscenaGrabable | null, now: () => number): FrameSource {
+/** El trazo de los logos en el navegador. Constante de módulo: `pintarLogo`
+ *  guarda los `Path2D` por esta función, y una nueva por fotograma los reharía. */
+const TRAZO_NAVEGADOR: CrearTrazo = (d) => new Path2D(d);
+
+/** El `FrameSource` del vídeo: solo la escena 3D, a su tamaño, y el rótulo del
+ *  instante; con versión, los logos de entrada y salida sobre el fondo. */
+export function fuenteDelVideo(
+  v: VideoListo, t0: number, leerEscena: () => EscenaGrabable | null, now: () => number, trazo: CrearTrazo = TRAZO_NAVEGADOR,
+): FrameSource {
+  const casoMs = duracionTotalMs(v.guion);
+  const version = v.version ?? VERSION_CASO;
+  const finEntrada = duracionMarcaMs(version.entrada);
+  // Qué fase de logos se aplicó ya al visor: durante ella queda quieto.
+  let fijada: "entrada" | "salida" | null = null;
   return {
     read: () => {
       const escena = leerEscena();
       if (!escena) return null;
       const t = now() - t0;
-      const f = fotograma(v.guion, v.poses, t);
-      v.aplicar(f, t);
       const { width: w, height: h, colores: c } = escena;
+      const m = momentoDelVideo(version, casoMs, t);
+      if (m.fase === "marca") {
+        const fase = t < finEntrada ? "entrada" : "salida";
+        if (fijada !== fase) {
+          fijada = fase;
+          const tCaso = fase === "entrada" ? 0 : casoMs;
+          v.aplicar(fotograma(v.guion, v.poses, tCaso), tCaso);
+        }
+        const { tramo, tLocalMs } = m;
+        const layout: FrameLayout & { grabs: (GrabFn | null)[] } = {
+          width: w, height: h,
+          panes: [],
+          colors: { hud: c.texto, dim: c.tenue, gap: c.fondo },
+          fontFamily: c.mono,
+          hudLevel: "limpio",
+          marca: (ctx, ww, hh) => pintarLogo(ctx as unknown as CtxMarca, tramo.logo, tLocalMs, tramo.duracionMs, ww, hh, { rapido: tramo.rapido, trazo }),
+          grabs: [],
+        };
+        return layout;
+      }
+      fijada = null;
+      const f = fotograma(v.guion, v.poses, m.tCasoMs);
+      v.aplicar(f, m.tCasoMs);
       const layout: FrameLayout & { grabs: (GrabFn | null)[] } = {
         width: w, height: h,
         panes: [{ id: "scene", rect: { x: 0, y: 0, w, h } }],
@@ -515,6 +570,8 @@ export interface EntornoVideo {
   doc?: DocVisible | null;
   /** Pinta (o, con null, quita) la pregunta de antes de grabar en la capa del modo vídeo. */
   preguntar?: (p: PreguntaVideo | null) => void;
+  /** Cómo se crea un trazo de logo; por defecto `new Path2D(d)`. Las pruebas ponen uno propio. */
+  trazo?: CrearTrazo;
 }
 
 /** El vídeo del caso con su cierre. `cortar` es el cierre que manda el visor
@@ -539,14 +596,14 @@ export function crearVideoCaso(e: EntornoVideo): CaseVideo & { cortar: () => voi
   function alOcultar() { if (doc?.hidden) cerrar(true); }
 
   return {
-    async preparar(alCancelar) {
+    async preparar(alCancelar, version = VERSION_CASO) {
       cerrar(false);
       const deps = e.deps();
       const s = { deps, inicial: deps.camara()?.getState() ?? null, alCancelar };
       sesion = s;
       doc?.addEventListener("visibilitychange", alOcultar);
       try {
-        return await prepararVideo({ ...deps, vivo: () => sesion === s });
+        return await prepararVideo({ ...deps, vivo: () => sesion === s }, version);
       } catch (err) {
         if (sesion === s) cerrar(false);
         throw err;
@@ -569,7 +626,7 @@ export function crearVideoCaso(e: EntornoVideo): CaseVideo & { cortar: () => voi
     },
     fuente(v, t0) {
       const s = sesion;
-      return fuenteDelVideo(v, t0, () => (s && sesion === s ? e.leerEscena() : null), now);
+      return fuenteDelVideo(v, t0, () => (s && sesion === s ? e.leerEscena() : null), now, e.trazo);
     },
     cancelar: () => cerrar(false),
     cortar: () => cerrar(true),

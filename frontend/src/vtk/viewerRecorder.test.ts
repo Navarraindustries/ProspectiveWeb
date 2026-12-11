@@ -77,6 +77,7 @@ describe("formato", () => {
   it("el nombre del fichero no lleva nada del paciente", () => {
     expect(recordingFileName("video/mp4", new Date(2026, 8, 30, 9, 5, 7))).toBe("prospective-20260930-090507.mp4");
     expect(recordingFileName("video/webm")).toMatch(/\.webm$/);
+    expect(recordingFileName("video/mp4", new Date(2026, 11, 7, 15, 30, 0), "prospective-navarro")).toBe("prospective-navarro-20261207-153000.mp4");
   });
 });
 

@@ -205,8 +205,8 @@ export const browserRecorderDeps: RecorderDeps = {
 };
 
 /** Un nombre de fichero sin datos del paciente: fecha y hora, nada más. */
-export function recordingFileName(mimeType: string, when: Date = new Date()): string {
-  return `${sello(when)}.${mimeType.includes("mp4") ? "mp4" : "webm"}`;
+export function recordingFileName(mimeType: string, when: Date = new Date(), prefijo = "prospective"): string {
+  return `${sello(when, prefijo)}.${mimeType.includes("mp4") ? "mp4" : "webm"}`;
 }
 
 /** Lo mismo para una captura que se descarga: fecha y hora, nada del paciente. */
@@ -214,7 +214,7 @@ export function captureFileName(when: Date = new Date()): string {
   return `${sello(when)}.png`;
 }
 
-function sello(when: Date): string {
+function sello(when: Date, prefijo = "prospective"): string {
   const p = (n: number) => String(n).padStart(2, "0");
-  return `prospective-${when.getFullYear()}${p(when.getMonth() + 1)}${p(when.getDate())}-${p(when.getHours())}${p(when.getMinutes())}${p(when.getSeconds())}`;
+  return `${prefijo}-${when.getFullYear()}${p(when.getMonth() + 1)}${p(when.getDate())}-${p(when.getHours())}${p(when.getMinutes())}${p(when.getSeconds())}`;
 }

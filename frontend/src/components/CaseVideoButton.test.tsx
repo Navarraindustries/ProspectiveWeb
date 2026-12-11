@@ -23,6 +23,7 @@ vi.mock("../vtk/viewerRecorder", async (orig) => ({
 vi.mock("../vtk/videoDirector", () => ({ duracionTotalMs: () => 10_000 }));
 
 import { CaseVideoButton } from "./CaseVideoButton";
+import { VERSION_NAVARRO } from "../vtk/versionVideo";
 
 const resultado = (over = {}) => ({
   blob: new Blob(["v"], { type: "video/mp4" }), mimeType: "video/mp4",
@@ -68,6 +69,14 @@ describe("el botón «Vídeo del caso»", () => {
     expect(b.getAttribute("title")).toMatch(/malla de vasos/);
     fireEvent.click(b);
     expect(preparar).not.toHaveBeenCalled();
+  });
+
+  it("los motivos del vídeo del caso siguen diciendo «el vídeo del caso»", () => {
+    planning.caseVideo = null;
+    const { unmount } = render(<CaseVideoButton onMessage={vi.fn()} soportaGrabar={() => true} />);
+    expect(screen.getByRole("button", { name: /Vídeo del caso/ }).getAttribute("title"))
+      .toBe("Abre un paso con el visor 3D para generar el vídeo del caso");
+    unmount();
   });
 
   it("sin grabación de vídeo en el navegador queda deshabilitado con el motivo y no prepara", () => {
@@ -341,5 +350,121 @@ describe("el botón «Vídeo del caso»", () => {
       expect(confirmar).not.toHaveBeenCalled();
       expect(startRecording).toHaveBeenCalledTimes(1);
     });
+  });
+});
+
+describe("el botón «Vídeo Navarro»", () => {
+  const navarro = (extra = {}) => render(<CaseVideoButton version={VERSION_NAVARRO} onMessage={vi.fn()} soportaGrabar={() => true} {...extra} />);
+  const pulsarN = () => fireEvent.click(screen.getByRole("button", { name: /Vídeo Navarro/ }));
+  const conClip = () => { planning.placedClips = [{}]; planning.setVideoEnCurso = vi.fn(); planning.videoEnCurso = null; };
+
+  it("sin malla de vasos o sin visor, el motivo nombra el vídeo Navarro", () => {
+    planning.segmentation = null;
+    const { unmount } = navarro();
+    expect(screen.getByRole("button", { name: /Vídeo Navarro/ }).getAttribute("title"))
+      .toBe("Segmenta o carga la malla de vasos para generar el vídeo Navarro");
+    unmount();
+  });
+
+  it("sin visor 3D, el motivo nombra el vídeo Navarro", () => {
+    planning.caseVideo = null;
+    navarro();
+    expect(screen.getByRole("button", { name: /Vídeo Navarro/ }).getAttribute("title"))
+      .toBe("Abre un paso con el visor 3D para generar el vídeo Navarro");
+  });
+
+  it("navarro sin clips colocados: desactivado con su motivo", () => {
+    planning.placedClips = [];
+    navarro();
+    const b = screen.getByRole("button", { name: /Vídeo Navarro/ });
+    expect(b).toBeDisabled();
+    expect(b.getAttribute("title")).toBe("Coloca un clip para grabar el vídeo Navarro");
+  });
+
+  it("navarro llama a preparar con VERSION_NAVARRO", async () => {
+    conClip();
+    navarro();
+    pulsarN();
+    await screen.findByRole("button", { name: /Grabando/ });
+    expect(preparar).toHaveBeenCalledWith(expect.any(Function), VERSION_NAVARRO);
+  });
+
+  it("navarro descarga prospective-navarro-… y guarda con etiqueta «Vídeo Navarro · …»", async () => {
+    conClip();
+    const nombres: string[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) { nombres.push(this.download); });
+    const onMessage = vi.fn();
+    navarro({ onMessage });
+    pulsarN();
+    await screen.findByRole("button", { name: /Grabando/ });
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+    await waitFor(() => expect(saveRecording).toHaveBeenCalled());
+    expect(nombres[0]).toMatch(/^prospective-navarro-\d{8}-\d{6}\.mp4$/);
+    expect(saveRecording.mock.calls[0][1].label).toMatch(/^Vídeo Navarro · /);
+    await waitFor(() => expect(onMessage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ tone: "ok", text: expect.stringContaining("Vídeo Navarro de ") })));
+  });
+
+  it("navarro usa listo.totalMs para maxMs y para la entrega", async () => {
+    conClip();
+    preparar.mockResolvedValue({ guion: [], poses: {}, aplicar: vi.fn(), avisos: [], totalMs: 20_000 });
+    clic();
+    navarro();
+    pulsarN();
+    expect(await screen.findByRole("button", { name: /Grabando 0:00 \/ 0:20/ })).toBeTruthy();
+    expect(startRecording.mock.calls[0][1]).toMatchObject({ maxMs: 22_000 });
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+    expect(saveRecording).not.toHaveBeenCalled();
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+    await waitFor(() => expect(saveRecording).toHaveBeenCalled());
+  });
+
+  it("con videoEnCurso del otro, desactivado con «Espera a que termine el otro vídeo»", () => {
+    conClip();
+    planning.videoEnCurso = "caso";
+    navarro();
+    const b = screen.getByRole("button", { name: /Vídeo Navarro/ });
+    expect(b).toBeDisabled();
+    expect(b.getAttribute("title")).toBe("Espera a que termine el otro vídeo");
+  });
+
+  it("el botón del caso también espera si graba Navarro", () => {
+    planning.videoEnCurso = "navarro";
+    render(<CaseVideoButton onMessage={vi.fn()} soportaGrabar={() => true} />);
+    const b = screen.getByRole("button", { name: /Vídeo del caso/ });
+    expect(b).toBeDisabled();
+    expect(b.getAttribute("title")).toBe("Espera a que termine el otro vídeo");
+  });
+
+  it("al empezar pone videoEnCurso y al terminar o cancelar lo deja en null", async () => {
+    conClip();
+    const set = planning.setVideoEnCurso as ReturnType<typeof vi.fn>;
+    clic();
+    const { unmount } = navarro();
+    pulsarN();
+    await screen.findByRole("button", { name: /Grabando/ });
+    expect(set).toHaveBeenCalledWith("navarro");
+    planning.videoEnCurso = "navarro";
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+    await waitFor(() => expect(set).toHaveBeenLastCalledWith(null));
+    unmount();
+
+    set.mockClear();
+    planning.videoEnCurso = null;
+    navarro();
+    pulsarN();
+    await screen.findByRole("button", { name: /Grabando/ });
+    planning.videoEnCurso = "navarro";
+    fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => expect(set).toHaveBeenLastCalledWith(null));
+  });
+
+  it("si preparar falla, el mensaje dice «vídeo Navarro» con su mayúscula", async () => {
+    conClip();
+    preparar.mockRejectedValue("fallo");
+    const onMessage = vi.fn();
+    navarro({ onMessage });
+    pulsarN();
+    await waitFor(() => expect(onMessage).toHaveBeenLastCalledWith({ tone: "err", text: "No se pudo preparar el vídeo Navarro." }));
   });
 });

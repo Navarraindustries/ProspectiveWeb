@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ETIQUETA_CUELLO, ETIQUETA_DIAMETRO } from "./presentation";
-import { DURACION_MS, MAX_CLIPS, TOPE_MS, agruparNombres, guionDelVideo, type CasoVideo, type DispositivoVideo } from "./videoGuion";
+import { DURACION_MS, MAX_CLIPS, TOPE_MS, agruparNombres, guionDelVideo, partirNombreClip, type CasoVideo, type DispositivoVideo } from "./videoGuion";
 
 const dispo = (o: Partial<DispositivoVideo> = {}): DispositivoVideo => ({
   tipo: "clip", label: "Clip NAVARRO T3 30° 10 mm", enPlan: true, idsCapas: ["c1"], duracionMs: 4000,
@@ -154,5 +154,77 @@ describe("guionDelVideo", () => {
   it("lesión sin sitio se titula Lesión", () => {
     const g = guionDelVideo(base({ lesion: { sitio: null, cifras: [OD] } }));
     expect(g[1].rotulo.titulo).toBe("Lesión");
+  });
+});
+
+// Modo neutro (vídeo Navarro): el resumen y la colocación no hablan de estrategia ni de alternativas.
+describe("guionDelVideo neutro", () => {
+  it("neutro: estrategia stent con un clip colocado", () => {
+    const c = base({ estrategia: "stent", dispositivos: [dispo({ tipo: "clip", label: "Clip T3", enPlan: false })] });
+    const g = guionDelVideo(c, { neutro: true });
+    const resumen = g.at(-1)!.rotulo;
+    expect(resumen.ficha).toEqual({ ceja: "CLIP COLOCADO", clips: [{ modelo: "Clip T3" }] });
+    expect(resumen.lineas).toBeUndefined();
+    expect(JSON.stringify(resumen.ficha)).not.toMatch(/Estrategia|plan|Alternativa|Stent/i);
+    expect(g.find((e) => e.id === "colocacion")!.rotulo.ceja).toBe("VÍDEO DEL CASO");
+  });
+
+  it("neutro: dos clips iguales", () => {
+    const c = base({ dispositivos: [dispo({ label: "Clip T3" }), dispo({ label: "Clip T3" })] });
+    const ficha = guionDelVideo(c, { neutro: true }).at(-1)!.rotulo.ficha!;
+    expect(ficha.ceja).toBe("CLIPS COLOCADOS");
+    expect(ficha.clips).toHaveLength(2);
+  });
+
+  it("neutro: la ficha de un clip sale del nombre partido", () => {
+    const c = base({ dispositivos: [dispo({ label: "NAVARRO™ T3 Angulado 30° 10,0 mm" })] });
+    const r = guionDelVideo(c, { neutro: true }).at(-1)!.rotulo;
+    expect(r.ficha).toEqual({ ceja: "CLIP COLOCADO", clips: [{ modelo: "NAVARRO™ T3", forma: "Angulado 30°", medidaMm: 10 }] });
+    expect(r.lineas).toBeUndefined();
+  });
+
+  it("neutro: los campos del dispositivo mandan sobre el nombre", () => {
+    const c = base({ dispositivos: [dispo({ label: "NAVARRO™ T3 Angulado 30° 10,0 mm", forma: "Curvo", medidaMm: 8 })] });
+    expect(guionDelVideo(c, { neutro: true }).at(-1)!.rotulo.ficha!.clips[0]).toEqual({ modelo: "NAVARRO™ T3", forma: "Curvo", medidaMm: 8 });
+  });
+
+  it("neutro sin clips: las líneas de hoy, sin ficha vacía", () => {
+    const r = guionDelVideo(base(), { neutro: true }).at(-1)!.rotulo;
+    expect(r.ficha).toBeUndefined();
+    expect(r.lineas).toEqual(["Clips colocados"]);
+  });
+
+  it("sin neutro no hay ficha y las líneas salen como siempre", () => {
+    const r = guionDelVideo(base({ dispositivos: [dispo({ label: "Clip T3" })] })).at(-1)!.rotulo;
+    expect(r.ficha).toBeUndefined();
+    expect(r.lineas).toContain("· Clip T3");
+  });
+
+  it("neutro: orden de entrada", () => {
+    const c = base({ dispositivos: [dispo({ label: "A", enPlan: false }), dispo({ label: "B", enPlan: true })] });
+    const t = (o?: { neutro?: boolean }) => guionDelVideo(c, o).filter((e) => e.id === "colocacion").map((e) => e.rotulo.titulo);
+    expect(t({ neutro: true })).toEqual(["A", "B"]);
+    expect(t()).toEqual(["B", "A"]);
+  });
+});
+
+describe("partirNombreClip", () => {
+  it("modelo, forma y medida", () => {
+    expect(partirNombreClip("NAVARRO™ T3 Angulado 30° 10,0 mm")).toEqual({ modelo: "NAVARRO™ T3", forma: "Angulado 30°", medidaMm: 10 });
+  });
+  it("sin forma", () => {
+    expect(partirNombreClip("NAVARRO™ T1 Recto 7 mm")).toEqual({ modelo: "NAVARRO™ T1", forma: "Recto", medidaMm: 7 });
+    expect(partirNombreClip("NAVARRO™ T1 7 mm")).toEqual({ modelo: "NAVARRO™ T1", medidaMm: 7 });
+  });
+  it("punto decimal", () => {
+    expect(partirNombreClip("X Y Curvo 12.5 mm")).toEqual({ modelo: "X Y", forma: "Curvo", medidaMm: 12.5 });
+  });
+  it("sin espacio antes de mm, con espacios de más y con modelo de una palabra", () => {
+    expect(partirNombreClip("NAVARRO™ T3 Recto 10,0mm")).toEqual({ modelo: "NAVARRO™ T3", forma: "Recto", medidaMm: 10 });
+    expect(partirNombreClip("  NAVARRO™   T3   Angulado  30°   10,0  mm ")).toEqual({ modelo: "NAVARRO™ T3", forma: "Angulado 30°", medidaMm: 10 });
+    expect(partirNombreClip("Clip 8 mm")).toEqual({ modelo: "Clip", medidaMm: 8 });
+  });
+  it("sin medida, todo el nombre es el modelo", () => {
+    expect(partirNombreClip("Clip raro")).toEqual({ modelo: "Clip raro" });
   });
 });

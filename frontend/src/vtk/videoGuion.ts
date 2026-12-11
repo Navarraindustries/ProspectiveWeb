@@ -32,6 +32,11 @@ export interface DispositivoVideo {
   /** Lo que el resumen añade entre paréntesis. El WEB sin colocar, si no se
    *  da, dice «sin plano del cuello». */
   nota?: string;
+  /** Solo en clips: lo que la ficha del resumen neutro enseña. Si faltan, se
+   *  parten de `label` (`partirNombreClip`). */
+  modelo?: string;
+  forma?: string;
+  medidaMm?: number;
 }
 
 export interface CasoVideo {
@@ -42,6 +47,25 @@ export interface CasoVideo {
   dispositivos: DispositivoVideo[];
 }
 
+/** Un clip de la ficha lateral del resumen del vídeo Navarro. */
+export interface ClipFicha { modelo: string; forma?: string; medidaMm?: number }
+
+/** La ficha lateral del resumen neutro: ceja y un bloque por clip. */
+export interface FichaResumen { ceja: string; clips: ClipFicha[] }
+
+/** Parte «NAVARRO™ T3 Angulado 30° 10,0 mm» en modelo (las dos primeras
+ *  palabras), forma (lo que queda) y medida (el número final antes de «mm»,
+ *  con coma o punto). Sin medida, el nombre entero es el modelo. */
+export function partirNombreClip(nombre: string): ClipFicha {
+  const limpio = nombre.trim();
+  const m = /^(.*?)\s+(\d+(?:[.,]\d+)?)\s*mm$/i.exec(limpio);
+  if (!m) return { modelo: limpio };
+  const palabras = m[1].split(/\s+/).filter(Boolean);
+  const modelo = palabras.slice(0, 2).join(" ");
+  const forma = palabras.slice(2).join(" ");
+  return { modelo, ...(forma ? { forma } : {}), medidaMm: parseFloat(m[2].replace(",", ".")) };
+}
+
 export interface RotuloVideo {
   ceja: string;
   titulo: string;
@@ -49,6 +73,8 @@ export interface RotuloVideo {
   aviso?: { texto: string; tono: "rojo" };
   esquina?: string;
   lineas?: string[];
+  /** Resumen neutro (vídeo Navarro): la ficha lateral en lugar de `lineas`. */
+  ficha?: FichaResumen;
   pie?: string;
 }
 
@@ -69,15 +95,17 @@ const NOMBRE_ESTRATEGIA: Record<DeviceStrategy, string> = {
   web: "WEB",
 };
 
-const cejaDe = (d: DispositivoVideo): string =>
-  d.enPlan === true ? "EN EL PLAN" : d.enPlan === false ? "ALTERNATIVA EVALUADA" : "EVALUADO";
+/** `neutro`: el vídeo Navarro no habla de estrategia ni de alternativas. */
+const cejaDe = (d: DispositivoVideo, neutro = false): string =>
+  neutro ? "VÍDEO DEL CASO" : d.enPlan === true ? "EN EL PLAN" : d.enPlan === false ? "ALTERNATIVA EVALUADA" : "EVALUADO";
 
 const soloMedidas = (cifras: CifraClave[], cuelloMedido: boolean): CifraClave[] =>
   cuelloMedido ? cifras : cifras.filter((c) => c.etiqueta === ETIQUETA_DIAMETRO);
 
 /** El plan primero; dentro de cada grupo, el orden de entrada. */
-function ordenar(ds: DispositivoVideo[]): { d: DispositivoVideo; idx: number }[] {
+function ordenar(ds: DispositivoVideo[], neutro = false): { d: DispositivoVideo; idx: number }[] {
   const con = ds.map((d, idx) => ({ d, idx }));
+  if (neutro) return con;
   return [...con.filter((x) => x.d.enPlan === true), ...con.filter((x) => x.d.enPlan !== true)];
 }
 
@@ -94,15 +122,15 @@ function contarIguales(nombres: string[]): [string, number][] {
 }
 
 function lineasResumen(caso: CasoVideo, ds: DispositivoVideo[]): string[] {
-  const out: string[] = [
-    `Estrategia: ${caso.estrategia ? NOMBRE_ESTRATEGIA[caso.estrategia] : "sin estrategia marcada"}`,
-  ];
   const nombre = (d: DispositivoVideo) => {
     const nota = d.nota ?? (d.sinColocar && d.tipo === "web" ? "sin plano del cuello" : undefined);
     return `${d.label}${nota ? ` (${nota})` : ""}`;
   };
   // Dos clips iguales son una línea «×2», como los coils de una misma talla.
   const lista = (g: DispositivoVideo[]) => contarIguales(g.map(nombre)).map(([n, k]) => `· ${n}${k > 1 ? ` ×${k}` : ""}`);
+  const out: string[] = [
+    `Estrategia: ${caso.estrategia ? NOMBRE_ESTRATEGIA[caso.estrategia] : "sin estrategia marcada"}`,
+  ];
   const plan = ds.filter((d) => d.enPlan === true);
   const otros = ds.filter((d) => d.enPlan !== true);
   if (ds.length === 0 || (caso.estrategia && plan.length === 0)) out.push("Sin dispositivo en el plan");
@@ -111,8 +139,18 @@ function lineasResumen(caso: CasoVideo, ds: DispositivoVideo[]): string[] {
   return out;
 }
 
-export function guionDelVideo(caso: CasoVideo): EscenaVideo[] {
-  const ordenados = ordenar(caso.dispositivos);
+function fichaResumen(ds: DispositivoVideo[]): FichaResumen {
+  const clips = ds.map((d): ClipFicha => {
+    const p = partirNombreClip(d.label);
+    const forma = d.forma ?? p.forma, medidaMm = d.medidaMm ?? p.medidaMm;
+    return { modelo: d.modelo ?? p.modelo, ...(forma ? { forma } : {}), ...(medidaMm !== undefined ? { medidaMm } : {}) };
+  });
+  return { ceja: clips.length > 1 ? "CLIPS COLOCADOS" : "CLIP COLOCADO", clips };
+}
+
+export function guionDelVideo(caso: CasoVideo, opciones?: { neutro?: boolean }): EscenaVideo[] {
+  const neutro = opciones?.neutro ?? false;
+  const ordenados = ordenar(caso.dispositivos, neutro);
   let clips = 0;
   const conEscena: { d: DispositivoVideo; idx: number }[] = [];
   ordenados.forEach(({ d, idx }) => {
@@ -138,7 +176,7 @@ export function guionDelVideo(caso: CasoVideo): EscenaVideo[] {
     });
   }
   for (const { d, idx } of conEscena) {
-    const rotulo: RotuloVideo = { ceja: cejaDe(d), titulo: d.label, cifras: [] };
+    const rotulo: RotuloVideo = { ceja: cejaDe(d, neutro), titulo: d.label, cifras: [] };
     if (d.atraviesaVaso) rotulo.aviso = { texto: "Atraviesa un vaso", tono: "rojo" };
     if (d.ilustrativo) rotulo.esquina = "ILUSTRATIVO";
     bs.push({ id: "colocacion", dispositivo: idx, duracionMs: d.duracionMs + DURACION_MS.quieto, giro: false, rotulo });
@@ -146,7 +184,14 @@ export function guionDelVideo(caso: CasoVideo): EscenaVideo[] {
   const resumenCifras = caso.lesion ? soloMedidas(caso.lesion.cifras, caso.cuelloMedido).filter((c) => c.etiqueta === ETIQUETA_DIAMETRO || c.etiqueta === ETIQUETA_CUELLO) : [];
   bs.push({
     id: "resumen", duracionMs: DURACION_MS.resumen, giro: false,
-    rotulo: { ceja: "VÍDEO DEL CASO", titulo: "Resumen", cifras: resumenCifras, lineas: lineasResumen(caso, ordenados.map((x) => x.d)), pie: CAUTELA },
+    rotulo: {
+      ceja: "VÍDEO DEL CASO", titulo: "Resumen", cifras: resumenCifras,
+      // El vídeo Navarro enseña la ficha lateral; el del caso, las líneas de siempre.
+      ...(neutro
+        ? (ordenados.length ? { ficha: fichaResumen(ordenados.map((x) => x.d)) } : { lineas: ["Clips colocados"] })
+        : { lineas: lineasResumen(caso, ordenados.map((x) => x.d)) }),
+      pie: CAUTELA,
+    },
   });
 
   // Tope: se acortan las escenas de giro (repartido, con un mínimo), nunca las de colocación.

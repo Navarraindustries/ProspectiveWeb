@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 import type { ClipAnimationResult, ClipPlanRequest, DeviceSummaryItem, MorphometryResult, PlacedClipState } from "../api/types";
 import type { CameraController, CameraState, MeshLayer, PartsHandle } from "./MeshView";
 import type { EntradaCapasVideo } from "./videoCapas";
-import { fotograma } from "./videoDirector";
+import { duracionTotalMs, fotograma } from "./videoDirector";
+import { VERSION_NAVARRO } from "./versionVideo";
 import { DURACION_MS } from "./videoGuion";
 import {
   PLAZO_MONTAR_MS, apartarModos, cajaDelVideo, crearVideoCaso, fuenteDelVideo, prepararVideo,
@@ -100,6 +101,14 @@ function deps(opts: {
 }
 
 describe("prepararVideo", () => {
+  it("Navarro: el resumen lleva la ficha del clip, partida de su nombre", async () => {
+    const { d } = deps({ summary: [{ kind: "clips", label: "NAVARRO™ T3 Angulado 30° 10,0 mm", en_plan: true }] });
+    const v = await prepararVideo(d, VERSION_NAVARRO);
+    const r = v.guion.at(-1)!.rotulo;
+    expect(r.ficha).toEqual({ ceja: "CLIP COLOCADO", clips: [{ modelo: "NAVARRO™ T3", forma: "Angulado 30°", medidaMm: 10 }] });
+    expect(r.lineas).toBeUndefined();
+  });
+
   it("pide el resumen y la animación de cada clip, y calcula las poses", async () => {
     const { d, c } = deps();
     const v = await prepararVideo(d);
@@ -586,5 +595,116 @@ describe("apartarModos", () => {
     const set = setters();
     apartarModos({ oblicuo: false, recorrido: false, tubo: false, marcado: null }, set)();
     for (const f of Object.values(set)) expect(f).not.toHaveBeenCalled();
+  });
+});
+
+describe("vídeo Navarro: prepararVideo", () => {
+  const mixto: DeviceSummaryItem[] = [
+    { kind: "clips", label: "Clip T3", en_plan: true },
+    { kind: "stent_cl", label: "Stent FD 4 x 18 mm", en_plan: true },
+  ];
+
+  it("con stent y clip, solo prepara el clip: sin WEB, sin stent en las capas ni en el guion", async () => {
+    const { d } = deps({ summary: mixto, datos: { mallas: { stent: "/data/s/stent.vtp", coils: null } } });
+    const v = await prepararVideo(d, VERSION_NAVARRO);
+    expect(d.api.webSizing).not.toHaveBeenCalled();
+    expect(d.montar.mock.calls[0][0].dispositivos).toHaveLength(1);
+    expect(v.guion.filter((e) => e.id === "colocacion")).toHaveLength(1);
+    expect(JSON.stringify(v.guion)).not.toMatch(/Stent/);
+    expect(v.version).toBe(VERSION_NAVARRO);
+  });
+
+  it("sin la animación de ningún clip no graba: error exacto y sin montar", async () => {
+    const { d } = deps({ clipAnimation: async () => { throw new Error("422"); } });
+    await expect(prepararVideo(d, VERSION_NAVARRO)).rejects.toThrow("Ningún clip se pudo animar: guarda el plan de clips y vuelve a intentarlo.");
+    expect(d.montar).not.toHaveBeenCalled();
+  });
+
+  it("sin clips en el resumen tampoco graba", async () => {
+    const { d } = deps({ summary: [{ kind: "stent", label: "Stent", en_plan: true }] });
+    await expect(prepararVideo(d, VERSION_NAVARRO)).rejects.toThrow("Ningún clip se pudo animar");
+    expect(d.montar).not.toHaveBeenCalled();
+  });
+
+  it("el caso sin versión sigue igual: filtra nada y totalMs es el del guion", async () => {
+    const { d } = deps({ summary: mixto, datos: { mallas: { stent: "/data/s/stent.vtp", coils: null } } });
+    const v = await prepararVideo(d);
+    expect(d.montar.mock.calls[0][0].dispositivos).toHaveLength(2);
+    expect(v.version?.id).toBe("caso");
+    expect(v.totalMs).toBe(duracionTotalMs(v.guion));
+  });
+
+  it("totalMs navarro = guion + 11200", async () => {
+    const { d } = deps();
+    const v = await prepararVideo(d, VERSION_NAVARRO);
+    expect(v.totalMs).toBe(duracionTotalMs(v.guion) + 11200);
+  });
+});
+
+describe("vídeo Navarro: fuenteDelVideo y cierre", () => {
+  const colores = { texto: "a", tenue: "b", ambar: "c", rojo: "d", fondo: "FONDO", display: "f", mono: "g" };
+  const escena = (): EscenaGrabable => ({ width: 960, height: 540, grab: null, colores });
+
+  it("en t=0 es entrada de logos: sin paneles, con marca y sin rótulo; el visor se queda en el fotograma 0 del caso", async () => {
+    const { d } = deps();
+    const v = await prepararVideo(d, VERSION_NAVARRO);
+    const aplicar = vi.spyOn(v, "aplicar");
+    let ahora = 0;
+    const src = fuenteDelVideo(v, 0, escena, () => ahora);
+    const f = src.read()!;
+    expect(f.panes).toEqual([]);
+    expect(f.marca).toBeTypeOf("function");
+    expect(f.rotulo).toBeUndefined();
+    expect(f.colors.gap).toBe("FONDO");
+    expect(aplicar).toHaveBeenCalledTimes(1);
+    expect(aplicar.mock.calls[0][0]).toEqual(fotograma(v.guion, v.poses, 0));
+    ahora = 3000;
+    src.read();
+    expect(aplicar).toHaveBeenCalledTimes(1);   // el mismo tramo: no se reaplica
+  });
+
+  it("pasada la entrada, es la escena del caso con su rótulo", async () => {
+    const { d } = deps();
+    const v = await prepararVideo(d, VERSION_NAVARRO);
+    const src = fuenteDelVideo(v, 0, escena, () => 6000 + 1);
+    const f = src.read()!;
+    expect(f.panes).toHaveLength(1);
+    expect(f.rotulo).toBeDefined();
+    expect(f.marca).toBeUndefined();
+  });
+
+  it("en la salida se aplica el último fotograma del caso una sola vez", async () => {
+    const { d } = deps();
+    const v = await prepararVideo(d, VERSION_NAVARRO);
+    const casoMs = duracionTotalMs(v.guion);
+    const aplicar = vi.spyOn(v, "aplicar");
+    let ahora = 6000 + casoMs + 10;
+    const src = fuenteDelVideo(v, 0, escena, () => ahora);
+    expect(src.read()!.marca).toBeTypeOf("function");
+    expect(aplicar.mock.calls.at(-1)![0]).toEqual(fotograma(v.guion, v.poses, casoMs));
+    const n = aplicar.mock.calls.length;
+    ahora += 100;
+    src.read();
+    expect(aplicar.mock.calls.length).toBe(n);
+  });
+
+  it("pestaña oculta durante la entrada de logos cancela como siempre", async () => {
+    const { d } = deps();
+    const oyentes = new Set<() => void>();
+    const doc = {
+      hidden: false,
+      addEventListener: vi.fn((_t: string, f: () => void) => { oyentes.add(f); }),
+      removeEventListener: vi.fn((_t: string, f: () => void) => { oyentes.delete(f); }),
+    };
+    const control = crearVideoCaso({ deps: () => d, leerEscena: escena, now: () => 0, doc });
+    const alCancelar = vi.fn();
+    const v = await control.preparar(alCancelar, VERSION_NAVARRO);
+    const src = control.fuente(v, 0);
+    expect(src.read()!.marca).toBeTypeOf("function");
+    doc.hidden = true;
+    oyentes.forEach((f) => f());
+    expect(alCancelar).toHaveBeenCalledTimes(1);
+    expect(d.salir).toHaveBeenCalled();
+    expect(src.read()).toBeNull();
   });
 });

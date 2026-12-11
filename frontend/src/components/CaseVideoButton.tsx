@@ -1,4 +1,4 @@
-/* «Vídeo del caso» del topbar: prepara el modo vídeo del visor, lo graba con
+/* «Vídeo del caso» y «Vídeo Navarro» del topbar (misma pieza, prop `version`): prepara el modo vídeo del visor, lo graba con
    el grabador de siempre y entrega el fichero como «Grabar»: se DESCARGA y,
    con estudio archivado, se GUARDA en la galería del caso.
 
@@ -15,6 +15,7 @@ import { api } from "../api/client";
 import { usePlanning } from "../store/planning";
 import { pickMimeType, browserRecorderDeps, recordingFileName, startRecording, type Recording } from "../vtk/viewerRecorder";
 import { ANCHO_VIDEO_PX } from "../vtk/videoCaso";
+import { VERSION_CASO, type VersionVideo } from "../vtk/versionVideo";
 import { duracionTotalMs } from "../vtk/videoDirector";
 import { Button } from "./Button";
 import { Icon } from "./Icon";
@@ -35,14 +36,17 @@ export function formatoMinSeg(ms: number): string {
 
 const navegadorGraba = () => pickMimeType(browserRecorderDeps.isTypeSupported) !== null;
 
-export function CaseVideoButton({ onMessage, soloIcono = false, size = "sm", soportaGrabar = navegadorGraba }: {
+export function CaseVideoButton({ onMessage, soloIcono = false, size = "sm", soportaGrabar = navegadorGraba, version = VERSION_CASO }: {
   onMessage: (m: Mensaje | null) => void;
   soloIcono?: boolean;
   size?: "sm" | "md";
   /** Si el navegador sabe grabar vídeo; se inyecta en las pruebas. */
   soportaGrabar?: () => boolean;
+  /** Qué vídeo genera: el del caso (por defecto) o el Navarro, solo con clips. */
+  version?: VersionVideo;
 }) {
-  const { caseVideo, imagingStudyId, sessionId, segmentation } = usePlanning();
+  const { caseVideo, imagingStudyId, sessionId, segmentation, placedClips, videoEnCurso, setVideoEnCurso } = usePlanning();
+  const nombre = version.nombre;
   const [estado, setEstado] = useState<Estado>("idle");
   const [ms, setMs] = useState(0);
   const [total, setTotal] = useState(0);
@@ -54,6 +58,15 @@ export function CaseVideoButton({ onMessage, soloIcono = false, size = "sm", sop
   const temporizador = useRef<ReturnType<typeof setTimeout> | null>(null);
   const ctx = useRef({ imagingStudyId, sessionId, caseVideo });
   ctx.current = { imagingStudyId, sessionId, caseVideo };
+
+  // La marca de «vídeo en curso» solo la suelta quien la puso, así este botón
+  // nunca borra la del otro.
+  const marcaPuesta = useRef(false);
+  const soltarMarca = useCallback(() => {
+    if (!marcaPuesta.current) return;
+    marcaPuesta.current = false;
+    setVideoEnCurso?.(null);
+  }, [setVideoEnCurso]);
 
   const limpiar = useCallback(() => {
     if (temporizador.current) clearTimeout(temporizador.current);
@@ -71,8 +84,9 @@ export function CaseVideoButton({ onMessage, soloIcono = false, size = "sm", sop
     if (r) void r.stop().catch(() => {});
     cv?.cancelar();
     setEstado("idle");
+    soltarMarca();
     if (aviso) onMessage(aviso);
-  }, [limpiar, onMessage]);
+  }, [limpiar, onMessage, soltarMarca]);
 
   const entregar = useCallback(async (mia: number, r: Recording, cv: NonNullable<typeof caseVideo>) => {
     setEstado("guardando");
@@ -83,18 +97,19 @@ export function CaseVideoButton({ onMessage, soloIcono = false, size = "sm", sop
     } catch (e) {
       cv.cancelar();
       setEstado("idle");
+      soltarMarca();
       onMessage({ tone: "err", text: `No se pudo cerrar la grabación: ${e instanceof Error ? e.message : e}` });
       return;
     }
     cv.cancelar(); // sale del modo vídeo: el visor vuelve a como estaba
-    if (vuelta.current !== mia) { setEstado("idle"); return; }
+    if (vuelta.current !== mia) { setEstado("idle"); soltarMarca(); return; }
     comprometida.current = true;
     try {
       if (res.blob.size === 0) {
         onMessage({ tone: "err", text: "La grabación salió vacía: el navegador no entregó ningún fotograma." });
         return;
       }
-      const archivo = recordingFileName(res.mimeType);
+      const archivo = recordingFileName(res.mimeType, new Date(), version.prefijoFichero);
       // Si la descarga falla se intenta guardar en el caso igualmente: es la
       // única copia que quedaría.
       let descargado = true;
@@ -118,14 +133,14 @@ export function CaseVideoButton({ onMessage, soloIcono = false, size = "sm", sop
           imaging_study_id: estudio,
           session_id: sesion ?? "",
           step: "video",
-          label: `Vídeo del caso · ${ahora.toLocaleString("es", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}`,
+          label: `${nombre} · ${ahora.toLocaleString("es", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}`,
           width: res.width,
           height: res.height,
           duration_s: res.durationS,
           state: {},
         });
         onMessage(descargado
-          ? { tone: "ok", text: `Vídeo del caso de ${formatoMinSeg(res.durationS * 1000)} guardado en el caso y descargado.` }
+          ? { tone: "ok", text: `${nombre} de ${formatoMinSeg(res.durationS * 1000)} guardado en el caso y descargado.` }
           : { tone: "err", text: `El vídeo quedó guardado en el caso, pero no se pudo descargar (${falloDescarga}).` });
       } catch (e) {
         const motivo = e instanceof Error ? e.message : e;
@@ -135,8 +150,9 @@ export function CaseVideoButton({ onMessage, soloIcono = false, size = "sm", sop
       }
     } finally {
       setEstado("idle");
+      soltarMarca();
     }
-  }, [limpiar, onMessage]);
+  }, [limpiar, onMessage, soltarMarca, version.prefijoFichero, nombre]);
 
   const empezar = async () => {
     const cv = ctx.current.caseVideo;
@@ -145,18 +161,21 @@ export function CaseVideoButton({ onMessage, soloIcono = false, size = "sm", sop
     const mia = ++vuelta.current;
     comprometida.current = false;
     setMs(0);
+    marcaPuesta.current = true;
+    setVideoEnCurso?.(version.id);
     setEstado("preparando");
     let listo;
     try {
       listo = await cv.preparar(() => {
         // El visor cortó el vídeo por su cuenta: nada que entregar.
-        if (vuelta.current === mia) cancelar(null, { tone: "info", text: "Vídeo del caso cancelado." });
-      });
+        if (vuelta.current === mia) cancelar(null, { tone: "info", text: `${nombre} cancelado.` });
+      }, version);
     } catch (e) {
       if (vuelta.current !== mia) return; // ya cancelado: nada que decir
       vuelta.current += 1;
       setEstado("idle");
-      onMessage({ tone: "err", text: e instanceof Error ? e.message : "No se pudo preparar el vídeo del caso." });
+      soltarMarca();
+      onMessage({ tone: "err", text: e instanceof Error ? e.message : `No se pudo preparar el v${nombre.slice(1)}.` });
       return;
     }
     if (vuelta.current !== mia) { cv.cancelar(); return; }
@@ -165,9 +184,9 @@ export function CaseVideoButton({ onMessage, soloIcono = false, size = "sm", sop
       const grabar = await cv.confirmar(listo.avisos);
       // Esc, el desmontaje o el visor ya cancelaron: nada más que hacer.
       if (vuelta.current !== mia) return;
-      if (!grabar) { cancelar(cv, { tone: "info", text: "Vídeo del caso cancelado." }); return; }
+      if (!grabar) { cancelar(cv, { tone: "info", text: `${nombre} cancelado.` }); return; }
     }
-    const totalMs = duracionTotalMs(listo.guion);
+    const totalMs = listo.totalMs ?? duracionTotalMs(listo.guion);
     try {
       const t0 = performance.now();
       const r = startRecording(cv.fuente(listo, t0), {
@@ -183,6 +202,7 @@ export function CaseVideoButton({ onMessage, soloIcono = false, size = "sm", sop
       vuelta.current += 1;
       cv.cancelar();
       setEstado("idle");
+      soltarMarca();
       onMessage({ tone: "err", text: e instanceof Error ? e.message : "No se pudo empezar a grabar." });
     }
   };
@@ -199,11 +219,11 @@ export function CaseVideoButton({ onMessage, soloIcono = false, size = "sm", sop
     if (estado === "idle") return;
     const alTeclear = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
-      cancelar(ctx.current.caseVideo, { tone: "info", text: "Vídeo del caso cancelado." });
+      cancelar(ctx.current.caseVideo, { tone: "info", text: `${nombre} cancelado.` });
     };
     window.addEventListener("keydown", alTeclear);
     return () => window.removeEventListener("keydown", alTeclear);
-  }, [estado, cancelar]);
+  }, [estado, cancelar, nombre]);
 
   // Al desmontar a medias no se entrega nada.
   const cancelarRef = useRef(cancelar);
@@ -216,11 +236,16 @@ export function CaseVideoButton({ onMessage, soloIcono = false, size = "sm", sop
 
   const graba = soportaGrabar();
   // Activo con la malla de vasos cargada: sin ella no hay árbol que enseñar.
+  const esNavarro = version.id === "navarro";
+  const otroEnCurso = !!videoEnCurso && videoEnCurso !== version.id;
   const motivo = !segmentation?.mesh_url
-    ? "Segmenta o carga la malla de vasos para generar el vídeo del caso"
+    ? `Segmenta o carga la malla de vasos para generar ${esNavarro ? "el vídeo Navarro" : "el vídeo del caso"}`
     : !caseVideo
-      ? "Abre un paso con el visor 3D para generar el vídeo del caso"
-      : !graba ? SIN_GRABACION : null;
+      ? `Abre un paso con el visor 3D para generar ${esNavarro ? "el vídeo Navarro" : "el vídeo del caso"}`
+      : !graba ? SIN_GRABACION
+        : esNavarro && !(placedClips?.length)
+          ? "Coloca un clip para grabar el vídeo Navarro"
+          : otroEnCurso ? "Espera a que termine el otro vídeo" : null;
 
   if (estado !== "idle") {
     const texto = estado === "preparando" ? "Preparando…"
@@ -229,7 +254,7 @@ export function CaseVideoButton({ onMessage, soloIcono = false, size = "sm", sop
       : `Grabando ${formatoMinSeg(ms)} / ${formatoMinSeg(total)}`;
     return (
       <Button variant="outline" size={size} disabled={estado === "guardando"}
-              onClick={() => cancelar(ctx.current.caseVideo, { tone: "info", text: "Vídeo del caso cancelado." })}
+              onClick={() => cancelar(ctx.current.caseVideo, { tone: "info", text: `${nombre} cancelado.` })}
               title="Esc cancela sin guardar nada"
               leadingIcon={<Icon name="STOP" color="var(--destructive)" />}
               aria-label={texto}
@@ -241,9 +266,11 @@ export function CaseVideoButton({ onMessage, soloIcono = false, size = "sm", sop
   return (
     <Button variant="outline" size={size} onClick={() => void empezar()}
             disabled={!!motivo}
-            {...rotuloAccion(soloIcono, "Vídeo del caso",
-              motivo ?? "Genera un vídeo de presentación del caso (árbol, lesión, abordaje, resumen), sin datos del paciente")}
-            leadingIcon={<Icon name="VIDEO" />}
+            {...rotuloAccion(soloIcono, nombre,
+              motivo ?? (esNavarro
+                ? "Genera el vídeo del caso solo con los clips y con los logos de SkullApp y Navarro, sin datos del paciente"
+                : "Genera un vídeo de presentación del caso (árbol, lesión, abordaje, resumen), sin datos del paciente"))}
+            leadingIcon={<Icon name={version.icono} />}
             style={{ marginRight: 8, ...estiloAccion(size, soloIcono) }} />
   );
 }

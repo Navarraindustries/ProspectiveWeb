@@ -45,6 +45,29 @@ export function HudVideo({ rotulo, progreso }: HudVideoProps) {
           </ul>
         </div>
       )}
+      {rotulo.ficha && rotulo.ficha.clips.length > 0 && (
+        <>
+          <div className="hud-video-velo" aria-hidden="true" />
+          <div className="hud-video-ficha">
+            <span className="hud-video-ficha-ceja">{rotulo.ficha.ceja}</span>
+            {rotulo.ficha.clips.map((cl, i) => (
+              <div key={`${i}-${cl.modelo}`} className="hud-video-ficha-clip">
+                <span className="hud-video-ficha-modelo">{cl.modelo}</span>
+                {cl.forma && <span className="hud-video-ficha-forma">{cl.forma}</span>}
+                {cl.medidaMm !== undefined && (
+                  <>
+                    <span className="hud-video-ficha-medida">
+                      <span className="hud-video-ficha-num">{cl.medidaMm.toFixed(1).replace(".", ",")}</span>
+                      <span className="hud-video-ficha-mm">mm</span>
+                    </span>
+                    <span className="hud-video-ficha-etiqueta">LONGITUD DE PALA</span>
+                  </>
+                )}
+              </div>
+            ))}
+          </div>
+        </>
+      )}
       {rotulo.pie && <span className="hud-video-pie">{rotulo.pie}</span>}
       <span className="hud-video-estado">
         Grabando vídeo del caso · {reloj(progreso.t)} / {reloj(progreso.total)} · Esc cancela

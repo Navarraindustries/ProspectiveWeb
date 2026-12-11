@@ -385,6 +385,32 @@ describe("el rótulo del vídeo", () => {
     expect(con.textos.slice(0, sin.textos.length)).toEqual(sin.textos);
     expect(["Atraviesa un vaso", "ILUSTRATIVO", "mm", "Ø"]).toContain(con.textos.at(-1)!.text);
   });
+  it("paintFrame con marca la llama una vez con (ctx, width, height) después del fillRect del fondo", () => {
+    const frame = { width: 800, height: 600, panes: [], colors: COLORS, fontFamily: "mono", hudLevel: "limpio" as const };
+    const { ctx, ops } = recorder();
+    const marca = vi.fn(() => { ops.push(["marca"]); });
+    paintFrame(ctx, { ...frame, marca }, () => true);
+    expect(marca).toHaveBeenCalledTimes(1);
+    expect(marca).toHaveBeenCalledWith(ctx, 800, 600);
+    const iFondo = ops.findIndex((o) => o[0] === "fillRect");
+    expect(ops.findIndex((o) => o[0] === "marca")).toBeGreaterThan(iFondo);
+  });
+  it("paintFrame con marca y rótulo: la marca va antes del rótulo", () => {
+    const frame = { width: 800, height: 600, panes: [], colors: COLORS, fontFamily: "mono", hudLevel: "limpio" as const };
+    const { ctx, ops } = recorder();
+    const marca = vi.fn(() => { ops.push(["marca"]); });
+    paintFrame(ctx, { ...frame, marca, rotulo: { r: R, c: C } }, () => true);
+    const iMarca = ops.findIndex((o) => o[0] === "marca");
+    expect(iMarca).toBeGreaterThanOrEqual(0);
+    expect(ops.findIndex((o, i) => i > iMarca && o[0] === "fillText")).toBeGreaterThan(iMarca);
+  });
+  it("sin marca, nada cambia", () => {
+    const frame = { width: 800, height: 600, panes: [{ id: "s", rect: { x: 0, y: 0, w: 800, h: 600 } }], colors: COLORS, fontFamily: "mono", hudLevel: "limpio" as const };
+    const a = recorder(), b = recorder();
+    paintFrame(a.ctx, frame, () => true);
+    paintFrame(b.ctx, { ...frame, marca: undefined }, () => true);
+    expect(b.ops).toEqual(a.ops);
+  });
   it("pinta el velo de --viewer-bg arriba y abajo, escalado por la altura", () => {
     const { ctx, rects } = recorder();
     const alphas: number[] = [];
@@ -399,6 +425,33 @@ describe("el rótulo del vídeo", () => {
     expect(Math.max(...arriba.map((r) => r.y + r.h))).toBeLessThanOrEqual(80 + 1);   // 160 px a h = 1080
     expect(Math.max(...alphas)).toBeLessThanOrEqual(0.9);
     expect(ctx.globalAlpha).toBe(1);
+  });
+  const FICHA = { ceja: "CLIP COLOCADO", clips: [{ modelo: "NAVARRO™ T3", forma: "Angulado 30°", medidaMm: 10 }] };
+  it("la ficha escribe ceja, modelo, forma, medida y etiqueta, y no las líneas", () => {
+    const t = pinta({ ...R, ficha: FICHA, lineas: ["No debe salir"] }, 1080).map((x) => x.text);
+    expect(t).toEqual(expect.arrayContaining(["CLIP COLOCADO", "NAVARRO™ T3", "Angulado 30°", "10,0", "LONGITUD DE PALA"]));
+    expect(t).not.toContain("No debe salir");
+  });
+  it("el modelo de la ficha mide 48 px a 1080 y 24 px a 540", () => {
+    const alto = (h: number) => px(pinta({ ...R, ficha: FICHA }, h).find((x) => x.text === "NAVARRO™ T3")!.font);
+    expect(alto(1080)).toBe(48);
+    expect(alto(540)).toBe(24);
+  });
+  it("el velo de la ficha cubre el 34 % derecho sin pasar de 0,82", () => {
+    const { ctx, ops } = recorder();
+    const alfas: number[] = [];
+    const rect = ctx.fillRect;
+    // Solo las franjas del velo: de alto completo y dentro del 34 % derecho.
+    ctx.fillRect = (x, y, w, h) => { if (h === 1080 && x >= 1920 * 0.66 - 1) alfas.push(ctx.globalAlpha ?? 1); rect(x, y, w, h); };
+    pintarRotulo(ctx, { ...R, ficha: FICHA }, C, 1920, 1080);
+    expect(ops.length).toBeGreaterThan(0);
+    expect(alfas.length).toBeGreaterThan(10);
+    expect(alfas[0]).toBeLessThan(0.05);
+    expect(Math.max(...alfas)).toBeCloseTo(0.82, 5);
+  });
+  it("sin ficha, nada de la ficha", () => {
+    const t = pinta(R, 1080).map((x) => x.text);
+    expect(t).not.toContain("LONGITUD DE PALA");
   });
   // Prueba en el navegador (B2): las líneas del resumen no se leían sobre el 3D.
   it("las líneas del resumen van a la izquierda de un panel de --viewer-bg al 80 %, pintado antes que ellas", () => {

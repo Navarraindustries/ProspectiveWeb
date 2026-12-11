@@ -1,11 +1,12 @@
 /* PlanningContext — state shared across the 7-step workspace:
    session id, DICOM series, thresholds, segmentation, detection, morphometry… */
 
-import { createContext, useCallback, useContext, useMemo, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { Dispatch, ReactNode, RefObject, SetStateAction } from "react";
 import type { PartsHandle } from "../vtk/MeshView";
 import type { FrameSource } from "../vtk/viewerRecorder";
 import type { CaseVideo } from "../vtk/videoCaso";
+import type { Familia } from "../vtk/compararCandidatos";
 import type { SceneFramer } from "../vtk/captureRenderWindow";
 
 /** Un clip de la lista de colocación. La normal no se guarda: se deriva del eje
@@ -56,6 +57,7 @@ import type {
   TreatmentDecisionRequest,
   TreatmentDecisionResult,
   ClipPlanResult,
+  ClipSelectionResult,
   PortModelOut,
   PortState,
   TrajectoryResult,
@@ -334,6 +336,29 @@ interface PlanningState {
    *  y lo usa el botón del topbar; null sin visor. */
   caseVideo: CaseVideo | null;
   setCaseVideo: (v: CaseVideo | null) => void;
+  /** Comparar dispositivos lado a lado: la familia que se compara, o null fuera
+   *  del modo. Mientras no es null el visor enseña la comparación en vez de su
+   *  rejilla. Es estado de la vista, no del plan: no se guarda. */
+  comparacion: { familia: Familia } | null;
+  setComparacion: (c: { familia: Familia } | null) => void;
+  /** La selección de clips por criterios que ya cargó el panel en esta sesión:
+   *  la comparación la reutiliza en vez de volver a pedirla (~20 s). Se olvida
+   *  al cambiar la sesión, el caso, la morfometría o el corredor guardado. */
+  clipSelection: ClipSelectionResult | null;
+  setClipSelection: (r: ClipSelectionResult | null) => void;
+  /** Sube tras «Usar en el plan» desde la comparación: el panel de dispositivos
+   *  lo usa de `key` para remontar la pestaña y leer el plan nuevo. */
+  refrescoDispositivos: number;
+  subirRefrescoDispositivos: () => void;
+  /** Sube cada vez que se guarda otra estrategia del equipo: la comparación
+   *  abierta se cierra, porque el plan que comparaba ya no es el mismo. */
+  cambiosEstrategia: number;
+  contarCambioEstrategia: () => void;
+  /** Sube cada vez que se elige o se quita la talla de WEB del plan (en el
+   *  panel o con «Usar en el plan»): la comparación abierta se cierra y
+   *  «Comparar colocados» vuelve a leer qué familias hay. */
+  cambiosWeb: number;
+  contarCambioWeb: () => void;
   /** Encuadra el 3D y los cortes en la lesión (cuello medido o candidato
    *  elegido). Lo registra el visor; los paneles solo lo llaman. */
   centerOnLesion: (() => void) | null;
@@ -791,6 +816,14 @@ export function PlanningProvider({ children }: { children: ReactNode }) {
   const setCaptureCase = useCallback((fn: (() => Promise<DestinoCaptura>) | null) => _setCaptureCase(() => fn), []);
   const [viewerRecording, setViewerRecording] = useState<ViewerRecordingSource | null>(null);
   const [caseVideo, setCaseVideo] = useState<CaseVideo | null>(null);
+  const [comparacion, setComparacion] = useState<{ familia: Familia } | null>(null);
+  const [clipSelection, setClipSelection] = useState<ClipSelectionResult | null>(null);
+  const [refrescoDispositivos, setRefrescoDispositivos] = useState(0);
+  const subirRefrescoDispositivos = useCallback(() => setRefrescoDispositivos((n) => n + 1), []);
+  const [cambiosEstrategia, setCambiosEstrategia] = useState(0);
+  const contarCambioEstrategia = useCallback(() => setCambiosEstrategia((n) => n + 1), []);
+  const [cambiosWeb, setCambiosWeb] = useState(0);
+  const contarCambioWeb = useCallback(() => setCambiosWeb((n) => n + 1), []);
   // Guardar una función en useState exige envolverla: pasada tal cual, React
   // la toma por actualizador, la llama y guarda lo que devuelve (aquí, una
   // Promise). Así estuvo la captura del informe: nunca era una función.
@@ -1051,8 +1084,13 @@ export function PlanningProvider({ children }: { children: ReactNode }) {
     setProfundidadPuerto(0);
   };
 
+  // La selección de clips describe esta sesión, este caso, esta medida y este
+  // corredor: si cambia cualquiera, la guardada ya no vale.
+  useEffect(() => { setClipSelection(null); }, [sessionId, caseId, morphometry, trajectorySavedAt]);
+
   const reset = () => {
     epocaRef.current += 1;
+    setComparacion(null);
     setEpoca(epocaRef.current);
     setDirty(false);
     restoredWlRef.current = null;
@@ -1110,7 +1148,7 @@ export function PlanningProvider({ children }: { children: ReactNode }) {
         patient, caseId, caseLabel, imagingStudyId, sessionId, urgencia, urgenciaAbiertaEn, urgenciaRef, marcarUrgencia, desmarcarUrgencia, series, previewBand, previewMeshUrl, segmentation, candidates, rejectedCandidates, allCandidates,
         selectedCandidate, morphoInvalidatedNotice, morphometry, aneurysmSite, setAneurysmSite, treatment, deviceMeshes,
         centerlineMesh, centerline, setCenterline, obliqueWalk, setObliqueWalk, recorridoVaso, setRecorridoVaso, segmentando, setSegmentando, centerlineArcMm, stentMap, setStentMap, mprWl, restoreWl, takeRestoredWl, pickMode, clSource, clTarget, stentSac, neckOrigin, neckDome,
-        annotations, annotationDraft, selectedAnnotation, annotationsSync, annotationsFlushRef, annotationsLoadedRef, annotationsLoadState, noteFocusRequest, neckRim, scissorsPoints, scissorsPreview, scissorsKeepSide, perforators, visiblePerforators, perforatorZones, clipRehearsal, clipField, showClipField, placedClips, plannedClips, clipPlan, setClipPlan, fieldClips, fieldMeshOnScreen, clipsTabActive, selectedClipKey, clipParts, sacFrame, setSacFrame, cropCenter, lesionMark, setLesionMark, followup, setFollowup, erasePick, boxCut, setBoxCut, cropRadius, cropInvert, trajEntry, trajTarget, puerto, setPuerto, puertoEstado, setPuertoEstado, modelosPuerto, setModelosPuerto, modeloPuertoEnEscena, avisarModeloPuertoEnEscena, trajSaved, setTrajSaved: setTrajSavedConCambios, trajectorySavedAt, setTrajectorySavedAt, pickMiss, setPickMiss, reportUrls, setReportUrls, morphoOverlay, showRejectedIn3d, captureViewport, captureCase, setCaptureCase, viewerRecording, setViewerRecording, caseVideo, setCaseVideo, centerOnLesion, verPorElEje, sceneFramer, dirty,
+        annotations, annotationDraft, selectedAnnotation, annotationsSync, annotationsFlushRef, annotationsLoadedRef, annotationsLoadState, noteFocusRequest, neckRim, scissorsPoints, scissorsPreview, scissorsKeepSide, perforators, visiblePerforators, perforatorZones, clipRehearsal, clipField, showClipField, placedClips, plannedClips, clipPlan, setClipPlan, fieldClips, fieldMeshOnScreen, clipsTabActive, selectedClipKey, clipParts, sacFrame, setSacFrame, cropCenter, lesionMark, setLesionMark, followup, setFollowup, erasePick, boxCut, setBoxCut, cropRadius, cropInvert, trajEntry, trajTarget, puerto, setPuerto, puertoEstado, setPuertoEstado, modelosPuerto, setModelosPuerto, modeloPuertoEnEscena, avisarModeloPuertoEnEscena, trajSaved, setTrajSaved: setTrajSavedConCambios, trajectorySavedAt, setTrajectorySavedAt, pickMiss, setPickMiss, reportUrls, setReportUrls, morphoOverlay, showRejectedIn3d, captureViewport, captureCase, setCaptureCase, viewerRecording, setViewerRecording, caseVideo, setCaseVideo, comparacion, setComparacion, clipSelection, setClipSelection, refrescoDispositivos, subirRefrescoDispositivos, cambiosEstrategia, contarCambioEstrategia, cambiosWeb, contarCambioWeb, centerOnLesion, verPorElEje, sceneFramer, dirty,
         viewerLayout, syncViews, orientationManual, mipMode, mipSlabMm, mipPlane, volumeMode, volumePreset, volumeVersion, volumeReady, setVolumeReady,
         freePlane, clipMode, cutFaceVisible, slices3dMeshVisible, volumeWindows, mipWindow, mipLocal, cine, focusedPane,
         setPatient, setCase, setImagingStudyId, setSession, setSeries, seriesList, setSeriesList, setPreviewBand, setPreviewMeshUrl, setSegmentation,

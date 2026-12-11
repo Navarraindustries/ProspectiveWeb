@@ -61,9 +61,13 @@ def resumen_dispositivos(session_id: str) -> list[DeviceSummaryItem]:
     if stent:
         familia = "stent_cl" if stent.get("kind") == "centerline" else "stent"
         d = stent.get("diameter_mm")
+        largo = stent.get("length_mm")
+        cob = stent.get("coverage_pct")
         items.append(DeviceSummaryItem(
             kind=familia, label=_etiqueta_stent(stent), en_plan=en_plan(familia),
-            diameter_mm=float(d) if isinstance(d, (int, float)) and d > 0 else None))
+            diameter_mm=float(d) if isinstance(d, (int, float)) and d > 0 else None,
+            length_mm=float(largo) if isinstance(largo, (int, float)) and largo > 0 else None,
+            coverage_pct=float(cob) if isinstance(cob, (int, float)) and cob >= 0 else None))
     web = _web(session_id)
     if web is not None:
         items.append(web)

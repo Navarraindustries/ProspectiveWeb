@@ -112,6 +112,17 @@ class ClStentRequest(BaseModel):
                                   "of back-computing one from the drawn segment")
 
 
+class ClStentPreviewRequest(BaseModel):
+    """Vista previa de un flow diverter para la comparación: no se guarda."""
+
+    device_id: str | None = Field(None, description="Dispositivo del catálogo (da la trenza del mapa de cobertura)")
+    diameter_mm: float = Field(..., ge=1.0, le=10.0, description="Diámetro nominal (mm)")
+    length_mm: float = Field(..., gt=0.0, description="Longitud etiquetada del catálogo (mm)")
+    start_arc_mm: float = Field(..., ge=0.0, description="Inicio del tramo sobre la línea central (mm)")
+    end_arc_mm: float = Field(..., ge=0.0, description="Fin del tramo sobre la línea central (mm)")
+    slot: int = Field(..., ge=0, le=1, description="Hueco de la comparación (0 o 1): fichero cl_stent_cmp_{slot}.vtp")
+
+
 class ClStentApposition(BaseModel):
     """Aposición del stent a la pared, punto a punto (services/apposition.py)."""
 

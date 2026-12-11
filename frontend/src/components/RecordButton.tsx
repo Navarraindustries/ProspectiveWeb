@@ -53,7 +53,10 @@ export function RecordButton({ step, onMessage, soloIcono = false, size = "sm" }
   /** `md` (44 px) en pantallas táctiles. */
   size?: "sm" | "md";
 }) {
-  const { viewerRecording, imagingStudyId, sessionId } = usePlanning();
+  const { viewerRecording, imagingStudyId, sessionId, comparacion } = usePlanning();
+  // Con la comparación abierta la escena de trabajo no está montada: no se
+  // empieza a grabar (como el vídeo del caso).
+  const bloqueada = comparacion ? "Sal de la comparación para grabar el visor" : null;
   const [estado, setEstado] = useState<Estado>("idle");
   const [ms, setMs] = useState(0);
   const rec = useRef<Recording | null>(null);
@@ -108,7 +111,7 @@ export function RecordButton({ step, onMessage, soloIcono = false, size = "sm" }
 
   const empezar = () => {
     const fuente = ctx.current.viewerRecording;
-    if (!fuente) return;
+    if (!fuente || bloqueada) return;
     onMessage(null);
     try {
       rec.current = startRecording(fuente, {
@@ -160,8 +163,9 @@ export function RecordButton({ step, onMessage, soloIcono = false, size = "sm" }
   }
   return (
     <Button variant="outline" size={size} onClick={empezar}
-            disabled={!viewerRecording || estado === "saving"}
-            {...rotuloAccion(soloIcono, estado === "saving" ? "Guardando video…" : "Grabar", !viewerRecording
+            disabled={!viewerRecording || estado === "saving" || !!bloqueada}
+            {...rotuloAccion(soloIcono, estado === "saving" ? "Guardando video…" : "Grabar", bloqueada ? bloqueada
+              : !viewerRecording
               ? "Abre un paso con el visor para grabarlo"
               : `Graba el visor en video (máx. ${MAX_RECORDING_MS / 60000} min), sin audio ni datos del paciente`)}
             leadingIcon={<Icon name="RECORD" color={viewerRecording ? "var(--destructive)" : undefined} />}

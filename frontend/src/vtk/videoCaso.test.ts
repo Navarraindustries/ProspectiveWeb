@@ -72,7 +72,7 @@ const guardado = (k: number, over: Partial<PlacedClipState> = {}): PlacedClipSta
 });
 
 function deps(opts: {
-  summary?: DeviceSummaryItem[]; clipAnimation?: (sid: string, req: ClipPlanRequest, hueco?: number) => Promise<ClipAnimationResult>;
+  summary?: DeviceSummaryItem[]; clipAnimation?: (sid: string, req: ClipPlanRequest, opciones?: { videoSlot?: number }) => Promise<ClipAnimationResult>;
   frameLanza?: boolean; datos?: Partial<DatosVideo>; web?: { mesh_url: string | null; label: string } | null;
   webFalla?: boolean; placed?: PlacedClipState[]; meshUrls?: Record<string, string>;
 } = {}) {
@@ -85,7 +85,7 @@ function deps(opts: {
     datos: datos(opts.datos),
     api: {
       placedDevices: vi.fn(async () => ({ summary, placed_clips: placed.length ? { clips: placed } : null, mesh_urls: opts.meshUrls ?? {} })),
-      clipAnimation: vi.fn((sid: string, req: ClipPlanRequest, hueco?: number) => (opts.clipAnimation ?? (async () => anim()))(sid, req, hueco)),
+      clipAnimation: vi.fn((sid: string, req: ClipPlanRequest, opciones?: { videoSlot?: number }) => (opts.clipAnimation ?? (async () => anim()))(sid, req, opciones)),
       webSizing: vi.fn(async () => {
         if (opts.webFalla) throw new Error("sin red");
         return { chosen: opts.web ? { shape: "SL", width_mm: 7, height_mm: 4, ...opts.web } : null };
@@ -171,7 +171,7 @@ describe("prepararVideo", () => {
   it("con dos clips, el saco del segundo manda en cuanto aprieta; antes, el del primero ya cerrado", async () => {
     const { d } = deps({
       summary: [{ kind: "clips", label: "Clip T0", en_plan: true }, { kind: "clips", label: "Clip T1", en_plan: true }],
-      clipAnimation: async (_s, _r, k) => anim({ sac_frames: [`/data/s/v${k}_f0.vtp`, `/data/s/v${k}_f1.vtp`, `/data/s/v${k}_f2.vtp`] }),
+      clipAnimation: async (_s, _r, o) => anim({ sac_frames: [`/data/s/v${o?.videoSlot}_f0.vtp`, `/data/s/v${o?.videoSlot}_f1.vtp`, `/data/s/v${o?.videoSlot}_f2.vtp`] }),
     });
     const v = await prepararVideo(d);
     const [, e1] = v.guion.filter((x) => x.id === "colocacion");
@@ -186,13 +186,13 @@ describe("prepararVideo", () => {
   it("cada clip pide su hueco y se pinta con sus propias piezas y su propio saco", async () => {
     const { d } = deps({
       summary: [{ kind: "clips", label: "Clip T0", en_plan: true }, { kind: "clips", label: "Clip T1", en_plan: true }],
-      clipAnimation: async (_s, _r, k) => anim({
-        body_url: `/data/s/v${k}_body.vtp`, blade_a_url: `/data/s/v${k}_a.vtp`, blade_b_url: `/data/s/v${k}_b.vtp`,
-        sac_frames: [`/data/s/v${k}_f0.vtp`],
+      clipAnimation: async (_s, _r, o) => anim({
+        body_url: `/data/s/v${o?.videoSlot}_body.vtp`, blade_a_url: `/data/s/v${o?.videoSlot}_a.vtp`, blade_b_url: `/data/s/v${o?.videoSlot}_b.vtp`,
+        sac_frames: [`/data/s/v${o?.videoSlot}_f0.vtp`],
       }),
     });
     await prepararVideo(d);
-    expect(d.api.clipAnimation.mock.calls.map((c) => c[2])).toEqual([0, 1]);
+    expect(d.api.clipAnimation.mock.calls.map((c) => c[2]?.videoSlot)).toEqual([0, 1]);
     const capas = d.montar.mock.calls[0][0];
     expect(capas.dispositivos.map((ls) => ls.map((l) => l.url))).toEqual([
       ["/data/s/v0_body.vtp", "/data/s/v0_a.vtp", "/data/s/v0_b.vtp"],
@@ -258,7 +258,7 @@ describe("prepararVideo", () => {
     it("un aviso por cada clip que atraviesa; con Entrada y Diana, sin el del abordaje", async () => {
       const { d } = deps({
         summary: [{ kind: "clips", label: "Clip T3", en_plan: true }, { kind: "clips", label: "Clip T5", en_plan: true }, { kind: "clips", label: "Clip T7", en_plan: false }],
-        clipAnimation: async (_s, _r, hueco) => (hueco === 1 ? anim() : cruza),
+        clipAnimation: async (_s, _r, o) => (o?.videoSlot === 1 ? anim() : cruza),
       });
       expect((await prepararVideo(d)).avisos).toEqual([AVISO_CRUZA, AVISO_CRUZA.replace("Clip T3", "Clip T7")]);
     });

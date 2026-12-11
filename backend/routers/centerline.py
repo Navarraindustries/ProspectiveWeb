@@ -18,7 +18,7 @@ from services.db_models import User
 
 from models.centerline import (
     CenterlineClearResult, CenterlinePoints, CenterlineRequest, CenterlineResult,
-    CrossSectionRequest, CrossSectionResult, ClStentApposition, ClStentCoverage, ClStentRequest, ClStentResult,
+    CrossSectionRequest, CrossSectionResult, ClStentApposition, ClStentCoverage, ClStentPreviewRequest, ClStentRequest, ClStentResult,
     FdSizingResult, StentTresClicsRequest, StentTresClicsResult,
     BifurcacionRequest, BifurcacionResult,
 )
@@ -422,6 +422,35 @@ async def deploy_cl_stent(
     req: ClStentRequest,
     current_user: Annotated[User | None, Depends(get_current_user)],
 ) -> ClStentResult:
+    return await _desplegar(session_id, req, "cl_stent.vtp", True, current_user)
+
+
+@router.post(
+    "/cl-stent/{session_id}/vista-previa",
+    response_model=ClStentResult,
+    summary="Vista previa de un flow diverter sin guardarlo",
+    description=(
+        "Igual que el despliegue, pero escribe `cl_stent_cmp_{slot}.vtp` y no toca el "
+        "estado de la sesión ni el stent del plan. Sirve a la comparación de dispositivos."
+    ),
+)
+async def vista_previa_cl_stent(session_id: str, req: ClStentPreviewRequest) -> ClStentResult:
+    despliegue = ClStentRequest(
+        session_id=session_id,
+        stent_diameter_mm=req.diameter_mm,
+        start_arc_mm=req.start_arc_mm,
+        end_arc_mm=req.end_arc_mm,
+        device_id=req.device_id,
+        catalogue_length_mm=req.length_mm,
+    )
+    return await _desplegar(session_id, despliegue, f"cl_stent_cmp_{req.slot}.vtp", False)
+
+
+async def _desplegar(session_id: str, req: ClStentRequest, nombre_salida: str, guardar: bool,
+                     current_user: User | None = None) -> ClStentResult:
+    """Despliega el stent por la línea central y devuelve el resultado. Con
+    `guardar` lo apunta en el estado de la sesión y lo audita (despliegue
+    normal); sin él solo escribe `nombre_salida` (vista previa de la comparación)."""
     if not session_exists(session_id):
         raise HTTPException(status_code=404, detail=f"Sesión '{session_id}' no encontrada: puede haber caducado; vuelve a cargar el estudio")
 
@@ -430,18 +459,19 @@ async def deploy_cl_stent(
     if not points_path.exists():
         raise HTTPException(status_code=409, detail="Extrae la línea central primero.")
 
-    out_path = meshes_dir / "cl_stent.vtp"
+    out_path = meshes_dir / nombre_salida
     try:
         result = await asyncio.to_thread(_run_cl_stent, points_path, req, out_path, session_id)
-        from services.device_state import save_stent
-        save_stent(session_id, {
-            "name": "Stent guiado por centerline",
-            "manufacturer": "",
-            "diameter_mm": req.stent_diameter_mm,
-            "length_mm": round(result.length_mm, 1),
-            "coverage_pct": round(result.coverage_ratio * 100, 1),
-            "kind": "centerline",
-        })
+        if guardar:
+            from services.device_state import save_stent
+            save_stent(session_id, {
+                "name": "Stent guiado por centerline",
+                "manufacturer": "",
+                "diameter_mm": req.stent_diameter_mm,
+                "length_mm": round(result.length_mm, 1),
+                "coverage_pct": round(result.coverage_ratio * 100, 1),
+                "kind": "centerline",
+            })
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
     except Exception as exc:  # noqa: BLE001
@@ -468,11 +498,12 @@ async def deploy_cl_stent(
             f"Sobredimensionado (Ø stent / Ø vaso = {cifra(cov, 2)}). {texto}"
         )
 
-    url = f"{mesh_url(session_id, 'cl_stent.vtp')}?v={int(time.time() * 1000)}"
-    audit_device("stent_cl", session_id, current_user, {
-        "length_mm": round(result.length_mm, 1),
-        "nominal_diameter_mm": round(result.nominal_diameter_mm, 2),
-    })
+    url = f"{mesh_url(session_id, nombre_salida)}?v={int(time.time() * 1000)}"
+    if guardar:
+        audit_device("stent_cl", session_id, current_user, {
+            "length_mm": round(result.length_mm, 1),
+            "nominal_diameter_mm": round(result.nominal_diameter_mm, 2),
+        })
     return ClStentResult(
         stent_mesh_url=url,
         length_mm=round(result.length_mm, 1),
@@ -724,7 +755,8 @@ def _quitar_lo_que_cuelga_de_la_linea(session_id: str, meshes_dir: Path) -> list
     """El stent guiado y el IVUS se construyen sobre la línea central: al
     quitarla o sustituirla, dejarlos seguiría una línea que ya no existe."""
     removed = _quitar_archivos(session_id, meshes_dir,
-                               ("cl_stent.vtp", "ivus_pullback.u8", "ivus_pullback.json"))
+                               ("cl_stent.vtp", "ivus_pullback.u8", "ivus_pullback.json",
+                                "cl_stent_cmp_0.vtp", "cl_stent_cmp_1.vtp"))
     # A centreline-guided stent is recorded as the session's stent; dropping its
     # geometry without the record would leave the report describing a phantom.
     if "cl_stent.vtp" in removed:

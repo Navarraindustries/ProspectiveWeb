@@ -11,7 +11,7 @@ from services.audit import audit_device
 from services.db_models import User
 
 from models import PlanRequest, PlanResult, StentLibraryItem
-from models.plan import WebChoice, WebChoiceRequest, WebSizingResult
+from models.plan import WebChoice, WebChoiceRequest, WebPreviewOut, WebPreviewRequest, WebSizingResult
 from services.endovascular import stent_bridging
 from services.sessions import read_state, session_exists, session_subdir, mesh_url, write_state
 from services.errores import mensaje_error
@@ -349,21 +349,16 @@ def _pieza_web_al_dia(session_id: str, ruta) -> bool:
     return sac is None or not sac.exists() or sac.stat().st_mtime <= ruta.stat().st_mtime
 
 
-def _escribir_pieza_web(session_id: str, forma: str, ancho: float, alto: float) -> None:
-    """Dibuja el barril sobre el plano del cuello; sin plano no hay dónde apoyarlo."""
+def _origen_y_normal_del_cuello(session_id: str):
+    """(origen, normal) del plano del cuello guardado, con la normal hacia el saco; None sin plano."""
     import numpy as np
     from routers.detect import _read_saved_neck_plane
-    from services.segmentation import write_vtp
-    from services.web_barril import CLAVE_PLANO_PIEZA, NOMBRE_MALLA, barril_web
 
-    ruta = session_subdir(session_id, "meshes") / NOMBRE_MALLA
     plano = _read_saved_neck_plane(session_id)
-    # Se apunta sobre qué plano se dibujó (o que no había): `_web_elegido` rehace la pieza si cambia.
-    write_state(session_id, CLAVE_PLANO_PIEZA, _firma_plano_guardado(session_id))
     if plano is None:
-        ruta.unlink(missing_ok=True)
-        return
+        return None
     o = plano.origin
+    origen = np.array([o.x, o.y, o.z])
     n = np.asarray(plano.normal, dtype=float)
     # La normal puede apuntar hacia dentro del saco o hacia fuera: el barril
     # va del lado del saco, como el semielipsoide con el que se mide.
@@ -373,9 +368,39 @@ def _escribir_pieza_web(session_id: str, forma: str, ancho: float, alto: float) 
         from services.segmentation import read_vtp
         from vtkmodules.util.numpy_support import vtk_to_numpy
         pts = vtk_to_numpy(read_vtp(sac).GetPoints().GetData())
-        if float(np.mean((pts - np.array([o.x, o.y, o.z])) @ n)) < 0:
+        if float(np.mean((pts - origen) @ n)) < 0:
             n = -n
-    write_vtp(barril_web(np.array([o.x, o.y, o.z]), n, ancho, alto), ruta)
+    return origen, n
+
+
+def _escribir_pieza_web(session_id: str, forma: str, ancho: float, alto: float) -> None:
+    """Dibuja el barril sobre el plano del cuello; sin plano no hay dónde apoyarlo."""
+    from services.segmentation import write_vtp
+    from services.web_barril import CLAVE_PLANO_PIEZA, NOMBRE_MALLA, barril_web
+
+    ruta = session_subdir(session_id, "meshes") / NOMBRE_MALLA
+    # Se apunta sobre qué plano se dibujó (o que no había): `_web_elegido` rehace la pieza si cambia.
+    write_state(session_id, CLAVE_PLANO_PIEZA, _firma_plano_guardado(session_id))
+    datos = _origen_y_normal_del_cuello(session_id)
+    if datos is None:
+        ruta.unlink(missing_ok=True)
+        return
+    write_vtp(barril_web(datos[0], datos[1], ancho, alto), ruta)
+
+
+def _escribir_vista_previa_web(session_id: str, ancho: float, alto: float, slot: int) -> str | None:
+    """Barril de la comparación en `web_cmp_{slot}.vtp`; no toca el estado ni la pieza del plan."""
+    from services.segmentation import write_vtp
+    from services.web_barril import barril_web
+
+    ruta = session_subdir(session_id, "meshes") / f"web_cmp_{slot}.vtp"
+    datos = _origen_y_normal_del_cuello(session_id)
+    if datos is None:
+        ruta.unlink(missing_ok=True)
+        return None
+    write_vtp(barril_web(datos[0], datos[1], ancho, alto), ruta)
+    # La marca evita que el navegador pinte la pieza que tiene guardada con ese nombre.
+    return f"{mesh_url(session_id, ruta.name)}?v={int(ruta.stat().st_mtime * 1000)}"
 
 
 @router.put(
@@ -402,6 +427,29 @@ async def elegir_web(session_id: str, req: WebChoiceRequest) -> WebChoice:
     await asyncio.to_thread(_escribir_pieza_web, session_id, req.shape, req.width_mm, req.height_mm)
     guardar_elegido(session_id, req.shape, req.width_mm, req.height_mm)
     return await asyncio.to_thread(_web_elegido, session_id)
+
+
+@router.post(
+    "/web-sizing/{session_id}/vista-previa",
+    response_model=WebPreviewOut,
+    summary="Vista previa de una talla de WEB sin elegirla",
+    description=(
+        "Dibuja la pieza sobre el plano del cuello en `web_cmp_{slot}.vtp` y no toca "
+        "el estado de la sesión ni la talla elegida. Sirve a la comparación de dispositivos."
+    ),
+)
+async def vista_previa_web(session_id: str, req: WebPreviewRequest) -> WebPreviewOut:
+    import asyncio
+    from services.web_sizing import CATALOGUE_SL, CATALOGUE_SLS
+    if not session_exists(session_id):
+        raise HTTPException(status_code=404, detail=f"Sesión '{session_id}' no encontrada: puede haber caducado; vuelve a cargar el estudio")
+    catalogo = CATALOGUE_SL if req.shape == "SL" else CATALOGUE_SLS
+    if not any(abs(req.width_mm - w) < 1e-6 and abs(req.height_mm - h) < 1e-6 for w, h in catalogo):
+        raise HTTPException(
+            status_code=422,
+            detail=f"La talla {req.width_mm:g} × {req.height_mm:g} mm no está en el catálogo WEB {req.shape}.")
+    url = await asyncio.to_thread(_escribir_vista_previa_web, session_id, req.width_mm, req.height_mm, req.slot)
+    return WebPreviewOut(mesh_url=url, reason="" if url else "Sin plano del cuello")
 
 
 @router.delete(

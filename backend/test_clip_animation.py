@@ -573,3 +573,61 @@ class TestHuecoDelVideo:
         sid = _session()
         assert client.post(f"/api/clips/animation/{sid}?video_slot=9", json=_body()).status_code == 422
         assert client.post(f"/api/clips/animation/{sid}?video_slot=-1", json=_body()).status_code == 422
+
+
+class TestHuecoDeComparacion:
+    _con_saco = staticmethod(TestElSacoConstrenido._con_saco)
+    _fichero = staticmethod(TestHuecoDelVideo._fichero)
+
+    @staticmethod
+    def _urls(r):
+        return [r["body_url"], r["blade_a_url"], r["blade_b_url"], *r["sac_frames"]]
+
+    def test_dos_huecos_no_se_pisan(self):
+        from services.segmentation import read_vtp
+
+        sid = self._con_saco()
+        meshes = session_subdir(sid, "meshes")
+        a = client.post(f"/api/clips/animation/{sid}?comparar_slot=0", json=_body("navarro:t1:0:7.0"))
+        b = client.post(f"/api/clips/animation/{sid}?comparar_slot=1", json=_body("navarro:t1:0:10.0"))
+        assert a.status_code == 200 and b.status_code == 200, (a.text, b.text)
+        a, b = a.json(), b.json()
+        assert len(a["sac_frames"]) == 4 and len(b["sac_frames"]) == 4
+        nombres_a = {self._fichero(u) for u in self._urls(a)}
+        nombres_b = {self._fichero(u) for u in self._urls(b)}
+        assert not nombres_a & nombres_b
+        assert all(n.startswith("anim_c0_") for n in nombres_a)
+        assert all(n.startswith("anim_c1_") for n in nombres_b)
+        largo = lambda n: max(abs(x) for x in read_vtp(meshes / n).GetBounds())  # noqa: E731
+        assert largo(self._fichero(a["blade_a_url"])) < largo(self._fichero(b["blade_a_url"]))
+
+    def test_no_pisa_panel_ni_video(self):
+        sid = self._con_saco()
+        meshes = session_subdir(sid, "meshes")
+        assert client.post(f"/api/clips/animation/{sid}", json=_body("navarro:t1:0:7.0")).status_code == 200
+        assert client.post(f"/api/clips/animation/{sid}?video_slot=0", json=_body("navarro:t1:0:7.0")).status_code == 200
+        previos = {p.name: (p.stat().st_mtime_ns, p.read_bytes())
+                   for p in list(meshes.glob("anim_*.vtp")) if not p.name.startswith("anim_c")}
+        assert previos
+        r = client.post(f"/api/clips/animation/{sid}?comparar_slot=0", json=_body("navarro:t1:0:10.0"))
+        assert r.status_code == 200, r.text
+        for nombre, (mtime, datos) in previos.items():
+            p = meshes / nombre
+            assert p.stat().st_mtime_ns == mtime and p.read_bytes() == datos, nombre
+
+    def test_rango_y_exclusion(self):
+        sid = _session()
+        for slot in (2, -1):
+            assert client.post(f"/api/clips/animation/{sid}?comparar_slot={slot}", json=_body()).status_code == 422
+        r = client.post(f"/api/clips/animation/{sid}?comparar_slot=0&video_slot=0", json=_body())
+        assert r.status_code == 422
+
+    def test_invalidacion_borra_anim_c(self):
+        from services.invalidacion import olvidar_lo_medido_en_la_malla
+
+        sid = self._con_saco()
+        meshes = session_subdir(sid, "meshes")
+        assert client.post(f"/api/clips/animation/{sid}?comparar_slot=1", json=_body()).status_code == 200
+        assert list(meshes.glob("anim_c1_*.vtp"))
+        olvidar_lo_medido_en_la_malla(sid)
+        assert not list(meshes.glob("anim_c*.vtp"))

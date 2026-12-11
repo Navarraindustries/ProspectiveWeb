@@ -54,6 +54,14 @@ describe("el botón de grabar", () => {
     expect(screen.getByRole("button", { name: /Grabar/ })).toBeDisabled();
   });
 
+  it("con la comparación abierta no deja empezar y dice que hay que salir", () => {
+    planning.comparacion = { familia: "fd" };
+    render(<RecordButton step="devices" onMessage={vi.fn()} />);
+    const b = screen.getByRole("button", { name: /Grabar/ });
+    expect(b).toBeDisabled();
+    expect(b.getAttribute("title")).toBe("Sal de la comparación para grabar el visor");
+  });
+
   it("al parar descarga y guarda en el caso, con el estado del visor", async () => {
     const onMessage = vi.fn();
     const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});

@@ -10,6 +10,8 @@ import type {
   GlbExportResult, CalibreMeshResult, VesselNetworkResult,
   WebChoice,
   WebChoiceRequest,
+  WebPreviewOut,
+  WebPreviewRequest,
   WebSizingResult,
   FdSizingResult,
   LesionConfirmIn, LesionConfirmation, LesionSummary,
@@ -47,6 +49,7 @@ import type {
   ClipRecommendation,
   ClipSelectionResult,
   ClipShapeSuggestion,
+  ClStentPreviewRequest,
   ClStentRequest,
   ClStentResult,
   StentTresClicsRequest, BifurcacionRequest, BifurcacionResult,
@@ -754,6 +757,9 @@ export const api = {
     post<CrossSectionResult>(`/api/cross-section/${sessionId}`, req),
   deployClStent: (sessionId: string, req: ClStentRequest) =>
     post<ClStentResult>(`/api/cl-stent/${sessionId}`, req),
+  /** Flow diverter para la comparación: se dibuja en el hueco 0 o 1 y no se guarda en el plan. */
+  vistaPreviaFd: (sessionId: string, req: ClStentPreviewRequest) =>
+    post<ClStentResult>(`/api/cl-stent/${sessionId}/vista-previa`, req),
   /** Anchura y altura del saco y las medidas WEB SL/SLS que cumplen +1/−1. */
   webSizing: (sessionId: string) => post<WebSizingResult>(`/api/web-sizing/${sessionId}`),
   /** Elige una talla del catálogo «para el plan»: la guarda y dibuja su pieza. */
@@ -761,6 +767,9 @@ export const api = {
     request<WebChoice>(`/api/web-sizing/${sessionId}/elegido`, {
       method: "PUT", body: JSON.stringify(talla), headers: { "Content-Type": "application/json" },
     }),
+  /** Talla de WEB para la comparación: dibuja la pieza en el hueco 0 o 1 sin elegirla. */
+  vistaPreviaWeb: (sessionId: string, req: WebPreviewRequest) =>
+    post<WebPreviewOut>(`/api/web-sizing/${sessionId}/vista-previa`, req),
   /** Quita la talla elegida y su pieza. */
   quitarWeb: (sessionId: string) =>
     request<void>(`/api/web-sizing/${sessionId}/elegido`, { method: "DELETE" }),
@@ -942,11 +951,17 @@ export const api = {
   deleteClipFromLibrary: (clipId: string) =>
     request<{ deleted: string }>(`/api/clip-library/${clipId}`, { method: "DELETE" }),
   /** The body + two blades, the hinge and the approach run, for the rehearsal.
-   *  `videoSlot` (0..3), solo el vídeo del caso: cada clip escribe sus propios
+   *  `videoSlot` (0..3), solo el vídeo del caso, y `compararSlot` (0..1), solo la
+   *  comparación lado a lado (no se combinan): cada clip escribe sus propios
    *  ficheros y no pisa a los demás ni al ensayo del panel. */
-  clipAnimation: (sessionId: string, req: ClipPlanRequest, videoSlot?: number) =>
-    post<ClipAnimationResult>(
-      `/api/clips/animation/${sessionId}${videoSlot === undefined ? "" : `?video_slot=${videoSlot}`}`, req),
+  clipAnimation: (
+    sessionId: string, req: ClipPlanRequest,
+    opciones: { videoSlot?: number; compararSlot?: number } = {},
+  ) => {
+    const q = opciones.videoSlot !== undefined ? `?video_slot=${opciones.videoSlot}`
+      : opciones.compararSlot !== undefined ? `?comparar_slot=${opciones.compararSlot}` : "";
+    return post<ClipAnimationResult>(`/api/clips/animation/${sessionId}${q}`, req);
+  },
   /** El giro que deja el mango del clip hacia la entrada del corredor. No coloca ni guarda nada. */
   alignClip: (req: ClipAlignRequest) => post<ClipAlignResult>("/api/clips/align", req),
 

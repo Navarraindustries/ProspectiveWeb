@@ -38,8 +38,9 @@ import {
   type CasoVideo, type DispositivoVideo, type EscenaVideo, type RotuloVideo,
 } from "./videoGuion";
 
-/** El WEB no tiene color en el visor (solo se pinta en el vídeo): uno propio entre los de dispositivos. */
-const COLOR_WEB: Vector3 = [0.45, 0.8, 0.95];
+/** El WEB no tiene color en el visor (solo se pinta en el vídeo y en la
+ *  comparación lado a lado): uno propio entre los de dispositivos. */
+export const COLOR_WEB: Vector3 = [0.45, 0.8, 0.95];
 /** Lo que se espera a que el visor monte la escena del vídeo: con el topbar
  *  oculto, una espera sin fin dejaría la pantalla colgada. */
 export const PLAZO_MONTAR_MS = 30_000;
@@ -73,8 +74,8 @@ export interface DatosVideo {
 
 export interface ApiVideo {
   placedDevices: (sid: string) => Promise<Pick<DeviceClearResult, "summary" | "strategy" | "placed_clips"> & Partial<Pick<DeviceClearResult, "mesh_urls">>>;
-  /** `videoSlot`: el hueco del clip en el vídeo, para que cada uno tenga sus ficheros. */
-  clipAnimation: (sid: string, req: ClipPlanRequest, videoSlot?: number) => Promise<ClipAnimationResult>;
+  /** `opciones.videoSlot`: el hueco del clip en el vídeo, para que cada uno tenga sus ficheros. */
+  clipAnimation: (sid: string, req: ClipPlanRequest, opciones?: { videoSlot?: number; compararSlot?: number }) => Promise<ClipAnimationResult>;
   webSizing: (sid: string) => Promise<Pick<WebSizingResult, "chosen">>;
 }
 
@@ -368,7 +369,7 @@ export async function prepararVideo(deps: DepsVideo): Promise<VideoListo> {
       const pl = colocaciones[k] ?? null;
       anims.push(pl ? await api.clipAnimation(sid, {
         session_id: sid, placements: [pl], trajectory_entry: p3(datos.entrada), trajectory_target: p3(datos.diana),
-      }, k).catch(() => null) : null);
+      }, { videoSlot: k }).catch(() => null) : null);
       seguir();
     }
     const web: WebLeido | null = summary.some((s) => s.kind === "web")

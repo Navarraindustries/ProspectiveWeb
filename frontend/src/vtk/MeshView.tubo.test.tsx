@@ -277,3 +277,41 @@ describe("MeshView: vista por el tubo", () => {
     expect(e.angulo).toBe(30);
   });
 });
+
+describe("MeshView: la cámara mientras la escena se rehace", () => {
+  // La comparación lado a lado sincroniza dos escenas por su controlador. El de
+  // una escena que se está rehaciendo lee y escribe la escena nueva, que aún no
+  // ha cargado: su cámara es la de fábrica de vtk.js, a 1 mm del origen.
+  // `rehacer` se llama sin esperar nada entre medias: cualquier `await` dejaría
+  // terminar la carga (las mallas falsas se leen en pocas microtareas).
+  async function cargada() {
+    let c: CameraController | null = null;
+    const registrar = (x: CameraController | null) => { if (x) c = x; };
+    const vista = (url: string) => <MeshView layers={[{ url, color: [1, 1, 1] }]} orientation={ORIENTACION} registerCamera={registrar} />;
+    const cargar = () => act(async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); });
+    const r = render(vista("/a.vtp"));
+    await cargar();
+    // Entra otra capa: la escena se rehace y aún no ha leído sus mallas.
+    const rehacer = () => { r.rerender(vista("/b.vtp")); expect(e.pos).toEqual([0, 0, 1]); };
+    return { camara: c! as CameraController, cargar, rehacer };
+  }
+
+  it("no da la cámara de fábrica: getState es null hasta que la escena encuadra", async () => {
+    const { camara, cargar, rehacer } = await cargada();
+    rehacer();
+    expect(camara.getState()).toBeNull();
+    await cargar();
+    expect(camara.getState()).toMatchObject({ position: [0, 0, 300], focalPoint: [0, 0, 0] });
+  });
+
+  it("la cámara que le ponen mientras carga es la que toma al terminar, no la del encuadre de la carga", async () => {
+    const { camara, cargar, rehacer } = await cargada();
+    rehacer();
+    camara.setState({ position: [50, 60, 70], focalPoint: [5, 6, 7], viewUp: [0, 0, 1], viewAngle: 30, parallelScale: 40 });
+    await cargar();
+    expect(e.pos).toEqual([50, 60, 70]);
+    expect(e.foco).toEqual([5, 6, 7]);
+    expect(e.arriba).toEqual([0, 0, 1]);
+    expect(e.escala).toBe(40);
+  });
+});

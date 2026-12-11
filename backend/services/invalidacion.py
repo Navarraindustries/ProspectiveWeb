@@ -32,7 +32,7 @@ ARCHIVOS_DE_LA_MALLA = (
     "clips_placed.vtp", "clip_field.vtp", "aneurysm_remnant.vtp",
     "perforators_risk.vtp", "ivus_pullback.u8", "ivus_pullback.json", "ivus_compare.json",
 )
-PATRONES_DE_LA_MALLA = ("anim_*.vtp",)
+PATRONES_DE_LA_MALLA = ("anim_*.vtp", "cl_stent_cmp_*.vtp", "web_cmp_*.vtp")
 
 #: Claves del estado que describen algo medido sobre la malla y que no borra
 #: ya la limpieza de la detección (candidatos, morfometría, saco, decisión y

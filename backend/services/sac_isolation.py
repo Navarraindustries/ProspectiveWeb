@@ -259,6 +259,41 @@ def measure_neck(
     return diam, area
 
 
+def neck_center(
+    sac_poly: vtk.vtkPolyData,
+    origin,
+    normal,
+    dome_seed,
+) -> tuple[float, float, float] | None:
+    """El centro del cuello, EN el plano marcado, o `None` si el plano no lo corta.
+
+    El clic del cuello cae en la pared del vaso, a un radio del centro: tomado
+    como centro, el anillo, la comprobación y el clip quedaban corridos ese
+    radio (2 mm en un cuello de 4). El plano es el mismo; solo cambia el punto
+    desde el que se coloca.
+    """
+    o = np.asarray(origin, dtype=float)
+    n = np.asarray(normal, dtype=float)
+    n = n / (float(np.linalg.norm(n)) or 1.0)
+    plane = vtk.vtkPlane()
+    plane.SetOrigin(*(o + 0.6 * n))          # donde `measure_neck` mide el cuello
+    plane.SetNormal(*n)
+    cutter = vtk.vtkCutter()
+    cutter.SetInputData(sac_poly)
+    cutter.SetCutFunction(plane)
+    cutter.Update()
+    if cutter.GetOutput().GetNumberOfPoints() < 3:
+        return None
+    loop = _largest_or_nearest_loop(cutter.GetOutput(), np.asarray(dome_seed, dtype=float))
+    if loop.GetNumberOfPoints() < 3:
+        return None
+    # El centro de la caja no depende de cuántos puntos tenga cada lado.
+    b = np.asarray(loop.GetBounds(), dtype=float)
+    c = (b[0::2] + b[1::2]) / 2.0
+    c = c - float(np.dot(c - o, n)) * n
+    return (float(c[0]), float(c[1]), float(c[2]))
+
+
 def isolate_closed_sac(
     vessel_poly: vtk.vtkPolyData,
     neck_origin,

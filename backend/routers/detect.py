@@ -41,7 +41,7 @@ from services.sessions import (
 from services.aneurysm_detector import AneurysmDetector, AneurysmCandidate as DetCandidate
 from services.aneurysm_consensus import MAX_VERTS_GEOMETRIC
 from services.morphometrics import MorphometricAnalyzer
-from services.sac_isolation import isolate_closed_sac, isolate_sac_volumetric
+from services.sac_isolation import isolate_closed_sac, isolate_sac_volumetric, neck_center
 from services.numero import cifra
 from services.perforator_risk import neck_origin_from_morpho
 from services.segmentation import read_vtp, write_vtp
@@ -1980,6 +1980,24 @@ def _morfometria_sin_cerrojo(
                 "Verifica que el punto de cuello esté sobre el cuello y el ápice sobre la cúpula del domo."
             ) from last_error
         shift, sac_mesh, neck_diam, origin = best
+        # Un solo clic cae en la pared: el mismo plano, desde el centro del
+        # cuello. Se vuelve a aislar con él para que lo guardado sea lo que se
+        # repita al reanudar; si el cuello sale otro, se queda el clic.
+        if not replay and neck_source != "rim":
+            centro = neck_center(sac_mesh, origin, normal, seed)
+            corrido = 0.0 if centro is None else float(
+                np.linalg.norm(np.asarray(centro) - np.asarray(origin)))
+            if centro is not None and 0.3 < corrido <= 2.0 * neck_diam:
+                d = float(np.linalg.norm(np.asarray(seed) - np.asarray(centro)))
+                radio, medio = d * 1.25 + 1.5, max(12.0, d * 1.35 + 6.0)
+                try:
+                    otro, otro_neck = _isolate_sac(inputs, centro, normal, seed, radio, medio)
+                except ValueError:
+                    otro, otro_neck = None, 0.0
+                if otro is not None and otro.GetNumberOfPoints() >= 50                         and abs(otro_neck - neck_diam) <= 0.1 * neck_diam:
+                    logger.info("Neck point moved %.1f mm in its plane, to the neck centre", corrido)
+                    sac_mesh, neck_diam, origin = otro, otro_neck, centro
+                    bound_r, crop_half = radio, medio
         sac_mesh, neck_diam, sac_hit_crop = _ampliar_si_toca(
             lambda b, c: _isolate_sac(inputs, origin, normal, seed, b, c),
             (sac_mesh, neck_diam), seed, bound_r, crop_half,

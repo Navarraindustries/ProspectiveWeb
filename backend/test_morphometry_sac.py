@@ -321,6 +321,29 @@ def test_parent_artery_is_exposed_as_the_stent_planner_reads_it():
     assert _parent_artery_out(sid) is None
 
 
+def test_un_clic_en_la_pared_coloca_desde_el_centro_del_cuello():
+    """El clic cae en la pared del vaso: medido así, el clip quedaba corrido un
+    radio del cuello (caso 013, 10-12). El plano y las medidas no cambian, y
+    reanudar da lo mismo."""
+    from services.sessions import read_state
+
+    client, sid = _session_with_synthetic_tree()
+    centrado = client.post(f"/api/morphometry/{sid}/neck-plane", json=_NECK_PLANE_BODY).json()
+    en_la_pared = {**_NECK_PLANE_BODY, "origin": {"x": 0.0, "y": 3.0, "z": 1.45}}
+    pared = client.post(f"/api/morphometry/{sid}/neck-plane", json=en_la_pared).json()
+
+    assert pared["neck_mm"] == pytest.approx(centrado["neck_mm"], rel=0.02)
+    assert pared["max_diameter_mm"] == pytest.approx(centrado["max_diameter_mm"], rel=0.02)
+    o = [float(read_state(sid, f"morpho.plane_origin_{k}")) for k in "xyz"]
+    assert o == pytest.approx([0.0, 3.0, 0.0], abs=0.25)
+    assert pared["plane_origin"]["z"] == pytest.approx(0.0, abs=0.25)
+
+    otra_vez = client.get(f"/api/morphometry/{sid}").json()
+    assert otra_vez["neck_mm"] == pared["neck_mm"]
+    assert otra_vez["max_diameter_mm"] == pared["max_diameter_mm"]
+    assert otra_vez["plane_origin"] == pared["plane_origin"]
+
+
 def test_neck_origin_is_exposed_and_sits_on_the_neck_plane():
     """Device planning needs the neck centre, and must not re-derive it.
 

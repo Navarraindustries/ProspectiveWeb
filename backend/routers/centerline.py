@@ -756,7 +756,7 @@ def _quitar_lo_que_cuelga_de_la_linea(session_id: str, meshes_dir: Path) -> list
     quitarla o sustituirla, dejarlos seguiría una línea que ya no existe."""
     removed = _quitar_archivos(session_id, meshes_dir,
                                ("cl_stent.vtp", "ivus_pullback.u8", "ivus_pullback.json",
-                                "cl_stent_cmp_0.vtp", "cl_stent_cmp_1.vtp"))
+                                "cl_stent_cmp_0.vtp", "cl_stent_cmp_1.vtp", "propio.vtp", "propio.json"))
     # A centreline-guided stent is recorded as the session's stent; dropping its
     # geometry without the record would leave the report describing a phantom.
     if "cl_stent.vtp" in removed:

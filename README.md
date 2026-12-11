@@ -2642,6 +2642,50 @@ the catalogue each time a construct is previewed or placed.
 `test_coils_catalogo.py` pins the diameters, the size limits of each line and
 the entries that must not come back.
 
+### Arterial control (which arteries to close if it bleeds)
+
+In Devices → Clips, «Control de las arterias» lets the team mark the arteries that
+bring blood to the aneurysm («+ Entrada») and the branches that leave it («+ Rama»),
+one click each, 1–2 cm from the neck. The server traces a centreline from each click
+to the neck (`services/control_arterias.py`, with the measured sac kept out of the
+mask) and, when a line runs into one already traced, cuts it there and records where
+it joins, so closing an artery before or after a branch's origin makes a difference.
+Each artery gets a number, a colour and a proposed temporary-clip site (6 mm from the
+neck, movable). In the 3D view the marked arteries are drawn as tubes with pulses
+running along them; closing one lowers a gold clip that flattens the tube, and the
+loss of blood spreads from the clip to whatever no longer receives it
+(`vtk/flujoArterias.ts` decides, `vtk/escenaControl.ts` draws). «Ver la secuencia»
+closes them in order until the aneurysm goes dark. With «la sangre puede volver por
+las ramas» a branch cut off from its supply still fills from its far end, so the
+branches have to be closed too.
+
+Why by hand: on CTA meshes veins, sinuses and bone come out joined to the arteries
+(the two test cases are a single piece with dozens of loops), so asking the whole
+tree what goes dark would always answer «nothing». Limits: it is connectivity, not
+haemodynamics — no pressures, flows, perforators, collaterals that are not marked,
+or tolerated occlusion time. Saved with the session (`meshes/control_arterias.json`)
+and dropped when the mesh changes. API: `PUT/GET /api/control-arterias/{id}`.
+
+### Own devices (outside git)
+
+A company's own endovascular devices can be shown without putting them in this
+public repository: each is a `.json` description plus its `.stl`, in a folder git
+ignores (`DISPOSITIVOS_PROPIOS_ROOT`, by default `dispositivos_propios/` at the
+repository root). With no folder there is no catalogue and nothing appears. The
+description gives the nominal diameter and length, the dense zone, the number and
+diameter of the wires and, per stretch, how far a wire advances in one turn; from
+that the server derives the metal coverage of each stretch and how long the device
+would become if compressed to a smaller diameter with wires of constant length
+(`services/dispositivos_propios.py`). In Devices → «Stent sobre la línea central»,
+«Colocar frente al cuello» bends the real mesh (decimated to 150 000 triangles)
+along the centreline with the centre of the dense zone at the point nearest the
+neck; when the line is a few millimetres short on one side the device is shifted
+as long as the dense zone still covers the neck, and the panel says by how much.
+It reports the artery diameter under each part and warns when the artery is
+narrower (with the compressed length) or wider than the device. It is drawn at
+nominal size, uncompressed, and is not part of the plan or the report. API:
+`GET /api/dispositivos-propios`, `POST/GET/DELETE /api/dispositivos-propios/{id}`.
+
 ### Tubular port (prototype)
 
 A research prototype for planning a straight tubular port (a retractor tube

@@ -48,6 +48,7 @@ import type { CamaraTubo } from "./puertoVista";
 import { duracionEntrada, progresoEntrada, type EntradaCandidatos } from "./candidateReveal";
 import type { CenterlineTrack } from "./centerlineWalk";
 import { montarPelicula, type EscenaDeteccion } from "./escenaDeteccion";
+import type { MontajeEnEscena } from "./escenaControl";
 import { frenteBarrido, superiorEnMalla, tramoBarrido } from "./meshSweep";
 import { urlSuave } from "./mallaSuave";
 import { esCapaCalibre, MAPA_SECUENCIAL, pedirCalibre } from "./mapaCalibre";
@@ -507,6 +508,7 @@ export function MeshView({
   entrada,
   barrido,
   escenaDeteccion,
+  montaje = null,
   handles: handleList = NO_HANDLES,
   onHandleDrag,
   onHandleDoubleClick,
@@ -577,6 +579,8 @@ export function MeshView({
   barrido?: BarridoMalla;
   /** Por donde «Ver la detección» pinta sobre la escena (escenaDeteccion). */
   escenaDeteccion?: Ref<EscenaDeteccion>;
+  /** Algo que se pinta sobre la escena ya montada, sin rehacerla (escenaControl). */
+  montaje?: MontajeEnEscena | null;
   /** Asas agarrables en la capa superior. Con la lista vacía el ratón es todo
    *  de la cámara, igual que antes de que existieran. */
   handles?: Handle[];
@@ -2415,6 +2419,25 @@ export function MeshView({
   const entradaRetenida = !!entrada?.retenida;
   useEffect(() => { reproducirEntradaRef.current(); }, [entradaToken, entradaRetenida, sceneEpoch]);
   useEffect(() => () => entradaViva.current?.cortar(), []);
+  // Lo que se monta sobre la escena: se vuelve a montar cuando la escena se rehace.
+  useEffect(() => {
+    const h = handles.current;
+    if (!montaje || !h || !escenaLista.current) return;
+    const misma = () => handles.current === h && escenaLista.current;
+    const quitar = montaje.montar({
+      renderer: h.renderer,
+      capa: (id) => namedActors.current.get(id),
+      // Un vuelo o el giro lento ya pintan.
+      pintar: () => { if (misma() && !vueloRef.current && !giroRef.current) h.renderWindow.render(); },
+    });
+    return () => {
+      quitar();
+      if (!misma()) return;
+      aplicarAspecto(h, true);
+      h.renderWindow.render();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `aplicarAspecto` lee de refs
+  }, [montaje, sceneEpoch]);
   const barridoToken = barrido?.token;
   useEffect(() => { reproducirBarridoRef.current(); }, [barridoToken, sceneEpoch]);
   useEffect(() => () => barridoVivo.current?.cortar(), []);

@@ -8,11 +8,11 @@
    axial, coronal, sagital, MIP) leen el mismo volumen del navegador. */
 
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from "react";
-import { ANNOTATION_MODES, kindOfMode, useCursor, usePlanning, type DestinoCaptura, type PickMode, type PlacedClip, type StentMap } from "../store/planning";
+import { ANNOTATION_MODES, kindOfMode, useCursor, usePlanning, type ControlVisor, type DestinoCaptura, type PickMode, type PlacedClip, type StentMap } from "../store/planning";
 import { ANNOTATIONS_MAX, centroid, newId, nextLabel, type Annotation } from "./annotations";
 import { addPoint, closeRegion, removeLast } from "./annotationDraft";
 import { mainHintKind, shouldShowHint, type HintKind } from "./hint";
-import type { AnnotationPlane } from "../api/types";
+import type { AnnotationPlane, ArteriaControl } from "../api/types";
 import { labelAnchor, labelFor, shapesForSlice, type Box } from "./annotationOverlay";
 import type { BarridoMalla, CameraController, CameraState, CameraView, Handle, HandleDragEvent, MeshFocus, MeshLabel, MeshLayer, MeshMarker, MeshLine, MeshTrazo, PartsHandle, SlicePlanesProp } from "./MeshView";
 import { slicePlaneSpecs, SLICES3D_MESH_OPACITY } from "./slicePlanes";
@@ -94,6 +94,8 @@ import { candidatosIa } from "../components/planning/iaSitios";
 import { candidateOverlay, nearestCandidate } from "./candidateOverlay";
 import { pasosEntrada, type EntradaCandidatos } from "./candidateReveal";
 import type { EscenaDeteccion } from "./escenaDeteccion";
+import { SACO_LLENO, crearEscenaControl, type EscenaControl } from "./escenaControl";
+import { calcularFlujo, coloresDeControl } from "./flujoArterias";
 import { usePeliculaDeteccion } from "./usePeliculaDeteccion";
 import { MAX_RECORDING_MS, captureFileName, startRecording, type FrameSource, type Recording, type RecordingResult } from "./viewerRecorder";
 import { nombreVideoRecorrido } from "./grabarRecorrido";
@@ -175,6 +177,8 @@ export const APPOSITION_NOISE_MM = 0.3;
 export const COVERAGE_RANGE_PP = 10;
 export const COVERAGE_NOISE_PP = 2;
 const FOLLOWUP_GHOST_COLOR: Vector3 = [0.98, 0.62, 0.20]; // naranja — saco del estudio anterior
+/** El dispositivo propio: acero, distinto del oro de los clips y del stent. */
+const PROPIO_COLOR: Vector3 = [0.78, 0.84, 0.92];
 const DEVICE_COLOR: Vector3 = [0.92, 0.82, 0.45];     // warm gold — placed clip
 const COIL_COLOR: Vector3 = [0.85, 0.55, 0.85];       // orchid — packed coils
 const DEVICE_LABEL: Record<"clips" | "coils" | "stent", string> = {
@@ -306,7 +310,7 @@ export function ViewerWorkspace({ step }: { step: string }) {
     centerlineMesh, pickMode, clSource, clTarget, setPickMode, setClSource, setClTarget,
     stentSac, setStentSac,
     neckOrigin, neckDome, setNeckOrigin, setNeckDome, neckRim, setNeckRim,
-    bifPuntos, setBifPunto, bifResultado,
+    bifPuntos, setBifPunto, bifResultado, control, setControl, propio,
     scissorsPoints, setScissorsPoints, scissorsPreview,
     annotations, setAnnotations, annotationDraft, setAnnotationDraft, selectedAnnotation, setSelectedAnnotation, setNoteFocusRequest, previewBand, previewMeshUrl,
     cropCenter, setCropCenter, setErasePick, lesionMark, setLesionMark, followup,
@@ -929,7 +933,9 @@ export function ViewerWorkspace({ step }: { step: string }) {
   // También en el informe: su visor se titula «Escena final» y enseñaba el
   // árbol sin el clip, los coils ni el stent que el plan lleva.
   const hayDispositivos = (step === "devices" || step === "report") && devices.length > 0;
-  const showDevice = hayDispositivos && ver("dispositivos");
+  // Control de las arterias: su propia escena, con los vasos atenuados y sin dispositivos.
+  const controlOn = step === "devices" && !video && control.activo;
+  const showDevice = hayDispositivos && ver("dispositivos") && !controlOn;
   // El mapa de calor del clip ocupa el sitio del saco: es el mismo saco,
   // pintado según el clip colocado. Los dos a la vez se pisarían.
   // Durante el ensayo de cierre manda el saco que se deforma: el campo se
@@ -939,7 +945,7 @@ export function ViewerWorkspace({ step }: { step: string }) {
   // último valor al salir, así que mirarlo dejaría el campo apagado para siempre.
   // Solo en Dispositivos: en el informe la escena final enseña el saco tal cual.
   // El mapa de calor es el saco pintado: lo esconde «Saco aislado», no «Dispositivos».
-  const showField = step === "devices" && hayDispositivos && !!clipField && showClipField && !clipRehearsal && ver("saco");
+  const showField = step === "devices" && hayDispositivos && !!clipField && showClipField && !clipRehearsal && ver("saco") && !controlOn;
 
   // ── El manipulador del clip ─────────────────────────────────────────── #
   //
@@ -974,7 +980,7 @@ export function ViewerWorkspace({ step }: { step: string }) {
   });
   // Sin ensayo, y solo con la pestaña de clips montada (ver gizmoVisible).
   // Con los dispositivos escondidos, las asas del clip no tienen clip al que agarrarse.
-  const gizmoOn = ver("dispositivos") && gizmoVisible({
+  const gizmoOn = !controlOn && ver("dispositivos") && gizmoVisible({
     sceneHasMesh, step, clipsTabActive, hasClips: !!selectedClip, rehearsing: !!clipRehearsal,
   });
   const clipGizmoHandles = useMemo(
@@ -1062,10 +1068,48 @@ export function ViewerWorkspace({ step }: { step: string }) {
   // La pieza pintada en lugar del cilindro: en la escena y a la vista.
   const piezaDelPuerto = capaModeloPuerto.length > 0 && piezaVisible;
 
+  const [montajeControl, setMontajeControl] = useState<EscenaControl | null>(null);
+  useEffect(() => {
+    if (!controlOn) { setMontajeControl(null); return; }
+    const { arterias, cerradas, retorno } = control;
+    if (montajeControl?.mismas({ arterias, cerradas, retorno })) montajeControl.poner({ arterias, cerradas, retorno });
+    else setMontajeControl(crearEscenaControl({ arterias, cerradas, retorno }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- el montaje cambia aquí mismo
+  }, [controlOn, control.arterias, control.cerradas, control.retorno]);
+
+  const controlVisto = useRef(false);
+  const centroLesion = candidate?.center_mm;
+  const lesionControl: Vec3 | null = neckOrigin ?? (centroLesion ? [centroLesion.x, centroLesion.y, centroLesion.z] : null);
+  useEffect(() => {
+    if (!controlOn) { controlVisto.current = false; return; }
+    // Al entrar, la cámara va a las arterias, desde el abordaje si está trazado;
+    // una que se añade después no la mueve. Con la escena a medio rehacer no hay
+    // cámara que mover (`getState` → null): se espera a la nueva.
+    if (controlVisto.current || !camera?.getState()) return;
+    const pts = [...control.arterias.flatMap((a) => a.puntos), ...(lesionControl ? [lesionControl] : [])];
+    if (!pts.length) return;
+    controlVisto.current = true;
+    const lo = [0, 1, 2].map((k) => Math.min(...pts.map((p) => p[k]))), hi = [0, 1, 2].map((k) => Math.max(...pts.map((p) => p[k])));
+    const centro = [0, 1, 2].map((k) => (lo[k] + hi[k]) / 2) as Vec3;
+    // Con holgura: la vista del abordaje no pinta lo que quede más cerca que el radio.
+    const radio = Math.max(CONTROL_MARCAR_MM, ...[0, 1, 2].map((k) => (hi[k] - lo[k]) / 2 + 6));
+    if (trajEntry && trajTarget) camera.lookAlong([0, 1, 2].map((k) => trajTarget[k] - trajEntry[k]) as Vec3, centro, radio, { volar: true });
+    else camera.frame(centro, radio, { volar: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- solo al entrar
+  }, [controlOn, camera, montajeControl, control.arterias]);
+
   const layers = useMemo<MeshLayer[]>(() => {
     // El vídeo del caso lleva su propia lista, sea cual sea el paso o «Capas».
     if (video) return capasDelVideo(video.capas, video);
     if (!displayMeshUrl) return [];
+    if (controlOn) {
+      const saco = morphometry?.sac_mesh_url ?? candidate?.dome_mesh_url;
+      return [
+        { url: vesselUrl ?? displayMeshUrl, color: VESSEL_COLOR, opacity: pickMode !== null ? CONTROL_VASO_MARCANDO : CONTROL_VASO_OPACIDAD, suavizar: displayMeshUrl === meshUrl },
+        ...(saco ? [{ url: saco, color: SACO_LLENO, opacity: 1, id: "ctl-saco" }] : []),
+        ...capasDeCabeza,
+      ];
+    }
     const vesselDim = step === "detect" || step === "morpho" || showDevice || pickMode !== null || showCenterline || redOn;
     // En Cortes 3D la malla se vuelve translúcida para ver los cortes a través
     // de ella; con MALLA ○ baja a 0 en vez de salir de las capas, así no se
@@ -1148,6 +1192,8 @@ export function ViewerWorkspace({ step }: { step: string }) {
         out.push({ ...namedDeviceLayer(d, stentMap), ...(d.kind === "clips" && clipsMatrix ? { userMatrix: clipsMatrix } : null) });
       }
     }
+    // El dispositivo propio colocado frente al cuello (DispositivoPropioCard).
+    if (propio && step === "devices" && ver("dispositivos")) out.push({ url: propio.url, color: PROPIO_COLOR, opacity: 1, id: "propio" });
     // Con los puntos cargados la línea va como trazo fino (`trazoLinea`); el
     // tubo del servidor queda solo para una línea sin puntos (no mientras cargan).
     if (showCenterline && centerlineMesh && lineaSinPuntos) {
@@ -1173,7 +1219,7 @@ export function ViewerWorkspace({ step }: { step: string }) {
     // no encuadra y se mueve con su matriz, sin volver a descargarse.
     out.push(...capaModeloPuerto);
     return out;
-  }, [capasDeCabeza, capaModeloPuerto, followup, stentMap, displayMeshUrl, vesselUrl, calibreOn, redOn, redUrl, meshUrl, candidate?.dome_mesh_url, candidates, rejectedCandidates, selectedCandidate, showRejectedIn3d, deIa, morphometry?.sac_mesh_url, step, showDevice, devices, showCenterline, centerlineMesh, lineaSinPuntos, pickMode, clipRehearsal, sacFrame, scissorsPreview, showField, clipField, fieldStale, clipsMatrix, viewMode, slices3dMeshVisible, ver, video]);
+  }, [controlOn, propio, capasDeCabeza, capaModeloPuerto, followup, stentMap, displayMeshUrl, vesselUrl, calibreOn, redOn, redUrl, meshUrl, candidate?.dome_mesh_url, candidates, rejectedCandidates, selectedCandidate, showRejectedIn3d, deIa, morphometry?.sac_mesh_url, step, showDevice, devices, showCenterline, centerlineMesh, lineaSinPuntos, pickMode, clipRehearsal, sacFrame, scissorsPreview, showField, clipField, fieldStale, clipsMatrix, viewMode, slices3dMeshVisible, ver, video]);
 
   // ── Recorrido por dentro del vaso (vesselWalk) ─────────────────────── #
   // Lo pide el panel de la línea central (o DENTRO en la cinta DESDE) por el
@@ -1757,14 +1803,14 @@ export function ViewerWorkspace({ step }: { step: string }) {
     [candidates, rejectedCandidates, selectedCandidate, showRejectedIn3d, step, deIa],
   );
   const meshLabels = useMemo<MeshLabel[]>(
-    () => [
+    () => controlOn ? rotulosDeControl(control.arterias) : [
       ...candidateLabels,
       ...annotations.filter((a) => a.visible && a.points.length > 0)
         .map((a) => ({ pos: labelAnchor(a), text: labelFor(a, false), color: ANNOTATION_HEX[a.kind] })),
       // Por el tubo las letras de A, B y C caerían en el centro de la vista, como sus bolas.
       ...(vistaTubo ? [] : escenaPuerto.labels),
     ],
-    [candidateLabels, annotations, escenaPuerto, vistaTubo],
+    [candidateLabels, annotations, escenaPuerto, vistaTubo, controlOn, control.arterias],
   );
 
   // Translucent preview of the crop ROI so the user SEES what will be kept
@@ -2442,6 +2488,11 @@ export function ViewerWorkspace({ step }: { step: string }) {
       else if (pickMode === "bif_madre") { setBifPunto("madre", xyz); setPickMode("bif_hija1"); }
       else if (pickMode === "bif_hija1") { setBifPunto("hija1", xyz); setPickMode("bif_hija2"); }
       else if (pickMode === "bif_hija2") { setBifPunto("hija2", xyz); setPickMode(null); }
+      else if (pickMode === "ctl_entrada" || pickMode === "ctl_rama") {
+        const papel = pickMode === "ctl_entrada" ? "entrada" as const : "rama" as const;
+        setControl((c) => ({ ...c, clic: { p: xyz, papel } }));
+        setPickMode(null);
+      }
       // Sigue armado: borrar una pieza y tener que rearmar para la siguiente
       // convierte una limpieza de diez clics en veinte.
       else if (pickMode === "erase_piece") { setErasePick(xyz); }
@@ -2458,7 +2509,7 @@ export function ViewerWorkspace({ step }: { step: string }) {
     // Todo lo que lee va aquí: con una dependencia de menos, la función se
     // queda con valores de un render anterior (así se perdían los puntos del
     // borde y la elección de candidato veía la lista de antes de re-detectar).
-    [morphometry, pickMode, candidatePick, allCandidates, showRejectedIn3d, candidates.length, selectedCandidate, setSelectedCandidate, addAnnotationPoint, setClSource, setClTarget, setStentSac, setBifPunto, setNeckOrigin, setNeckDome, setCropCenter, setLesionMark, setErasePick, setTrajEntry, setTrajTarget, setNeckRim, setScissorsPoints, setPickMode, focusFromMm, syncViews, meta],
+    [morphometry, pickMode, candidatePick, allCandidates, showRejectedIn3d, candidates.length, selectedCandidate, setSelectedCandidate, addAnnotationPoint, setClSource, setClTarget, setStentSac, setBifPunto, setControl, setNeckOrigin, setNeckDome, setCropCenter, setLesionMark, setErasePick, setTrajEntry, setTrajTarget, setNeckRim, setScissorsPoints, setPickMode, focusFromMm, syncViews, meta],
   );
 
   // Un marcado se hace sobre la malla: si la escena es una vista lateral, sube
@@ -2774,7 +2825,8 @@ export function ViewerWorkspace({ step }: { step: string }) {
       }
       if (showField && clipField) br.push(...legendLines(clipField.summary));
     }
-    if (isMesh && meshUrl && visiblePerforators.length > 0 && (step === "morpho" || step === "treatment" || step === "devices")) {
+    if (isMesh && controlOn) br.push(...leyendaDeControl(control));
+    if (isMesh && meshUrl && !controlOn && visiblePerforators.length > 0 && (step === "morpho" || step === "treatment" || step === "devices")) {
       for (const b of perforatorBands) br.push({ text: b.label, color: b.color });
     }
     // Con leyenda abajo a la derecha, el recuadro del maniquí sube encima de ella.
@@ -2817,14 +2869,14 @@ export function ViewerWorkspace({ step }: { step: string }) {
       // marcado armado o una medida a mano en Morfometría se conserva la cámara.
       body = (
         <Suspense fallback={<ViewerLoading label="Cargando visor…" />}>
-          <MeshView layers={layers} markers={recorrido || enVideo || enPelicula ? SIN_MARCAS : markers} trazo={recorrido || enVideo || enPelicula ? null : trazoLinea} focus={recorrido || vistaTubo || enVideo || enPelicula ? null : focusMarker} planes={recorrido || enVideo || enPelicula ? SIN_PLANOS : planesConPuerto}
-            lines={recorrido || enPelicula ? SIN_LINEAS : enVideo ? lineasVideo : lines} labels={deteccion.rotulos ?? (recorrido || enVideo ? SIN_ROTULOS : meshLabels)} cropPreview={enVideo ? null : cropPreview}
+          <MeshView layers={layers} markers={recorrido || enVideo || enPelicula || controlOn ? SIN_MARCAS : markers} trazo={recorrido || enVideo || enPelicula || controlOn ? null : trazoLinea} focus={recorrido || vistaTubo || enVideo || enPelicula ? null : focusMarker} planes={recorrido || enVideo || enPelicula ? SIN_PLANOS : planesConPuerto}
+            lines={recorrido || enPelicula || controlOn ? SIN_LINEAS : enVideo ? lineasVideo : lines} labels={deteccion.rotulos ?? (recorrido || enVideo ? SIN_ROTULOS : meshLabels)} cropPreview={enVideo ? null : cropPreview}
             boxPreview={step === "segment" && !enVideo ? boxCut : null} referenceDiameterMm={referenceDiameterMm} pickMode={!enVideo && !enPelicula && ((pickMode !== null && !esModoDePuerto(pickMode)) || candidatePick)} onPick={onPick} onPickMiss={onPickMiss} focusUrl={enVideo ? undefined : focusUrl} registerCapture={registerMeshCapture} registerCamera={registerCamera} registerParts={registrarPartes}
             preserveCamera={enVideo || salidaVideo || step === "devices" || camaraPorMapa || vistaTubo || !cameraMayMove({ pickMode, justMeasuredManually: step === "morpho" && !!hudManualTag(morphometry) })}
-            handles={recorrido || vistaTubo || enVideo || enPelicula ? SIN_ASAS : sceneHandles} onHandleDrag={onSceneHandleDrag} onHandleDoubleClick={onHandleDoubleClick}
+            handles={recorrido || vistaTubo || enVideo || enPelicula || controlOn ? SIN_ASAS : sceneHandles} onHandleDrag={onSceneHandleDrag} onHandleDoubleClick={onHandleDoubleClick}
             onLayerLoaded={onLayerLoaded} slicePlanes={enVideo ? null : slicePlanesProp}
             orientation={orientation} onCameraChange={onCameraChange} insetRaised={insetRaised} showInset={hudLevel !== "limpio" && !presentando && !enVideo && !enPelicula}
-            entrada={enVideo ? undefined : deteccion.retenida && entradaCandidatos ? { ...entradaCandidatos, retenida: true } : entradaCandidatos} escenaDeteccion={escenaDeteccion} barrido={enVideo ? undefined : barridoMalla}
+            entrada={enVideo ? undefined : deteccion.retenida && entradaCandidatos ? { ...entradaCandidatos, retenida: true } : entradaCandidatos} escenaDeteccion={escenaDeteccion} montaje={controlOn ? montajeControl : null} barrido={enVideo ? undefined : barridoMalla}
             anchoMinimoPx={enVideo ? ANCHO_VIDEO_PX : null} />
         </Suspense>
       );
@@ -2846,7 +2898,7 @@ export function ViewerWorkspace({ step }: { step: string }) {
     }
 
     // Arriba a la izquierda: el paso, el candidato y el estado de la vista previa.
-    const tl: string[] = [STEP_SCENE[step]?.toUpperCase() ?? ""];
+    const tl: string[] = [controlOn ? "CONTROL DE LAS ARTERIAS" : STEP_SCENE[step]?.toUpperCase() ?? ""];
     if (candidate && (step === "detect" || (isMesh && focusUrl))) {
       // F1-158: el Ø medido si lo hay; si no, la estimación del detector con «est.».
       tl.push(hudCandidateLine(candidate, morphometry, candidateNameAt(candidates, rejectedCandidates, selectedCandidate)));
@@ -3259,8 +3311,37 @@ function pickText(mode: NonNullable<PickMode>, draftCount: number, rimCount: num
     case "bif_madre": return "Bifurcación · 1 de 3: clic en la arteria MADRE, antes de la bifurcación";
     case "bif_hija1": return "Bifurcación · 2 de 3: clic en una rama HIJA, pasada la bifurcación";
     case "bif_hija2": return "Bifurcación · 3 de 3: clic en la otra rama HIJA";
+    case "ctl_entrada": return "Clic sobre la arteria de ENTRADA, a 1 o 2 cm del aneurisma";
+    case "ctl_rama": return "Clic sobre una RAMA, a 1 o 2 cm del aneurisma";
     case "port_a": case "port_b": return textoDeMarcado(mode) ?? "";
   }
+}
+
+/** El árbol, al ver el control de las arterias: lo justo para situarse. */
+const CONTROL_VASO_OPACIDAD = 0.16;
+/** Y mientras se marca una: hay que ver dónde se pincha. */
+const CONTROL_VASO_MARCANDO = 0.7;
+/** Media anchura de lo que se encuadra para marcar (mm). */
+const CONTROL_MARCAR_MM = 20;
+/** La leyenda: si al aneurisma le llega sangre, y cada arteria con su color. */
+function leyendaDeControl({ arterias, cerradas, retorno }: ControlVisor): HudLine[] {
+  if (!arterias.some((a) => a.papel === "entrada" && a.puntos.length > 1)) return [];
+  const { saco } = calcularFlujo(arterias, new Set(cerradas), retorno), color = coloresDeControl(arterias);
+  return [
+    saco === "nada" ? "ANEURISMA SIN SANGRE" : saco === "retorno" ? "SANGRE POR LAS RAMAS" : "ANEURISMA CON SANGRE",
+    ...arterias.map((a, i) => ({
+      text: `${i + 1} ${(a.nombre || a.papel).toUpperCase()}${cerradas.includes(a.id) ? " · CERRADA" : ""}`,
+      color: color.get(a.id)!,
+    })),
+  ];
+}
+/** El número de cada arteria (y su nombre, si lo tiene), en su extremo de fuera. */
+function rotulosDeControl(arterias: readonly ArteriaControl[]): MeshLabel[] {
+  const color = coloresDeControl(arterias);
+  return arterias.flatMap((a, i) => {
+    const p = a.puntos[a.puntos.length - 1];
+    return p ? [{ pos: [p[0], p[1], p[2]] as Vec3, text: a.nombre ? `${i + 1} ${a.nombre}` : String(i + 1), color: color.get(a.id)! }] : [];
+  });
 }
 
 /** A 0–1 click position back to a clamped voxel index. */

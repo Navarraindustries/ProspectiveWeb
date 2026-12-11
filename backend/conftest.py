@@ -57,6 +57,7 @@ os.environ.setdefault("CLIP_LIBRARY_ROOT", tempfile.mkdtemp(prefix="prospective_
 # Los modelos del puerto tubular, igual: los tests nunca leen la carpeta real
 # (cada uno fabrica los suyos en su propia carpeta temporal).
 os.environ.setdefault("PUERTO_MODELOS_ROOT", tempfile.mkdtemp(prefix="prospective_puerto_modelos_"))
+os.environ.setdefault("DISPOSITIVOS_PROPIOS_ROOT", tempfile.mkdtemp(prefix="prospective_propios_"))
 
 # La IA de la detección, igual: ni los resultados reales ni, sobre todo, el
 # modelo (40 minutos y 5 GB) si quien lanza los tests lo tiene configurado.

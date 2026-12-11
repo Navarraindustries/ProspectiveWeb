@@ -52,7 +52,7 @@ import type {
   ClStentPreviewRequest,
   ClStentRequest,
   ClStentResult,
-  StentTresClicsRequest, BifurcacionRequest, BifurcacionResult,
+  StentTresClicsRequest, DispositivoPropio, ColocarRequest, ColocadoOut, ControlArteriasRequest, ControlArteriasResult, BifurcacionRequest, BifurcacionResult,
   StentTresClicsResult,
   CoilConstructResult,
   CoilLibraryItem,
@@ -791,6 +791,18 @@ export const api = {
   /** El ángulo de bifurcación ya medido en esta sesión, o null. */
   leerBifurcacion: (sessionId: string) =>
     get<BifurcacionResult | null>(`/api/centerline/${sessionId}/bifurcacion`),
+  /** Dispositivos propios: el catálogo del servidor (vacío si no tiene) y el colocado en la sesión. */
+  dispositivosPropios: () => get<DispositivoPropio[]>("/api/dispositivos-propios"),
+  colocarDispositivoPropio: (sessionId: string, req: ColocarRequest) =>
+    post<ColocadoOut>(`/api/dispositivos-propios/${sessionId}`, req, 120_000),
+  leerDispositivoPropio: (sessionId: string) => get<ColocadoOut | null>(`/api/dispositivos-propios/${sessionId}`),
+  quitarDispositivoPropio: (sessionId: string) =>
+    request<void>(`/api/dispositivos-propios/${sessionId}`, { method: "DELETE" }),
+  /** Control de las arterias: traza las marcadas, en orden, y las guarda. */
+  guardarControlArterias: (sessionId: string, req: ControlArteriasRequest) =>
+    request<ControlArteriasResult>(`/api/control-arterias/${sessionId}`, { method: "PUT", body: JSON.stringify(req), headers: { "Content-Type": "application/json" } }, 120_000),
+  leerControlArterias: (sessionId: string) =>
+    get<ControlArteriasResult | null>(`/api/control-arterias/${sessionId}`),
   /** P10: línea central, dimensionado y despliegue a partir de tres clics. */
   stentTresClics: (sessionId: string, req: StentTresClicsRequest) =>
     post<StentTresClicsResult>(`/api/stent-tres-clics/${sessionId}`, req),

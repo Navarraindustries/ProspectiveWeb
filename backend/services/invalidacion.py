@@ -31,6 +31,7 @@ ARCHIVOS_DE_LA_MALLA = (
     "cl_stent.vtp", "stent_deployed.vtp", "coils_placed.vtp",
     "clips_placed.vtp", "clip_field.vtp", "aneurysm_remnant.vtp",
     "perforators_risk.vtp", "ivus_pullback.u8", "ivus_pullback.json", "ivus_compare.json",
+    "control_arterias.json", "control_arterias.npz", "propio.vtp", "propio.json",
 )
 #: `ia_cand_*`: la pared que se pinta en cada marca de la IA (services/ia_deteccion.py).
 PATRONES_DE_LA_MALLA = ("anim_*.vtp", "cl_stent_cmp_*.vtp", "web_cmp_*.vtp", "ia_cand_*.vtp")

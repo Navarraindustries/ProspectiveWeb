@@ -1474,6 +1474,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/control-arterias/{session_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The arteries saved for this session, if any */
+        get: operations["leer_control_arterias_api_control_arterias__session_id__get"];
+        /**
+         * Trace the arteries marked around the aneurysm, in closing order
+         * @description One centreline per marked artery, from the neck outwards (the measured sac is kept out of the mask). A line that runs into one already traced is cut there and says where it joins it. Replaces the saved list (meshes/control_arterias.json). Geometry only: no pressures or flow rates.
+         */
+        put: operations["guardar_control_arterias_api_control_arterias__session_id__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/cross-section/{session_id}": {
         parameters: {
             query?: never;
@@ -1607,6 +1628,45 @@ export interface paths {
         put: operations["put_device_strategy_api_devices__session_id__strategy_put"];
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dispositivos-propios": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Own devices available on this server (empty when there is none) */
+        get: operations["listar_api_dispositivos_propios_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dispositivos-propios/{session_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The own device placed in this session, if any */
+        get: operations["leer_api_dispositivos_propios__session_id__get"];
+        put?: never;
+        /**
+         * Place an own device on the centreline, dense zone in front of the neck
+         * @description Draws the device's real mesh, at nominal size, bent along the centreline (meshes/propio.vtp). Not part of the plan or the report.
+         */
+        post: operations["colocar_api_dispositivos_propios__session_id__post"];
+        /** Remove the placed own device */
+        delete: operations["quitar_api_dispositivos_propios__session_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -3686,6 +3746,84 @@ export interface components {
         AnnotationsResult: {
             /** Annotations */
             annotations: components["schemas"]["Annotation"][];
+        };
+        /** ArteriaMarcada */
+        ArteriaMarcada: {
+            /**
+             * Cierre Mm
+             * @description Where the temporary clip goes, in mm along the artery; null = proposed
+             */
+            cierre_mm?: number | null;
+            /** @description Point marked on the artery, away from the neck (mm) */
+            clic: components["schemas"]["Position3D"];
+            /**
+             * Id
+             * @description Stable id chosen by the client
+             */
+            id: string;
+            /**
+             * Nombre
+             * @description Name given by the user (e.g. «M1»)
+             * @default
+             */
+            nombre: string;
+            /**
+             * Papel
+             * @description 'entrada' (feeds the aneurysm) or 'rama' (leaves it; blood may come back through it)
+             * @enum {string}
+             */
+            papel: "entrada" | "rama";
+        };
+        /** ArteriaOut */
+        ArteriaOut: {
+            /** Avisos */
+            avisos?: string[];
+            /**
+             * Cierre Mm
+             * @description Temporary clip position, mm from the first point
+             */
+            cierre_mm: number;
+            clic: components["schemas"]["Position3D"];
+            /**
+             * Diametro Mm
+             * @description Diameter where the clip goes
+             */
+            diametro_mm: number;
+            /** Id */
+            id: string;
+            /** Largo Mm */
+            largo_mm: number;
+            /**
+             * Nombre
+             * @default
+             */
+            nombre: string;
+            /**
+             * Papel
+             * @enum {string}
+             */
+            papel: "entrada" | "rama";
+            /**
+             * Puntos
+             * @description Axis, from the neck (or the junction) outwards (mm)
+             */
+            puntos: number[][];
+            /**
+             * Radios
+             * @description Radius at each point (mm)
+             */
+            radios: number[];
+            /**
+             * Une A
+             * @description Id of the artery it joins; null = the neck
+             */
+            une_a?: string | null;
+            /**
+             * Une Mm
+             * @description Where it joins it, mm from that artery's first point
+             * @default 0
+             */
+            une_mm: number;
         };
         /** AttachRequest */
         AttachRequest: {
@@ -6024,6 +6162,51 @@ export interface components {
             /** Count */
             count: number;
         };
+        /** ColocadoOut */
+        ColocadoOut: {
+            /** Avisos */
+            avisos: string[];
+            /**
+             * Cuello Mm
+             * @description Where the neck falls on the centreline
+             */
+            cuello_mm: number;
+            /**
+             * Desde Mm
+             * @description Where it starts on the centreline
+             */
+            desde_mm: number;
+            /** Desplazamiento Mm */
+            desplazamiento_mm: number;
+            /** Diametro Denso Mm */
+            diametro_denso_mm: number;
+            /** Diametro Distal Mm */
+            diametro_distal_mm: number;
+            /**
+             * Diametro Proximal Mm
+             * @description Artery diameter under each part of the device
+             */
+            diametro_proximal_mm: number;
+            /** Hasta Mm */
+            hasta_mm: number;
+            /** Id */
+            id: string;
+            /** Nombre */
+            nombre: string;
+            /** Url */
+            url: string;
+        };
+        /** ColocarRequest */
+        ColocarRequest: {
+            /**
+             * Desplazamiento Mm
+             * @description Moves the dense zone along the centreline (+ = towards its end)
+             * @default 0
+             */
+            desplazamiento_mm: number;
+            /** Id */
+            id: string;
+        };
         /**
          * ComparedCandidate
          * @description Un sitio propuesto, y en qué configuración aparece.
@@ -6156,6 +6339,25 @@ export interface components {
              * @default
              */
             warning: string;
+        };
+        /** ControlArteriasRequest */
+        ControlArteriasRequest: {
+            /**
+             * Arterias
+             * @description In closing order
+             */
+            arterias: components["schemas"]["ArteriaMarcada"][];
+        };
+        /** ControlArteriasResult */
+        ControlArteriasResult: {
+            /** Arterias */
+            arterias: components["schemas"]["ArteriaOut"][];
+            cuello: components["schemas"]["Position3D"];
+            /**
+             * Cuello Medido
+             * @description False = no measured neck yet; the candidate's centre was used
+             */
+            cuello_medido: boolean;
         };
         /**
          * CorridorAssessmentOut
@@ -6585,6 +6787,25 @@ export interface components {
             };
             /** Warnings */
             warnings?: string[];
+        };
+        /** DispositivoPropioOut */
+        DispositivoPropioOut: {
+            /** Diametro Mm */
+            diametro_mm: number;
+            /** Hilo Mm */
+            hilo_mm: number;
+            /** Hilos */
+            hilos: number;
+            /** Id */
+            id: string;
+            /** Largo Mm */
+            largo_mm: number;
+            /** Nombre */
+            nombre: string;
+            /** Tramos */
+            tramos: components["schemas"]["TramoOut"][];
+            /** Zona Densa Mm */
+            zona_densa_mm: number[];
         };
         /** DockProposalOut */
         DockProposalOut: {
@@ -11937,6 +12158,23 @@ export interface components {
             /** Target */
             target: number[];
         };
+        /** TramoOut */
+        TramoOut: {
+            /**
+             * Cobertura Pct
+             * @description Metal coverage at nominal diameter
+             */
+            cobertura_pct: number;
+            /** Desde Mm */
+            desde_mm: number;
+            /** Hasta Mm */
+            hasta_mm: number;
+            /**
+             * Paso Mm
+             * @description How far a wire advances in one turn
+             */
+            paso_mm: number;
+        };
         /**
          * TreatmentDecisionRequest
          * @description Clinical context inputs needed to compute the CLIP vs ENDO recommendation.
@@ -15513,6 +15751,72 @@ export interface operations {
             };
         };
     };
+    leer_control_arterias_api_control_arterias__session_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ControlArteriasResult"] | null;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    guardar_control_arterias_api_control_arterias__session_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ControlArteriasRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ControlArteriasResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     compute_cross_section_api_cross_section__session_id__post: {
         parameters: {
             query?: never;
@@ -15831,6 +16135,121 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["DeviceStrategyState"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    listar_api_dispositivos_propios_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DispositivoPropioOut"][];
+                };
+            };
+        };
+    };
+    leer_api_dispositivos_propios__session_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ColocadoOut"] | null;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    colocar_api_dispositivos_propios__session_id__post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ColocarRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ColocadoOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    quitar_api_dispositivos_propios__session_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

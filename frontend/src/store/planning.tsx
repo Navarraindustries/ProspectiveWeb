@@ -184,6 +184,10 @@ interface PlanningState {
   /** Ángulo de bifurcación: los tres clics y la medida (se guarda con la sesión). */
   bifPuntos: BifPuntos;
   bifResultado: import("../api/types").BifurcacionResult | null;
+  control: ControlVisor;
+  /** El dispositivo propio colocado (DispositivoPropioCard): solo su malla. */
+  propio: { url: string } | null;
+  setPropio: (p: { url: string } | null) => void;
   /** Anotaciones del estudio (reglas, ángulos, regiones, marcadores); se guardan con la sesión. */
   annotations: Annotation[];
   /** Puntos ya pinchados de la anotación en curso, a la espera de los que faltan. */
@@ -516,6 +520,7 @@ interface PlanningState {
   setNeckOrigin: (p: Vec3 | null) => void;
   setBifPunto: (cual: keyof BifPuntos, p: Vec3 | null) => void;
   setBifPuntos: (b: BifPuntos) => void;
+  setControl: (u: ControlVisor | ((c: ControlVisor) => ControlVisor)) => void;
   setBifResultado: (r: import("../api/types").BifurcacionResult | null) => void;
   setNeckDome: (p: Vec3 | null) => void;
   setAnnotations: (a: Annotation[] | ((prev: Annotation[]) => Annotation[])) => void;
@@ -622,11 +627,23 @@ export type PickMode =
   | "lesion_mark"
   | "anot_regla" | "anot_angulo" | "anot_region" | "anot_marcador"
   | "bif_madre" | "bif_hija1" | "bif_hija2"
+  | "ctl_entrada" | "ctl_rama"
   | "port_a" | "port_b" | null;
 
 /** Ángulo de bifurcación guiado: los tres puntos marcados (madre y dos hijas). */
 export interface BifPuntos { madre: Vec3 | null; hija1: Vec3 | null; hija2: Vec3 | null }
 export const SIN_BIF: BifPuntos = { madre: null, hija1: null, hija2: null };
+
+/** Control de las arterias (ControlArterias): las marcadas, cuáles están cerradas y si el 3D las enseña. */
+export interface ControlVisor {
+  arterias: import("../api/types").ArteriaControl[];
+  cerradas: string[];
+  retorno: boolean;
+  activo: boolean;
+  /** El último clic en el 3D, hasta que el panel lo recoge. */
+  clic: { p: Vec3; papel: "entrada" | "rama" } | null;
+}
+export const SIN_CONTROL: ControlVisor = { arterias: [], cerradas: [], retorno: false, activo: false, clic: null };
 
 export const ANNOTATION_MODES: Record<AnnotationKind, PickMode> = {
   regla: "anot_regla", angulo: "anot_angulo", region: "anot_region", marcador: "anot_marcador",
@@ -754,6 +771,8 @@ export function PlanningProvider({ children }: { children: ReactNode }) {
   const [bifPuntos, setBifPuntos] = useState<BifPuntos>(SIN_BIF);
   const setBifPunto = useCallback((cual: keyof BifPuntos, punto: Vec3 | null) => setBifPuntos((b) => ({ ...b, [cual]: punto })), []);
   const [bifResultado, setBifResultado] = useState<import("../api/types").BifurcacionResult | null>(null);
+  const [control, setControl] = useState<ControlVisor>(SIN_CONTROL);
+  const [propio, setPropio] = useState<{ url: string } | null>(null);
   const [annotations, _setAnnotations] = useState<Annotation[]>([]);
   const [selectedAnnotation, setSelectedAnnotation] = useState<string | null>(null);
   const [annotationsSync, setAnnotationsSync] = useState<"guardado" | "guardando" | "error">("guardado");
@@ -1008,6 +1027,8 @@ export function PlanningProvider({ children }: { children: ReactNode }) {
     setNeckOrigin(null);
     setNeckDome(null);
     setBifPuntos(SIN_BIF);
+    setControl(SIN_CONTROL);
+    setPropio(null);
     setBifResultado(null);
     setNeckRim([]);
     setClipRehearsal(null);
@@ -1065,6 +1086,8 @@ export function PlanningProvider({ children }: { children: ReactNode }) {
     setNeckOrigin(null);
     setNeckDome(null);
     setBifPuntos(SIN_BIF);
+    setControl(SIN_CONTROL);
+    setPropio(null);
     setBifResultado(null);
     setNeckRim([]);
     setClipRehearsal(null);
@@ -1171,7 +1194,7 @@ export function PlanningProvider({ children }: { children: ReactNode }) {
         setMorphoInvalidatedNotice, clearMorphometry,
         setDeviceMesh, clearDeviceMeshes, restoreDeviceMesh, setCenterlineMesh, setCenterlineArcMm, setMprWl,
         setPickMode, setClSource, setClTarget, setStentSac, setNeckRim, setScissorsPoints, setScissorsPreview, setScissorsKeepSide, setPerforators, togglePerforator, setVisiblePerforators, setClipRehearsal, setClipField, setShowClipField, setFieldMeshShown, setFieldMeshUrl, setClipsTabActive, setPlacedClips, setPlannedClips, setSelectedClipKey, registerClipParts,
-        setNeckOrigin, setNeckDome, bifPuntos, bifResultado, setBifPunto, setBifPuntos, setBifResultado,
+        setNeckOrigin, setNeckDome, bifPuntos, bifResultado, control, setControl, propio, setPropio, setBifPunto, setBifPuntos, setBifResultado,
         setAnnotations, setAnnotationDraft, setSelectedAnnotation, setAnnotationsSync, setAnnotationsLoaded, setAnnotationsLoadState, clearAnnotations, setNoteFocusRequest, setCropCenter, setErasePick, setCropRadius, setCropInvert, setTrajEntry, setTrajTarget, setMorphoOverlay, setShowRejectedIn3d,
         setCaptureViewport, setCenterOnLesion, setVerPorElEje, vistaTubo, setVistaTubo, puedeVerPorElTubo, setPuedeVerPorElTubo, profundidadPuerto, setProfundidadPuerto, registerSceneFramer, markSaved, marcarCambios, registerSaver, saveNow,
         setViewerLayout, setSyncViews, setOrientationManual, setMipMode, setMipSlabMm, setMipPlane, setVolumeMode, setVolumePreset, bumpVolumeVersion,

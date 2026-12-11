@@ -32,7 +32,7 @@ from services.auth_service import require_user, user_for_token
 from routers import (
     upload, segment, detect, perforators, plan,
     auth, patients, treatment, clips, coils, longitudinal,
-    report, session_state, mpr, phases, centerline, audit, mesh_display, ivus,
+    report, session_state, mpr, phases, centerline, control_arterias, dispositivos_propios, audit, mesh_display, ivus,
     mesh_edit, print_prep, preprocess, studies, devices, clip_library,
     clip_orders, progress, captures, ground_truth, attach, followup,
     annotations, puerto, puerto_modelos, cabeza, ia,
@@ -352,6 +352,8 @@ app.include_router(session_state.router, dependencies=_private)
 app.include_router(mpr.router,           dependencies=_private)
 app.include_router(phases.router,        dependencies=_private)
 app.include_router(centerline.router,    dependencies=_private)
+app.include_router(control_arterias.router, dependencies=_private)
+app.include_router(dispositivos_propios.router, dependencies=_private)
 app.include_router(mesh_display.router,  dependencies=_private)
 app.include_router(ivus.router,          dependencies=_private)
 app.include_router(audit.router,         dependencies=_private)

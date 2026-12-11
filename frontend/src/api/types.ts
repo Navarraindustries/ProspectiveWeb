@@ -3033,6 +3033,58 @@ export interface AnnotationWire {
 export interface AnnotationsResult { annotations: AnnotationWire[] }
 
 /** P10: los tres clics del stent virtual (POST /api/stent-tres-clics). */
+/** Un dispositivo propio del servidor (GET /api/dispositivos-propios); sus ficheros no están en git. */
+export interface DispositivoPropio {
+  id: string;
+  nombre: string;
+  diametro_mm: number;
+  largo_mm: number;
+  zona_densa_mm: number[];
+  hilos: number;
+  hilo_mm: number;
+  tramos: { desde_mm: number; hasta_mm: number; paso_mm: number; cobertura_pct: number }[];
+}
+export interface ColocarRequest { id: string; desplazamiento_mm?: number }
+/** El dispositivo propio colocado frente al cuello (POST /api/dispositivos-propios/{id}). */
+export interface ColocadoOut {
+  id: string;
+  nombre: string;
+  url: string;
+  desplazamiento_mm: number;
+  desde_mm: number;
+  hasta_mm: number;
+  cuello_mm: number;
+  diametro_proximal_mm: number;
+  diametro_denso_mm: number;
+  diametro_distal_mm: number;
+  avisos: string[];
+}
+export type DispositivoPropioColocado = ColocadoOut;
+
+/** Una arteria marcada alrededor del aneurisma (PUT /api/control-arterias/{id}). */
+export interface ArteriaControl {
+  id: string;
+  /** «entrada»: lleva sangre al aneurisma. «rama»: sale de él. */
+  papel: "entrada" | "rama";
+  nombre: string;
+  clic: Position3D;
+  /** El eje, desde el cuello (o desde donde nace) hacia fuera, en mm. */
+  puntos: number[][];
+  radios: number[];
+  largo_mm: number;
+  /** Dónde va el clip temporal, en mm desde el primer punto. */
+  cierre_mm: number;
+  diametro_mm: number;
+  /** La arteria en la que desemboca; null = el cuello. */
+  une_a: string | null;
+  une_mm: number;
+  avisos: string[];
+}
+export interface ControlArteriasRequest {
+  arterias: { id: string; papel: "entrada" | "rama"; nombre: string; clic: Position3D; cierre_mm: number | null }[];
+}
+export interface ControlArteriasResult { cuello: Position3D; cuello_medido: boolean; arterias: ArteriaControl[] }
+
 /** Ángulo de bifurcación guiado (POST /api/centerline/{id}/bifurcacion): los tres clics. */
 export interface BifurcacionRequest {
   madre: Position3D;

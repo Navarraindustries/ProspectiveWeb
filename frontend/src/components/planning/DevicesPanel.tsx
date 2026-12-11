@@ -36,6 +36,8 @@ import { ClipRehearsal } from "./ClipRehearsal";
 import { CatalogueToggle, ClipSelectionPanel } from "./ClipSelection";
 import { FdSizing } from "./FdSizing";
 import { StentTresClics } from "./StentTresClics";
+import { ControlArterias } from "./ControlArterias";
+import { DispositivoPropioCard } from "./DispositivoPropio";
 import { WebSizing } from "./WebSizing";
 import { VERDICT_LABEL } from "./approachSummary";
 import { degradadoLeyenda } from "../../vtk/mapaDivergente";
@@ -783,6 +785,7 @@ function ClipsTab() {
           pestañas, también para quien planifica coils o stent (auditoría F3;
           decidido el 11-11). Es lo primero de Clips. */}
       <TrajectoryTool />
+      <ControlArterias />
       <BotonComparar
         familia="clips"
         motivo={morphometry?.plane_origin && morphometry.plane_normal ? null : "Sin plano del cuello: márcalo en Morfometría para comparar clips."}
@@ -1644,6 +1647,7 @@ function ClStentTab() {
       <div style={{ marginTop: 12 }}>
         <UnSoloStent />
         {tresClics}
+        <DispositivoPropioCard />
         <div style={{ fontSize: 12, color: "var(--muted-foreground)", lineHeight: 1.6 }}>
           O extrae primero la <b style={{ color: "var(--foreground)" }}>línea central</b> del vaso
           (paso Morfometría → Línea central). El stent se desplegará siguiendo su curvatura,
@@ -1658,6 +1662,7 @@ function ClStentTab() {
     <div style={{ marginTop: 12 }}>
       <UnSoloStent />
       {tresClics}
+      <DispositivoPropioCard />
       <BotonComparar familia="fd" motivo={null} />
       {sessionId && (
         <FdSizing

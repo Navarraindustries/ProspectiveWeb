@@ -298,6 +298,151 @@
     "title": "AnnotationsResult",
     "type": "object"
    },
+   "ArteriaMarcada": {
+    "properties": {
+     "cierre_mm": {
+      "anyOf": [
+       {
+        "minimum": 0.0,
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Where the temporary clip goes, in mm along the artery; null = proposed",
+      "title": "Cierre Mm"
+     },
+     "clic": {
+      "$ref": "#/components/schemas/Position3D",
+      "description": "Point marked on the artery, away from the neck (mm)"
+     },
+     "id": {
+      "description": "Stable id chosen by the client",
+      "maxLength": 40,
+      "minLength": 1,
+      "title": "Id",
+      "type": "string"
+     },
+     "nombre": {
+      "default": "",
+      "description": "Name given by the user (e.g. «M1»)",
+      "maxLength": 40,
+      "title": "Nombre",
+      "type": "string"
+     },
+     "papel": {
+      "description": "'entrada' (feeds the aneurysm) or 'rama' (leaves it; blood may come back through it)",
+      "enum": [
+       "entrada",
+       "rama"
+      ],
+      "title": "Papel",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "papel",
+     "clic"
+    ],
+    "title": "ArteriaMarcada",
+    "type": "object"
+   },
+   "ArteriaOut": {
+    "properties": {
+     "avisos": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Avisos",
+      "type": "array"
+     },
+     "cierre_mm": {
+      "description": "Temporary clip position, mm from the first point",
+      "title": "Cierre Mm",
+      "type": "number"
+     },
+     "clic": {
+      "$ref": "#/components/schemas/Position3D"
+     },
+     "diametro_mm": {
+      "description": "Diameter where the clip goes",
+      "title": "Diametro Mm",
+      "type": "number"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "largo_mm": {
+      "title": "Largo Mm",
+      "type": "number"
+     },
+     "nombre": {
+      "default": "",
+      "title": "Nombre",
+      "type": "string"
+     },
+     "papel": {
+      "enum": [
+       "entrada",
+       "rama"
+      ],
+      "title": "Papel",
+      "type": "string"
+     },
+     "puntos": {
+      "description": "Axis, from the neck (or the junction) outwards (mm)",
+      "items": {
+       "items": {
+        "type": "number"
+       },
+       "type": "array"
+      },
+      "title": "Puntos",
+      "type": "array"
+     },
+     "radios": {
+      "description": "Radius at each point (mm)",
+      "items": {
+       "type": "number"
+      },
+      "title": "Radios",
+      "type": "array"
+     },
+     "une_a": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Id of the artery it joins; null = the neck",
+      "title": "Une A"
+     },
+     "une_mm": {
+      "default": 0.0,
+      "description": "Where it joins it, mm from that artery's first point",
+      "title": "Une Mm",
+      "type": "number"
+     }
+    },
+    "required": [
+     "id",
+     "papel",
+     "clic",
+     "puntos",
+     "radios",
+     "largo_mm",
+     "cierre_mm",
+     "diametro_mm"
+    ],
+    "title": "ArteriaOut",
+    "type": "object"
+   },
    "AttachRequest": {
     "properties": {
      "case_id": {
@@ -3932,6 +4077,98 @@
     "title": "CoilPreviewRow",
     "type": "object"
    },
+   "ColocadoOut": {
+    "properties": {
+     "avisos": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Avisos",
+      "type": "array"
+     },
+     "cuello_mm": {
+      "description": "Where the neck falls on the centreline",
+      "title": "Cuello Mm",
+      "type": "number"
+     },
+     "desde_mm": {
+      "description": "Where it starts on the centreline",
+      "title": "Desde Mm",
+      "type": "number"
+     },
+     "desplazamiento_mm": {
+      "title": "Desplazamiento Mm",
+      "type": "number"
+     },
+     "diametro_denso_mm": {
+      "title": "Diametro Denso Mm",
+      "type": "number"
+     },
+     "diametro_distal_mm": {
+      "title": "Diametro Distal Mm",
+      "type": "number"
+     },
+     "diametro_proximal_mm": {
+      "description": "Artery diameter under each part of the device",
+      "title": "Diametro Proximal Mm",
+      "type": "number"
+     },
+     "hasta_mm": {
+      "title": "Hasta Mm",
+      "type": "number"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "nombre": {
+      "title": "Nombre",
+      "type": "string"
+     },
+     "url": {
+      "title": "Url",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "nombre",
+     "url",
+     "desplazamiento_mm",
+     "desde_mm",
+     "hasta_mm",
+     "cuello_mm",
+     "diametro_proximal_mm",
+     "diametro_denso_mm",
+     "diametro_distal_mm",
+     "avisos"
+    ],
+    "title": "ColocadoOut",
+    "type": "object"
+   },
+   "ColocarRequest": {
+    "properties": {
+     "desplazamiento_mm": {
+      "default": 0.0,
+      "description": "Moves the dense zone along the centreline (+ = towards its end)",
+      "maximum": 30.0,
+      "minimum": -30.0,
+      "title": "Desplazamiento Mm",
+      "type": "number"
+     },
+     "id": {
+      "maxLength": 80,
+      "minLength": 1,
+      "title": "Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id"
+    ],
+    "title": "ColocarRequest",
+    "type": "object"
+   },
    "ComparedCandidate": {
     "description": "Un sitio propuesto, y en qué configuración aparece.",
     "properties": {
@@ -4122,6 +4359,50 @@
      }
     },
     "title": "ComponentListResult",
+    "type": "object"
+   },
+   "ControlArteriasRequest": {
+    "properties": {
+     "arterias": {
+      "description": "In closing order",
+      "items": {
+       "$ref": "#/components/schemas/ArteriaMarcada"
+      },
+      "maxItems": 8,
+      "title": "Arterias",
+      "type": "array"
+     }
+    },
+    "required": [
+     "arterias"
+    ],
+    "title": "ControlArteriasRequest",
+    "type": "object"
+   },
+   "ControlArteriasResult": {
+    "properties": {
+     "arterias": {
+      "items": {
+       "$ref": "#/components/schemas/ArteriaOut"
+      },
+      "title": "Arterias",
+      "type": "array"
+     },
+     "cuello": {
+      "$ref": "#/components/schemas/Position3D"
+     },
+     "cuello_medido": {
+      "description": "False = no measured neck yet; the candidate's centre was used",
+      "title": "Cuello Medido",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "cuello",
+     "cuello_medido",
+     "arterias"
+    ],
+    "title": "ControlArteriasResult",
     "type": "object"
    },
    "CorridorAssessmentOut": {
@@ -4785,6 +5066,60 @@
      "mesh_volumes_mm3"
     ],
     "title": "DicomSegResult",
+    "type": "object"
+   },
+   "DispositivoPropioOut": {
+    "properties": {
+     "diametro_mm": {
+      "title": "Diametro Mm",
+      "type": "number"
+     },
+     "hilo_mm": {
+      "title": "Hilo Mm",
+      "type": "number"
+     },
+     "hilos": {
+      "title": "Hilos",
+      "type": "integer"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "largo_mm": {
+      "title": "Largo Mm",
+      "type": "number"
+     },
+     "nombre": {
+      "title": "Nombre",
+      "type": "string"
+     },
+     "tramos": {
+      "items": {
+       "$ref": "#/components/schemas/TramoOut"
+      },
+      "title": "Tramos",
+      "type": "array"
+     },
+     "zona_densa_mm": {
+      "items": {
+       "type": "number"
+      },
+      "title": "Zona Densa Mm",
+      "type": "array"
+     }
+    },
+    "required": [
+     "id",
+     "nombre",
+     "diametro_mm",
+     "largo_mm",
+     "zona_densa_mm",
+     "hilos",
+     "hilo_mm",
+     "tramos"
+    ],
+    "title": "DispositivoPropioOut",
     "type": "object"
    },
    "DockProposalOut": {
@@ -13530,6 +13865,36 @@
     "title": "TrajectoryResult",
     "type": "object"
    },
+   "TramoOut": {
+    "properties": {
+     "cobertura_pct": {
+      "description": "Metal coverage at nominal diameter",
+      "title": "Cobertura Pct",
+      "type": "number"
+     },
+     "desde_mm": {
+      "title": "Desde Mm",
+      "type": "number"
+     },
+     "hasta_mm": {
+      "title": "Hasta Mm",
+      "type": "number"
+     },
+     "paso_mm": {
+      "description": "How far a wire advances in one turn",
+      "title": "Paso Mm",
+      "type": "number"
+     }
+    },
+    "required": [
+     "desde_mm",
+     "hasta_mm",
+     "paso_mm",
+     "cobertura_pct"
+    ],
+    "title": "TramoOut",
+    "type": "object"
+   },
    "TreatmentDecisionRequest": {
     "description": "Clinical context inputs needed to compute the CLIP vs ENDO recommendation.",
     "properties": {
@@ -19588,6 +19953,117 @@
     ]
    }
   },
+  "/api/control-arterias/{session_id}": {
+   "get": {
+    "operationId": "leer_control_arterias_api_control_arterias__session_id__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/ControlArteriasResult"
+          },
+          {
+           "type": "null"
+          }
+         ],
+         "title": "Response Leer Control Arterias Api Control Arterias  Session Id  Get"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "The arteries saved for this session, if any",
+    "tags": [
+     "control-arterias"
+    ]
+   },
+   "put": {
+    "description": "One centreline per marked artery, from the neck outwards (the measured sac is kept out of the mask). A line that runs into one already traced is cut there and says where it joins it. Replaces the saved list (meshes/control_arterias.json). Geometry only: no pressures or flow rates.",
+    "operationId": "guardar_control_arterias_api_control_arterias__session_id__put",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ControlArteriasRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ControlArteriasResult"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Trace the arteries marked around the aneurysm, in closing order",
+    "tags": [
+     "control-arterias"
+    ]
+   }
+  },
   "/api/cross-section/{session_id}": {
    "post": {
     "description": "Cuts the vessel with planes perpendicular to the extracted centreline and measures the cross-sectional area (shoelace) at each, yielding a diameter profile and a stenosis estimate. Requires that the centreline was extracted first (POST /api/centerline/{session_id}).",
@@ -20117,6 +20593,185 @@
     "summary": "Mark a device family as the team's strategy",
     "tags": [
      "devices"
+    ]
+   }
+  },
+  "/api/dispositivos-propios": {
+   "get": {
+    "operationId": "listar_api_dispositivos_propios_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/DispositivoPropioOut"
+         },
+         "title": "Response Listar Api Dispositivos Propios Get",
+         "type": "array"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Own devices available on this server (empty when there is none)",
+    "tags": [
+     "dispositivos-propios"
+    ]
+   }
+  },
+  "/api/dispositivos-propios/{session_id}": {
+   "delete": {
+    "operationId": "quitar_api_dispositivos_propios__session_id__delete",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "204": {
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Remove the placed own device",
+    "tags": [
+     "dispositivos-propios"
+    ]
+   },
+   "get": {
+    "operationId": "leer_api_dispositivos_propios__session_id__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/ColocadoOut"
+          },
+          {
+           "type": "null"
+          }
+         ],
+         "title": "Response Leer Api Dispositivos Propios  Session Id  Get"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "The own device placed in this session, if any",
+    "tags": [
+     "dispositivos-propios"
+    ]
+   },
+   "post": {
+    "description": "Draws the device's real mesh, at nominal size, bent along the centreline (meshes/propio.vtp). Not part of the plan or the report.",
+    "operationId": "colocar_api_dispositivos_propios__session_id__post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ColocarRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ColocadoOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Place an own device on the centreline, dense zone in front of the neck",
+    "tags": [
+     "dispositivos-propios"
     ]
    }
   },

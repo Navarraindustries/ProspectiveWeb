@@ -162,3 +162,7 @@ PROSPECTIVE-brochure.pdf
 # Worktrees de Claude Code (copias enlazadas del repositorio)
 .claude/worktrees/
 PROSPECTIVE-brochure-tecnico.pdf
+
+# Dispositivos propios de la empresa (services/dispositivos_propios.py): ni su
+# descripción ni su geometría van al repositorio, que es público.
+dispositivos_propios/

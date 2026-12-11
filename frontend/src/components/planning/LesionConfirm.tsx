@@ -5,14 +5,15 @@
    morfometría sigue midiendo el candidato elegido. Ver
    backend/routers/ground_truth.py. */
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "../../api/client";
 import type {
   AneurysmCandidate, LesionConfirmation, LesionConfirmIn, LesionSummary,
 } from "../../api/types";
 import { Button } from "../Button";
 import { ConfirmDialog } from "../ConfirmDialog";
-import { usePlanning } from "../../store/planning";
+import { usePlanning, type Vec3 } from "../../store/planning";
+import { registerLesionMarker } from "./lesionMarker";
 import { MANUAL_CHANNEL, MANUAL_HINT, UNARCHIVED_NOTE, candidateName, candidateNameAt, isManual } from "./detectCopy";
 
 /** *accepted* y *rejected*: las dos listas del panel, para nombrar el
@@ -55,7 +56,7 @@ export function summaryText(s: LesionSummary): string | null {
 export function LesionConfirm({ onConfirmacion }: { onConfirmacion?: (c: LesionConfirmation | null) => void } = {}) {
   const {
     sessionId, imagingStudyId, candidates, rejectedCandidates, allCandidates, selectedCandidate,
-    setCandidates, setSelectedCandidate, clearMorphometry,
+    setCandidates, setSelectedCandidate, clearMorphometry, morphometry, treatment,
     pickMode, setPickMode, lesionMark, setLesionMark,
   } = usePlanning();
   const [current, setCurrent] = useState<LesionConfirmation | null>(null);
@@ -65,6 +66,14 @@ export function LesionConfirm({ onConfirmacion }: { onConfirmacion?: (c: LesionC
   // F1-147: «No hay aneurisma» quedaba registrado a tu nombre al primer clic,
   // y cuenta en la estadística del detector.
   const [askingNone, setAskingNone] = useState(false);
+  // Un punto marcado desde fuera (un sitio de la IA) que espera a que se acepte
+  // perder la medida: aquí no se ve venir, como al marcar y confirmar a mano.
+  const [pendingMark, setPendingMark] = useState<Vec3 | null>(null);
+  const markRef = useRef<((p: Vec3) => void) | null>(null);
+  useEffect(() => {
+    registerLesionMarker((p) => markRef.current?.(p));
+    return () => registerLesionMarker(null);
+  }, []);
 
   useEffect(() => { onConfirmacion?.(current); }, [current]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -120,6 +129,13 @@ export function LesionConfirm({ onConfirmacion }: { onConfirmacion?: (c: LesionC
     } finally {
       setBusy(false);
     }
+  };
+
+  const sendMark = (p: Vec3) => void send({ source: "marked", position: { x: p[0], y: p[1], z: p[2] } });
+  markRef.current = (p) => {
+    if (busy) return;
+    if (morphometry !== null || treatment !== null) setPendingMark(p);
+    else sendMark(p);
   };
 
   const retract = async () => {
@@ -183,11 +199,7 @@ export function LesionConfirm({ onConfirmacion }: { onConfirmacion?: (c: LesionC
           {marking ? "Marcando… (clic en la malla)" : lesionMark ? "Volver a marcar" : "Marcar en la malla"}
         </Button>
         {lesionMark && (
-          <Button size="sm" disabled={busy}
-                  onClick={() => void send({
-                    source: "marked",
-                    position: { x: lesionMark[0], y: lesionMark[1], z: lesionMark[2] },
-                  })}>
+          <Button size="sm" disabled={busy} onClick={() => sendMark(lesionMark)}>
             Confirmar el punto marcado
           </Button>
         )}
@@ -205,6 +217,17 @@ export function LesionConfirm({ onConfirmacion }: { onConfirmacion?: (c: LesionC
       >
         Queda registrado a tu nombre que este estudio no tiene aneurisma, y cuenta para medir
         cómo acierta el detector. Puedes retirarlo después con «Retirar».
+      </ConfirmDialog>
+      <ConfirmDialog
+        open={pendingMark !== null}
+        title="¿Marcar este sitio como la lesión?"
+        confirmLabel="Marcar y descartar la medida"
+        destructive
+        onCancel={() => setPendingMark(null)}
+        onConfirm={() => { const p = pendingMark; setPendingMark(null); if (p) sendMark(p); }}
+      >
+        La morfometría y la recomendación de tratamiento son del candidato actual: se descartan y
+        habrá que medir el nuevo.
       </ConfirmDialog>
 
       <div style={{ fontSize: 12, color: "var(--muted-foreground)", lineHeight: 1.5, marginTop: 8 }}>

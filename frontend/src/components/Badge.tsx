@@ -1,10 +1,10 @@
 /* Badge — status / risk pill. Variants map to the clinical color convention:
-   destructive = high risk, warning = moderate, success = low/OK; data = ranking/measured values (--data). */
+   destructive = high risk, warning = moderate, success = low/OK; data = ranking/measured values (--data); ia = the AI detector (--ia). */
 
 import type { CSSProperties, ReactNode } from "react";
 import { useTableta } from "../hooks/useEstrecho";
 
-type Variant = "default" | "secondary" | "outline" | "subtle" | "success" | "warning" | "destructive" | "muted" | "brand" | "data";
+type Variant = "default" | "secondary" | "outline" | "subtle" | "success" | "warning" | "destructive" | "muted" | "brand" | "data" | "ia";
 
 /* Pastilla de cristal: borde del color al 60 %, texto del color, fondo transparente. */
 const COLORS: Record<Variant, string> = {
@@ -18,6 +18,7 @@ const COLORS: Record<Variant, string> = {
   success: "var(--success)",
   warning: "var(--warning)",
   destructive: "var(--destructive)",
+  ia: "var(--ia)",
 };
 
 function variantStyle(v: Variant): CSSProperties {

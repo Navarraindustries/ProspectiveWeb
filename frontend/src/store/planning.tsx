@@ -46,6 +46,7 @@ import type {
   AneurysmLocation,
   AnnotationKind,
   DeviceKind,
+  IaDeteccion,
   MorphometryResult,
   PatientSummary,
   ClipAnimationResult,
@@ -111,6 +112,12 @@ interface PlanningState {
   rejectedCandidates: AneurysmCandidate[];
   /** Aceptados seguidos de descartados: `selectedCandidate` indexa ESTA lista. */
   allCandidates: AneurysmCandidate[];
+  /** La IA de la detección en esta sesión (un segundo detector, en pruebas);
+   *  null hasta que se pregunta. La pide el paso (`useIaDeteccion`). Es del
+   *  servidor: ni se guarda con la sesión ni cuenta como cambio. Sus zonas se
+   *  recortan de la malla, así que se olvida con ella. */
+  iaDeteccion: IaDeteccion | null;
+  setIaDeteccion: Dispatch<SetStateAction<IaDeteccion | null>>;
   selectedCandidate: number;
   /** El backend limpió la morfometría al re-detectar (el sitio medido ya no
    *  está). En el store y no en el panel porque «Reanudar» también lo recibe y
@@ -637,6 +644,7 @@ export function PlanningProvider({ children }: { children: ReactNode }) {
   // cada render; con `candidates` vacío (reanudar una sesión donde todo se
   // descartó) es simplemente la lista de descartados.
   const allCandidates = useMemo(() => [...candidates, ...rejectedCandidates], [candidates, rejectedCandidates]);
+  const [iaDeteccion, setIaDeteccion] = useState<IaDeteccion | null>(null);
   const [selectedCandidate, _setSelectedCandidate] = useState(0);
   const selectedRef = useRef(0);
   const [morphometry, _setMorphometry] = useState<MorphometryResult | null>(null);
@@ -943,6 +951,7 @@ export function PlanningProvider({ children }: { children: ReactNode }) {
     segUrlRef.current = null;
     _setCandidates([]);
     _setRejectedCandidates([]);
+    setIaDeteccion(null);
     selectedRef.current = 0;
     _setSelectedCandidate(0);
     _setMorphometry(null);
@@ -1004,6 +1013,7 @@ export function PlanningProvider({ children }: { children: ReactNode }) {
   const olvidarLoDeLaMalla = () => {
     _setCandidates([]);
     _setRejectedCandidates([]);
+    setIaDeteccion(null);
     selectedRef.current = 0;
     _setSelectedCandidate(0);
     _setMorphometry(null);
@@ -1107,7 +1117,7 @@ export function PlanningProvider({ children }: { children: ReactNode }) {
   return (
     <PlanningContext.Provider
       value={{
-        patient, caseId, caseLabel, imagingStudyId, sessionId, urgencia, urgenciaAbiertaEn, urgenciaRef, marcarUrgencia, desmarcarUrgencia, series, previewBand, previewMeshUrl, segmentation, candidates, rejectedCandidates, allCandidates,
+        patient, caseId, caseLabel, imagingStudyId, sessionId, urgencia, urgenciaAbiertaEn, urgenciaRef, marcarUrgencia, desmarcarUrgencia, series, previewBand, previewMeshUrl, segmentation, candidates, rejectedCandidates, allCandidates, iaDeteccion, setIaDeteccion,
         selectedCandidate, morphoInvalidatedNotice, morphometry, aneurysmSite, setAneurysmSite, treatment, deviceMeshes,
         centerlineMesh, centerline, setCenterline, obliqueWalk, setObliqueWalk, recorridoVaso, setRecorridoVaso, segmentando, setSegmentando, centerlineArcMm, stentMap, setStentMap, mprWl, restoreWl, takeRestoredWl, pickMode, clSource, clTarget, stentSac, neckOrigin, neckDome,
         annotations, annotationDraft, selectedAnnotation, annotationsSync, annotationsFlushRef, annotationsLoadedRef, annotationsLoadState, noteFocusRequest, neckRim, scissorsPoints, scissorsPreview, scissorsKeepSide, perforators, visiblePerforators, perforatorZones, clipRehearsal, clipField, showClipField, placedClips, plannedClips, clipPlan, setClipPlan, fieldClips, fieldMeshOnScreen, clipsTabActive, selectedClipKey, clipParts, sacFrame, setSacFrame, cropCenter, lesionMark, setLesionMark, followup, setFollowup, erasePick, boxCut, setBoxCut, cropRadius, cropInvert, trajEntry, trajTarget, puerto, setPuerto, puertoEstado, setPuertoEstado, modelosPuerto, setModelosPuerto, modeloPuertoEnEscena, avisarModeloPuertoEnEscena, trajSaved, setTrajSaved: setTrajSavedConCambios, trajectorySavedAt, setTrajectorySavedAt, pickMiss, setPickMiss, reportUrls, setReportUrls, morphoOverlay, showRejectedIn3d, captureViewport, captureCase, setCaptureCase, viewerRecording, setViewerRecording, caseVideo, setCaseVideo, centerOnLesion, verPorElEje, sceneFramer, dirty,

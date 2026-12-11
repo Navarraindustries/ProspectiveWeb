@@ -11,10 +11,14 @@
  * El dueño descartó marcarlos con esferas: lo que quiere ver coloreado es la
  * zona misma, «todo lo de ese color es el candidato».
  *
+ * Con la IA (un segundo detector, en pruebas) los colores dicen de quién es cada
+ * sitio: ámbar, solo de la geometría; violeta, solo de la IA; verde, de los dos.
+ *
  * Función pura, aparte de Viewer y de vtk.js para poder probarla. */
 
-import type { AneurysmCandidate } from "../api/types";
+import type { AneurysmCandidate, IaCandidato } from "../api/types";
 import { isManual } from "../components/planning/detectCopy";
+import { coincidentesIa, sitiosSoloIa } from "../components/planning/iaSitios";
 import { hexToRgb01 } from "./planeColors";
 import type { MeshLabel, MeshLayer } from "./MeshView";
 
@@ -25,6 +29,10 @@ export const CANDIDATE_SELECTED_HEX = "#528CBF";
 export const CANDIDATE_HEX = "#E0B35A";
 /** Descartados: el mismo ámbar, oscurecido y tenue. */
 export const CANDIDATE_REJECTED_HEX = "#9A7A3C";
+/** Solo lo señala la IA. El --ia del tema oscuro, que es el del visor. */
+export const IA_HEX = "#B794F6";
+/** Lo señalan los dos detectores: el --success del tema oscuro. */
+export const COINCIDE_HEX = "#3DDC97";
 /** Opacidad de las zonas no elegidas, relativa a la del resalte del elegido. */
 export const CANDIDATE_OTHER_OPACITY = 0.55;
 export const CANDIDATE_REJECTED_OPACITY = 0.35;
@@ -33,7 +41,7 @@ export const PICK_MARGIN_MM = 1.0;
 
 type Vec3 = [number, number, number];
 
-const pos = (c: AneurysmCandidate): Vec3 => [c.center_mm.x, c.center_mm.y, c.center_mm.z];
+const pos = (c: Pick<AneurysmCandidate, "center_mm">): Vec3 => [c.center_mm.x, c.center_mm.y, c.center_mm.z];
 
 /** El texto de la etiqueta: el puesto del aceptado, «D» + orden del descartado,
  *  «M» para un punto marcado a mano (sin puesto). */
@@ -53,13 +61,17 @@ export function candidateOverlay(args: {
   /** Opacidad del resalte del elegido en este momento (el visor la baja
    *  mientras se marca sobre la superficie). */
   resalte: number;
+  /** Los sitios de la IA; sin ellos, todo como si no existiera. */
+  ia?: readonly IaCandidato[];
 }): { layers: MeshLayer[]; labels: MeshLabel[] } {
   const layers: MeshLayer[] = [];
   const labels: MeshLabel[] = [];
   if (args.step !== "detect") return { layers, labels };
+  const ia = args.ia ?? [];
+  const coinciden = coincidentesIa(ia, args.candidates);
   const push = (c: AneurysmCandidate, idx: number, rejected: boolean, i: number) => {
     const on = idx === args.selected;
-    const hex = on ? CANDIDATE_SELECTED_HEX : rejected ? CANDIDATE_REJECTED_HEX : CANDIDATE_HEX;
+    const hex = on ? CANDIDATE_SELECTED_HEX : rejected ? CANDIDATE_REJECTED_HEX : coinciden.has(c.id) ? COINCIDE_HEX : CANDIDATE_HEX;
     const opacity = on ? args.resalte : args.resalte * (rejected ? CANDIDATE_REJECTED_OPACITY : CANDIDATE_OTHER_OPACITY);
     // Un punto marcado a mano no tiene malla: solo su número.
     if (c.dome_mesh_url) layers.push({ url: c.dome_mesh_url, color: hexToRgb01(hex), opacity, id: `cand:${c.id}` });
@@ -72,6 +84,16 @@ export function candidateOverlay(args: {
     // lo que la persona está mirando en el panel.
     if (args.showRejected || idx === args.selected) push(c, idx, true, i);
   });
+  // Los de la IA, detrás: la entrada de los candidatos (candidateReveal) cuenta
+  // los rótulos por su orden. Sus zonas son capas de entorno: la respuesta llega
+  // con la escena ya en uso, y así entran, salen y cambian sin rehacerla.
+  for (const { c, n, enLista } of sitiosSoloIa(ia, args.candidates)) {
+    if (c.mesh_url) {
+      layers.push({ url: c.mesh_url, color: hexToRgb01(IA_HEX), opacity: args.resalte * CANDIDATE_OTHER_OPACITY, id: `ia:${c.id}`, entorno: true });
+    }
+    // Ya marcado como lesión: en ese mismo punto está su «M».
+    if (!enLista) labels.push({ pos: pos(c), text: `IA ${n}`, color: IA_HEX });
+  }
   return { layers, labels };
 }
 

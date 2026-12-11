@@ -627,10 +627,14 @@ def hit_patch(poly: vtk.vtkPolyData,
     if hit.candidate is not None:
         return region_on_mesh(poly, hit.candidate.poly_data), PATCH_REGION
 
-    r = max(3.0, hit.radius_mm * 1.8)
+    return pared_alrededor(poly, hit.position, max(3.0, hit.radius_mm * 1.8)), PATCH_LOCATOR
+
+
+def pared_alrededor(poly: vtk.vtkPolyData, centro, radio_mm: float) -> vtk.vtkPolyData:
+    """El trozo de la malla que queda a menos de `radio_mm` de un punto (vacío si no hay)."""
     sphere = vtk.vtkSphere()
-    sphere.SetCenter(*hit.position)
-    sphere.SetRadius(r)
+    sphere.SetCenter(*centro)
+    sphere.SetRadius(radio_mm)
     clip = vtk.vtkClipPolyData()
     clip.SetInputData(poly)
     clip.SetClipFunction(sphere)
@@ -639,7 +643,7 @@ def hit_patch(poly: vtk.vtkPolyData,
     cl = vtk.vtkCleanPolyData()
     cl.SetInputConnection(clip.GetOutputPort())
     cl.Update()
-    return cl.GetOutput(), PATCH_LOCATOR
+    return cl.GetOutput()
 
 
 #: Hasta dónde se busca, en la malla que se ve, el vértice que corresponde a

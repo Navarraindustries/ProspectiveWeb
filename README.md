@@ -649,6 +649,9 @@ The server runs out of the box with sensible defaults.
 | `CLIP_LIBRARY_ROOT` | `backend/clip_library` | Private clip library |
 | `NAVARRO_ROOT` | repo's `NAVARRO™ - Variantes/` | CAD of the NAVARRO™ clip series |
 | `PUERTO_MODELOS_ROOT` | repo's `modelos_puerto/` | Tubular port models (STL files, outside git); missing or empty means no catalogue and the generic cylinder |
+| `PROSPECTIVE_IA_MODELO` | — | AI aneurysm detector (research only): folder with `plans.json`, `dataset.json` and `fold_1/checkpoint_final.pth`. The weights are trained on RSNA data (non-commercial) and stay out of git. Without it the server cannot compute, only show stored results |
+| `PROSPECTIVE_IA_PYTHON` | — | The `python.exe` that has torch and nnunetv2; the server runs `ml/ia_sesion.py` with it, one study at a time (about 40 min and 5 GB of RAM on CPU) |
+| `PROSPECTIVE_IA_RESULTADOS` | `backend/data/ia_resultados` | Stored AI results, one JSON per DICOM series. `backend/scripts/importar_ia_zenodo.py` fills it with results computed outside the app. With none of the three set and no such folder, the feature does not exist |
 | `PROSPECTIVE_ALLOW_MULTI_PROCESS` | off | `1` lets several server processes share the data folder (tests only) |
 | `PROSPECTIVE_ARCHIVOS_DICOM` | found upwards | The real studies used by the regression tests |
 | `PROSPECTIVE_ALLOW_DEFAULT_ADMIN_PASSWORD` | off | `1` seeds `admin` / `admin123` and skips the forced change (tests, local dev only) |

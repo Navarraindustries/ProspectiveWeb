@@ -5488,6 +5488,201 @@
     "title": "HeadSurfacesOut",
     "type": "object"
    },
+   "IaAvance": {
+    "description": "Por dónde va el cálculo de fondo (unos 40 min por estudio en CPU).",
+    "properties": {
+     "hecho": {
+      "description": "Bloques del volumen ya leídos",
+      "minimum": 0.0,
+      "title": "Hecho",
+      "type": "integer"
+     },
+     "quedan_s": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Segundos que quedan, al ritmo de los bloques ya leídos; None si aún no se sabe",
+      "title": "Quedan S"
+     },
+     "total": {
+      "description": "Bloques en total",
+      "minimum": 1.0,
+      "title": "Total",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "hecho",
+     "total"
+    ],
+    "title": "IaAvance",
+    "type": "object"
+   },
+   "IaCandidato": {
+    "description": "Un sitio que la IA marca como posible aneurisma.",
+    "properties": {
+     "center_mm": {
+      "$ref": "#/components/schemas/Position3D",
+      "description": "Centro en el marco de la sesión (mm), el mismo de las mallas y los candidatos geométricos"
+     },
+     "coincide_con": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "El candidato geométrico aceptado más cercano, a 5 mm como mucho, uno a uno («cand-001»)",
+      "title": "Coincide Con"
+     },
+     "confianza": {
+      "description": "Probabilidad máxima que le dio el modelo",
+      "maximum": 1.0,
+      "minimum": 0.0,
+      "title": "Confianza",
+      "type": "number"
+     },
+     "distancia_mm": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Distancia a ese candidato (mm)",
+      "title": "Distancia Mm"
+     },
+     "en_vaso": {
+      "default": false,
+      "description": "Hay pared del vaso de la sesión alrededor del centro. Sin malla segmentada es siempre False",
+      "title": "En Vaso",
+      "type": "boolean"
+     },
+     "id": {
+      "description": "Identificador («ia-001»), en orden de confianza",
+      "title": "Id",
+      "type": "string"
+     },
+     "mesh_url": {
+      "default": "",
+      "description": "Malla (.vtp) de la pared del vaso alrededor del centro; vacía si no hay vaso a esa distancia",
+      "title": "Mesh Url",
+      "type": "string"
+     },
+     "volumen_mm3": {
+      "description": "Volumen de lo que marcó la IA (mm³); no es la medida del saco",
+      "title": "Volumen Mm3",
+      "type": "number"
+     }
+    },
+    "required": [
+     "id",
+     "center_mm",
+     "volumen_mm3",
+     "confianza"
+    ],
+    "title": "IaCandidato",
+    "type": "object"
+   },
+   "IaDeteccion": {
+    "description": "Situación de la IA en una sesión.",
+    "properties": {
+     "avance": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/IaAvance"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Solo «en_curso», desde que empieza el primer bloque"
+     },
+     "calculado_el": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Cuándo se calculó (ISO 8601, hora local)",
+      "title": "Calculado El"
+     },
+     "candidatos": {
+      "description": "Solo «listo»: de más a menos confianza",
+      "items": {
+       "$ref": "#/components/schemas/IaCandidato"
+      },
+      "title": "Candidatos",
+      "type": "array"
+     },
+     "estado": {
+      "description": "«no_disponible»: el servidor no tiene la IA configurada, o no puede calcular este estudio y no hay resultado guardado. «no_aplica»: no es TC. «sin_calcular»: se puede pedir con POST. «en_curso»: calculando (ver `avance`). «listo»: hay resultado, aunque sea sin candidatos. «error»: el último cálculo falló, o el resultado no se pudo situar en la imagen (ver `motivo`).",
+      "enum": [
+       "no_disponible",
+       "no_aplica",
+       "sin_calcular",
+       "en_curso",
+       "listo",
+       "error"
+      ],
+      "title": "Estado",
+      "type": "string"
+     },
+     "modelo": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Qué modelo lo calculó",
+      "title": "Modelo"
+     },
+     "motivo": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Una frase para la pantalla: por qué está así o qué falta",
+      "title": "Motivo"
+     },
+     "segundos": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Cuánto tardó el cálculo",
+      "title": "Segundos"
+     }
+    },
+    "required": [
+     "estado"
+    ],
+    "title": "IaDeteccion",
+    "type": "object"
+   },
    "IvusBranch": {
     "description": "A visible branch origin on the wall of the walked vessel (from the frozen branch scan).",
     "properties": {
@@ -19295,6 +19490,144 @@
      }
     ],
     "summary": "Detect aneurysm candidates in the segmented mesh",
+    "tags": [
+     "detection"
+    ]
+   }
+  },
+  "/api/detect/{session_id}/ia": {
+   "delete": {
+    "operationId": "delete_ia_api_detect__session_id__ia_delete",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/IaDeteccion"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Cancelar el cálculo de la IA",
+    "tags": [
+     "detection"
+    ]
+   },
+   "get": {
+    "operationId": "get_ia_api_detect__session_id__ia_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/IaDeteccion"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Candidatos de la IA y cómo va su cálculo",
+    "tags": [
+     "detection"
+    ]
+   },
+   "post": {
+    "description": "Empieza el cálculo, que tarda unos 40 minutos y va de uno en uno en todo el servidor. Si esta serie ya tiene resultado o ya se está calculando, devuelve cómo está. 409 si se está calculando otro estudio; 422 si no es TC o el servidor no puede calcularlo.",
+    "operationId": "post_ia_api_detect__session_id__ia_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/IaDeteccion"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Buscar aneurismas con la IA (trabajo de fondo)",
     "tags": [
      "detection"
     ]

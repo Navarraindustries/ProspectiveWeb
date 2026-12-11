@@ -63,6 +63,7 @@
   --warning:            #FFC247;
   --warning-bg:         rgba(255, 194, 71, 0.14);
   --info:               #B8C0CC;
+  --ia:                 #B794F6;   /* lo que señala la IA de la detección (en pruebas) */
 
   /* ---- Estructura ---- */
   --border:             rgba(255, 255, 255, 0.14);
@@ -197,6 +198,7 @@
   --warning:            #92400E;
   --warning-bg:         #FEF3C7;
   --info:               #4A5361;
+  --ia:                 #6B3FC4;
 
   --border:             rgba(0, 0, 0, 0.08);
   --input:              rgba(0, 0, 0, 0.45);   /* UX-2: 3,35:1 sobre blanco (antes 1,38: el campo no se veía) */

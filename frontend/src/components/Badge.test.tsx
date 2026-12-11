@@ -16,6 +16,10 @@ describe("Badge", () => {
     expect(b.style.borderRadius).toBe("var(--radius-full)");
     expect(b.style.border).toContain("var(--destructive)");
   });
+  it("la variante ia usa el violeta de la IA", () => {
+    render(<Badge variant="ia">IA</Badge>);
+    expect(screen.getByText("IA").style.color).toBe("var(--ia)");
+  });
   it("mapea el riesgo clínico", () => {
     expect(riskVariant("Alto")).toBe("destructive");
     expect(riskVariant("Moderado")).toBe("warning");

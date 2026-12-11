@@ -35,7 +35,7 @@ from routers import (
     report, session_state, mpr, phases, centerline, audit, mesh_display, ivus,
     mesh_edit, print_prep, preprocess, studies, devices, clip_library,
     clip_orders, progress, captures, ground_truth, attach, followup,
-    annotations, puerto, puerto_modelos, cabeza,
+    annotations, puerto, puerto_modelos, cabeza, ia,
 )
 from services.registro import configurar_registro
 
@@ -118,6 +118,9 @@ async def _lifespan(app: FastAPI):  # noqa: ARG001
             await purge_task
         except asyncio.CancelledError:
             pass
+        # El cálculo de la IA es otro proceso: sin esto seguiría solo 40 minutos.
+        from services import ia_deteccion
+        await asyncio.to_thread(ia_deteccion.parar_todo)
         single_process.release()
 
 
@@ -337,6 +340,7 @@ app.include_router(captures.router,      dependencies=_private)
 app.include_router(upload.router,        dependencies=_private)
 app.include_router(segment.router,       dependencies=_private)
 app.include_router(detect.router,        dependencies=_private)
+app.include_router(ia.router,            dependencies=_private)
 app.include_router(perforators.router,   dependencies=_private)
 app.include_router(longitudinal.router,  dependencies=_private)
 app.include_router(treatment.router,     dependencies=_private)

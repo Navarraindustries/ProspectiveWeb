@@ -69,6 +69,7 @@ import { HudRecorrido, crearProgreso } from "./hud/HudRecorrido";
 import { HudIvus } from "./hud/HudIvus";
 import { claveDeLinea, marcasEnLinea } from "./ivusVirtual";
 import type { GrabFn } from "./captureRenderWindow";
+import { HudDeteccion } from "./hud/HudDeteccion";
 import { HudPresentacion } from "./hud/HudPresentacion";
 import { GIRO_PRESENTACION_GRADOS_S, cifrasClave, escenasDisponibles } from "./presentation";
 import { GIRO_ESPERA_GRADOS_S } from "./meshSweep";
@@ -87,8 +88,11 @@ import { screenToAxis } from "./dragController";
 import { clampOffsetToBox, normalOf, originOf, planeFromNormal, sliceSegment, upOf, type FreePlane } from "./freePlane";
 import { approachDirection } from "./approachView";
 import { ANNOTATION_HEX, HUD_HEX, hexToRgb01, type OutlinePlane } from "./planeColors";
+import { candidatosIa } from "../components/planning/iaSitios";
 import { candidateOverlay, nearestCandidate } from "./candidateOverlay";
 import { pasosEntrada, type EntradaCandidatos } from "./candidateReveal";
+import type { EscenaDeteccion } from "./escenaDeteccion";
+import { usePeliculaDeteccion } from "./usePeliculaDeteccion";
 import { MAX_RECORDING_MS, captureFileName, startRecording, type FrameSource, type Recording, type RecordingResult } from "./viewerRecorder";
 import { nombreVideoRecorrido } from "./grabarRecorrido";
 import { unaPorCuadro } from "./unaPorCuadro";
@@ -105,7 +109,9 @@ import { useCabeza } from "./useCabeza";
 import { CAMPO_CALIBRE, conCalibre, pedirCalibre, RANGO_CALIBRE_MM } from "./mapaCalibre";
 import { LeyendaCalibre, type EstadoCalibre } from "./hud/LeyendaCalibre";
 import { LeyendaRed, type EstadoRed } from "./hud/LeyendaRed";
+import { LeyendaDeteccion } from "./hud/LeyendaDeteccion";
 import { LeyendasEscena } from "./hud/LeyendasEscena";
+import { esDeEntorno } from "./sceneKeys";
 import { CAMPO_COLOR_RED, pedirRed } from "./redVasos";
 import { legendLines } from "./clipFieldLegend";
 import { HudHeadingSlot } from "./hud/HudHeadingSlot";
@@ -118,6 +124,7 @@ import { cifra } from "../lib/numero";
 import { useMediaQuery } from "../hooks/useEstrecho";
 import { MQ_TACTIL } from "../pipeline/puntosCorte";
 import { requestCandidate } from "../components/planning/candidateGuard";
+import { requestLesion } from "../components/planning/lesionMarker";
 
 // vtk.js (~1 MB) is only needed once a 3D mesh is shown, so load MeshView — and
 // with it the whole vtk.js runtime — lazily. The landing/login/MPR-only views
@@ -293,7 +300,7 @@ function ViewerLoading({ label }: { label: string }) {
 export function ViewerWorkspace({ step }: { step: string }) {
   const {
     sessionId, segmentation, allCandidates, selectedCandidate, series, deviceMeshes, stentMap,
-    candidates, rejectedCandidates, showRejectedIn3d, setSelectedCandidate,
+    candidates, rejectedCandidates, showRejectedIn3d, setSelectedCandidate, iaDeteccion,
     centerlineMesh, pickMode, clSource, clTarget, setPickMode, setClSource, setClTarget,
     stentSac, setStentSac,
     neckOrigin, neckDome, setNeckOrigin, setNeckDome, neckRim, setNeckRim,
@@ -485,6 +492,9 @@ export function ViewerWorkspace({ step }: { step: string }) {
   const estadoRed: EstadoRed = redDe?.url === meshUrl ? redDe.estado : { estado: "cargando" };
   const redUrl = redOn && estadoRed.estado === "listo" ? estadoRed.resumen.url : null;
   const candidate = allCandidates[selectedCandidate];
+  // Los sitios de la IA de la detección; sin resultado, siempre la misma lista vacía.
+  const deIa = candidatosIa(iaDeteccion);
+  const leyendaIa = step === "detect" && deIa.length > 0;
 
   // What the markers should be sized against. The candidate's own diameter is
   // the honest reference — the neck, the apex and the seeds are all placed on
@@ -1083,7 +1093,7 @@ export function ViewerWorkspace({ step }: { step: string }) {
     // Todos los candidatos a la vez en Detección: la zona de cada uno
     // coloreada, la del elegido en azul (ver candidateOverlay.ts).
     const candidateLayers = step === "detect"
-      ? candidateOverlay({ candidates, rejected: rejectedCandidates, selected: selectedCandidate, showRejected: showRejectedIn3d, step, resalte }).layers
+      ? candidateOverlay({ candidates, rejected: rejectedCandidates, selected: selectedCandidate, showRejected: showRejectedIn3d, step, resalte, ia: deIa }).layers
       : [];
 
     // El saco cerrado manda sobre el localizador: en cuanto está marcado el
@@ -1108,6 +1118,9 @@ export function ViewerWorkspace({ step }: { step: string }) {
       if (ver("saco") || clipRehearsal) {
         out.push({ url: sacUrl, color: SAC_COLOR, opacity: resalte, id: "sac", silhouette: true, frame: step === "morpho" });
       }
+      // El saco medido manda sobre los candidatos geométricos, no sobre lo que
+      // señala la IA en otros sitios.
+      out.push(...candidateLayers.filter(esDeEntorno));
     } else if (step === "detect" && candidateLayers.length > 0) {
       out.push(...candidateLayers);
     } else if (candidate?.dome_mesh_url && step !== "segment" && step !== "upload") {
@@ -1157,7 +1170,7 @@ export function ViewerWorkspace({ step }: { step: string }) {
     // no encuadra y se mueve con su matriz, sin volver a descargarse.
     out.push(...capaModeloPuerto);
     return out;
-  }, [capasDeCabeza, capaModeloPuerto, followup, stentMap, displayMeshUrl, vesselUrl, calibreOn, redOn, redUrl, meshUrl, candidate?.dome_mesh_url, candidates, rejectedCandidates, selectedCandidate, showRejectedIn3d, morphometry?.sac_mesh_url, step, showDevice, devices, showCenterline, centerlineMesh, lineaSinPuntos, pickMode, clipRehearsal, sacFrame, scissorsPreview, showField, clipField, fieldStale, clipsMatrix, viewMode, slices3dMeshVisible, ver, video]);
+  }, [capasDeCabeza, capaModeloPuerto, followup, stentMap, displayMeshUrl, vesselUrl, calibreOn, redOn, redUrl, meshUrl, candidate?.dome_mesh_url, candidates, rejectedCandidates, selectedCandidate, showRejectedIn3d, deIa, morphometry?.sac_mesh_url, step, showDevice, devices, showCenterline, centerlineMesh, lineaSinPuntos, pickMode, clipRehearsal, sacFrame, scissorsPreview, showField, clipField, fieldStale, clipsMatrix, viewMode, slices3dMeshVisible, ver, video]);
 
   // ── Recorrido por dentro del vaso (vesselWalk) ─────────────────────── #
   // Lo pide el panel de la línea central (o DENTRO en la cinta DESDE) por el
@@ -1185,7 +1198,7 @@ export function ViewerWorkspace({ step }: { step: string }) {
       track: centerline, desdeMm, llegada,
       ocultar: centerlineMesh ? [centerlineMesh] : [],
       opacas: vesselUrl ? [vesselUrl] : [],
-      marcar: [candidate?.dome_mesh_url, morphometry?.sac_mesh_url, ...candidates.map((c) => c.dome_mesh_url)].filter((u): u is string => !!u),
+      marcar: [candidate?.dome_mesh_url, morphometry?.sac_mesh_url, ...candidates.map((c) => c.dome_mesh_url), ...deIa.map((c) => c.mesh_url)].filter((u): u is string => !!u),
       alAvanzar: (mm) => progresoRecorrido.poner(mm),
       alEstado: (e) => {
         setRecorrido({ estado: e });
@@ -1737,8 +1750,8 @@ export function ViewerWorkspace({ step }: { step: string }) {
 
   // Rótulos del 3D: nombre y valor siempre, que en la escena no hay celda estrecha.
   const candidateLabels = useMemo(
-    () => candidateOverlay({ candidates, rejected: rejectedCandidates, selected: selectedCandidate, showRejected: showRejectedIn3d, step, resalte: 1 }).labels,
-    [candidates, rejectedCandidates, selectedCandidate, showRejectedIn3d, step],
+    () => candidateOverlay({ candidates, rejected: rejectedCandidates, selected: selectedCandidate, showRejected: showRejectedIn3d, step, resalte: 1, ia: deIa }).labels,
+    [candidates, rejectedCandidates, selectedCandidate, showRejectedIn3d, step, deIa],
   );
   const meshLabels = useMemo<MeshLabel[]>(
     () => [
@@ -1784,6 +1797,9 @@ export function ViewerWorkspace({ step }: { step: string }) {
   // siguiente punto caía en otro sitio. Por ref, para que desarmar el marcado
   // no dispare este efecto y recentre justo al terminar.
   const focusFromPick = useRef(false);
+  // Y salvo durante «Ver la detección»: los cortes van con la franja y la
+  // cámara la lleva la película (usePeliculaDeteccion).
+  const peliculaActiva = useRef(false);
   const volarAlFoco = useRef(false);
   const lastFocus = useRef<{ point: Vec3 | null; inDevices: boolean }>({ point: null, inDevices: false });
   const pickModeNow = useRef(pickMode);
@@ -1796,6 +1812,7 @@ export function ViewerWorkspace({ step }: { step: string }) {
     const volar = volarAlFoco.current;
     volarAlFoco.current = false;
     if (focusFromPick.current) { focusFromPick.current = false; return; }
+    if (peliculaActiva.current) return;
     if (!focusPoint || !syncViews || !camera) return;
     if (!cameraMayMove({ pickMode: pickModeNow.current, justMeasuredManually: false })) return;
     const inDevices = devicesCameras.current.has(camera);
@@ -2186,6 +2203,30 @@ export function ViewerWorkspace({ step }: { step: string }) {
   }, [controlVideo, setCaseVideo]);
   // Otro paso del pipeline corta el vídeo (y avisa a quien graba: no se entrega).
   useEffect(() => { controlVideo.cortar(); }, [step, controlVideo]);
+  // ── «Ver la detección» (usePeliculaDeteccion) ───────────────────────── #
+  const escenaDeteccion = useRef<EscenaDeteccion | null>(null);
+  const deteccion = usePeliculaDeteccion({
+    puede: step === "detect" && sceneHasMesh && !presentando && !recorrido && !recorridoVaso && !enVideo && !vistaTubo && pickMode === null,
+    enGrande: viewerLayout.main === "scene" && !viewerLayout.hidden.includes("scene"),
+    agrandar: () => {
+      const antes = viewerLayout;
+      setViewerLayout(promote(viewerLayout, "scene"));
+      return () => setViewerLayout(antes);
+    },
+    camara: camera, escena: escenaDeteccion, activa: peliculaActiva,
+    candidatos: candidates, ia: deIa, meta, foco: focusPoint, voxel: mprVoxel, setFocusMm, setVoxel: setMprVoxel,
+    avisar: (t) => showHintRef.current(t),
+  });
+  const { enPelicula } = deteccion;
+  /** Elegir el sitio que se visita, por el camino de siempre: un candidato, con
+   *  la pregunta del panel si hay algo medido; uno de la IA, marcando su punto. */
+  const elegirSitio = () => {
+    const s = deteccion.guion?.sitios[deteccion.hud?.sitio ?? 0];
+    deteccion.salir();
+    if (!s) return;
+    if (s.indice === null) requestLesion(s.p);
+    else if (!requestCandidate(s.indice)) setSelectedCandidate(s.indice);
+  };
   // ── Espera de la segmentación y llegada de la malla (meshSweep) ─────── #
   // Mientras segmenta, la malla que haya en el 3D (la gruesa de la vista
   // previa, o la anterior al re-segmentar) gira despacio; tocar el visor lo
@@ -2593,6 +2634,22 @@ export function ViewerWorkspace({ step }: { step: string }) {
     // Sin SINCRO la cámara 3D no sigue al foco; «Ir» es una petición explícita.
     if (!syncViews) camera?.focus(c, { volar: true });
   };
+  // «Ver» de un sitio de la IA: los cortes van al punto y la cámara lo encuadra,
+  // como «Centrar en la lesión». Por evento, por lo mismo que «Ir».
+  const verPunto = (p: Vec3) => {
+    if (!meta) return;
+    deteccion.salir();
+    setFocusMm(p, meta);
+    camera?.frame(p, lesionFrameRadiusMm(0), { volar: true });
+  };
+  const verPuntoRef = useRef(verPunto);
+  verPuntoRef.current = verPunto;
+  useEffect(() => {
+    const on = (e: Event) => verPuntoRef.current((e as CustomEvent<Vec3>).detail);
+    window.addEventListener("viewer:ver-punto", on);
+    return () => window.removeEventListener("viewer:ver-punto", on);
+  }, []);
+
   const focusAnnotationRef = useRef(focusAnnotation);
   focusAnnotationRef.current = focusAnnotation;
   useEffect(() => {
@@ -2749,14 +2806,14 @@ export function ViewerWorkspace({ step }: { step: string }) {
       // marcado armado o una medida a mano en Morfometría se conserva la cámara.
       body = (
         <Suspense fallback={<ViewerLoading label="Cargando visor…" />}>
-          <MeshView layers={layers} markers={recorrido || enVideo ? SIN_MARCAS : markers} trazo={recorrido || enVideo ? null : trazoLinea} focus={recorrido || vistaTubo || enVideo ? null : focusMarker} planes={recorrido || enVideo ? SIN_PLANOS : planesConPuerto}
-            lines={recorrido ? SIN_LINEAS : enVideo ? lineasVideo : lines} labels={recorrido || enVideo ? SIN_ROTULOS : meshLabels} cropPreview={enVideo ? null : cropPreview}
-            boxPreview={step === "segment" && !enVideo ? boxCut : null} referenceDiameterMm={referenceDiameterMm} pickMode={!enVideo && ((pickMode !== null && !esModoDePuerto(pickMode)) || candidatePick)} onPick={onPick} onPickMiss={onPickMiss} focusUrl={enVideo ? undefined : focusUrl} registerCapture={registerMeshCapture} registerCamera={registerCamera} registerParts={registrarPartes}
+          <MeshView layers={layers} markers={recorrido || enVideo || enPelicula ? SIN_MARCAS : markers} trazo={recorrido || enVideo || enPelicula ? null : trazoLinea} focus={recorrido || vistaTubo || enVideo || enPelicula ? null : focusMarker} planes={recorrido || enVideo || enPelicula ? SIN_PLANOS : planesConPuerto}
+            lines={recorrido || enPelicula ? SIN_LINEAS : enVideo ? lineasVideo : lines} labels={deteccion.rotulos ?? (recorrido || enVideo ? SIN_ROTULOS : meshLabels)} cropPreview={enVideo ? null : cropPreview}
+            boxPreview={step === "segment" && !enVideo ? boxCut : null} referenceDiameterMm={referenceDiameterMm} pickMode={!enVideo && !enPelicula && ((pickMode !== null && !esModoDePuerto(pickMode)) || candidatePick)} onPick={onPick} onPickMiss={onPickMiss} focusUrl={enVideo ? undefined : focusUrl} registerCapture={registerMeshCapture} registerCamera={registerCamera} registerParts={registrarPartes}
             preserveCamera={enVideo || salidaVideo || step === "devices" || camaraPorMapa || vistaTubo || !cameraMayMove({ pickMode, justMeasuredManually: step === "morpho" && !!hudManualTag(morphometry) })}
-            handles={recorrido || vistaTubo || enVideo ? SIN_ASAS : sceneHandles} onHandleDrag={onSceneHandleDrag} onHandleDoubleClick={onHandleDoubleClick}
+            handles={recorrido || vistaTubo || enVideo || enPelicula ? SIN_ASAS : sceneHandles} onHandleDrag={onSceneHandleDrag} onHandleDoubleClick={onHandleDoubleClick}
             onLayerLoaded={onLayerLoaded} slicePlanes={enVideo ? null : slicePlanesProp}
-            orientation={orientation} onCameraChange={onCameraChange} insetRaised={insetRaised} showInset={hudLevel !== "limpio" && !presentando && !enVideo}
-            entrada={enVideo ? undefined : entradaCandidatos} barrido={enVideo ? undefined : barridoMalla}
+            orientation={orientation} onCameraChange={onCameraChange} insetRaised={insetRaised} showInset={hudLevel !== "limpio" && !presentando && !enVideo && !enPelicula}
+            entrada={enVideo ? undefined : deteccion.retenida && entradaCandidatos ? { ...entradaCandidatos, retenida: true } : entradaCandidatos} escenaDeteccion={escenaDeteccion} barrido={enVideo ? undefined : barridoMalla}
             anchoMinimoPx={enVideo ? ANCHO_VIDEO_PX : null} />
         </Suspense>
       );
@@ -2829,7 +2886,9 @@ export function ViewerWorkspace({ step }: { step: string }) {
             celda, o la caja 16:9 del vídeo del caso, centrada y sin ratón. */}
         <div style={enVideo && cajaVideo
           ? { position: "absolute", left: cajaVideo.x, top: cajaVideo.y, width: cajaVideo.w, height: cajaVideo.h, pointerEvents: "none" }
-          : { position: "absolute", inset: 0, pointerEvents: enVideo ? "none" : undefined }}>
+          : { position: "absolute", inset: 0, pointerEvents: enVideo ? "none" : undefined }}
+          // Clic en el 3D durante «Ver la detección»: a la visita (dentro de ella no hace nada).
+          onClick={enPelicula ? deteccion.saltar : undefined}>
           {body}
           {/* Desde que entra el modo vídeo: «Preparando…» hasta el primer fotograma, luego el rótulo;
               entre medias, si hay avisos, la pregunta de antes de grabar. */}
@@ -2849,7 +2908,7 @@ export function ViewerWorkspace({ step }: { step: string }) {
         {/* Con el corte axial o el oblicuo dentro, su HudFrame ya dibuja esquinas
             y rótulo; aquí solo queda la lectura del paso (y, para el oblicuo, el
             nivel del volumen, que SliceView ya pinta por su cuenta). */}
-        {presentando || enVideo ? null : bodyFramed ? (
+        {presentando || enVideo || enPelicula ? null : bodyFramed ? (
           !compact && (
             <div className="hud">
               <HudReadout at="tl" lines={tl} />
@@ -2876,8 +2935,9 @@ export function ViewerWorkspace({ step }: { step: string }) {
           </HudFrame>
         )}
 
-        {!compact && isMesh && (calibreOn || redOn) && !recorrido && !enVideo && (
+        {!compact && isMesh && (calibreOn || redOn || leyendaIa) && !recorrido && !enVideo && !enPelicula && (
           <LeyendasEscena>
+            {leyendaIa && <LeyendaDeteccion />}
             {calibreOn && <LeyendaCalibre calibre={estadoCalibre} />}
             {redOn && <LeyendaRed red={estadoRed} />}
           </LeyendasEscena>
@@ -2911,7 +2971,12 @@ export function ViewerWorkspace({ step }: { step: string }) {
             cifras={cifrasClave(morphometry, candidate)} escenas={escenasPres} escena={presentacion.escena}
             girando={escenaGira ? girando : null} onEscena={irAEscenaEstable} onGiro={alternarGiro} onSalir={salirEstable} />
         )}
-        {!compact && sessionId && meta && !pickMode && !recorrido && !porElTubo && !presentando && !enVideo && (
+        {deteccion.guion && deteccion.hud && (
+          <HudDeteccion guion={deteccion.guion} estado={deteccion.hud}
+            elegido={deteccion.guion.sitios[deteccion.hud.sitio]?.indice === selectedCandidate}
+            onSaltar={deteccion.saltar} onMover={deteccion.mover} onElegir={elegirSitio} onSalir={deteccion.salir} />
+        )}
+        {!compact && sessionId && meta && !pickMode && !recorrido && !porElTubo && !presentando && !enVideo && !enPelicula && (
           <div className="hud-controls-col" style={{ position: "absolute", top: togglesTop, left: 14, maxWidth: "calc(100% - 28px)", zIndex: 5, display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 6, fontFamily: "var(--font-mono)" }}>
             {/* Cortes 3D solo con malla: sin ella la escena es el corte axial
                 y no hay escena en la que colocar los cortes. */}

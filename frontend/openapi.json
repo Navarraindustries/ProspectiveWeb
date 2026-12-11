@@ -9081,6 +9081,45 @@
     "title": "PatientSharesIn",
     "type": "object"
    },
+   "PatientSheetRequest": {
+    "description": "POST /api/report/patient-sheet: la hoja de una página para el paciente.",
+    "properties": {
+     "fecha": {
+      "anyOf": [
+       {
+        "format": "date",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "El día (AAAA-MM-DD) que lleva la hoja, el del navegador: el servidor no conoce la zona de quien la imprime. Sin él, el día del servidor.",
+      "title": "Fecha"
+     },
+     "screenshot_png_b64": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Captura PNG del visor en base64, la misma que el informe corto. Si no se lee, la hoja sale sin foto.",
+      "title": "Screenshot Png B64"
+     },
+     "session_id": {
+      "title": "Session Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "session_id"
+    ],
+    "title": "PatientSheetRequest",
+    "type": "object"
+   },
    "PatientSuggestion": {
     "properties": {
      "dob": {
@@ -22758,6 +22797,53 @@
      }
     ],
     "summary": "Generate a DICOM Structured Report (SR)",
+    "tags": [
+     "report"
+    ]
+   }
+  },
+  "/api/report/patient-sheet": {
+   "post": {
+    "description": "Una página A4 para entregar al paciente: la imagen de su aneurisma, qué es, dónde está, cuánto mide (con un dibujo a tamaño real) y qué se va a hacer. Lo que la sesión no tiene no sale. Sin cifras de riesgo. 409 si falta la lesión confirmada.",
+    "operationId": "generate_patient_sheet_api_report_patient_sheet_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/PatientSheetRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ReportResult"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Hoja para el paciente (una página, en palabras de la calle)",
     "tags": [
      "report"
     ]

@@ -2621,6 +2621,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/report/patient-sheet": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Hoja para el paciente (una página, en palabras de la calle)
+         * @description Una página A4 para entregar al paciente: la imagen de su aneurisma, qué es, dónde está, cuánto mide (con un dibujo a tamaño real) y qué se va a hacer. Lo que la sesión no tiene no sale. Sin cifras de riesgo. 409 si falta la lesión confirmada.
+         */
+        post: operations["generate_patient_sheet_api_report_patient_sheet_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/report/short": {
         parameters: {
             query?: never;
@@ -9088,6 +9108,24 @@ export interface components {
         PatientSharesIn: {
             /** User Ids */
             user_ids?: number[];
+        };
+        /**
+         * PatientSheetRequest
+         * @description POST /api/report/patient-sheet: la hoja de una página para el paciente.
+         */
+        PatientSheetRequest: {
+            /**
+             * Fecha
+             * @description El día (AAAA-MM-DD) que lleva la hoja, el del navegador: el servidor no conoce la zona de quien la imprime. Sin él, el día del servidor.
+             */
+            fecha?: string | null;
+            /**
+             * Screenshot Png B64
+             * @description Captura PNG del visor en base64, la misma que el informe corto. Si no se lee, la hoja sale sin foto.
+             */
+            screenshot_png_b64?: string | null;
+            /** Session Id */
+            session_id: string;
         };
         /** PatientSuggestion */
         PatientSuggestion: {
@@ -17480,6 +17518,39 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["ReportRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    generate_patient_sheet_api_report_patient_sheet_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PatientSheetRequest"];
             };
         };
         responses: {

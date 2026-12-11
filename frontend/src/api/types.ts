@@ -2131,6 +2131,15 @@ export interface ShortReportRequest {
   screenshot_png_b64?: string | null;
 }
 
+/** POST /api/report/patient-sheet: la hoja de una página para el paciente. */
+export interface PatientSheetRequest {
+  session_id: string;
+  /** El día que lleva la hoja (AAAA-MM-DD), el del navegador. */
+  fecha?: string | null;
+  /** Captura PNG del visor en base64 (sin el prefijo data:), como la del informe corto. */
+  screenshot_png_b64?: string | null;
+}
+
 export interface ReportResult {
   pdf_url: string | null;
   dicom_sr_url: string | null;

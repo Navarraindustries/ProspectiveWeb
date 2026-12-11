@@ -17,6 +17,7 @@ import { approachSummary } from "./approachSummary";
 import { capturaVisorB64, extrasInformeCorto } from "./capturaVisor";
 import { surgeonPrefill } from "../../lib/cirujano";
 import { abrirPdfEnPestana } from "../../lib/abrirPdf";
+import { hoyLocal } from "../../lib/fecha";
 import { cifra } from "../../lib/numero";
 import { readReportDraft, writeReportDraft } from "./reportDraft";
 
@@ -159,6 +160,29 @@ export function ReportPanel({ onFinish }: { onFinish: () => void }) {
       setCortoError(e instanceof Error ? e.message : "No se pudo generar el informe corto. Vuelve a intentarlo.");
     } finally {
       setCortoBusy(false);
+    }
+  };
+
+  // Hoja para el paciente: pide la lesión confirmada, pero no la decisión (no
+  // lleva la recomendación; sin estrategia marcada dice que lo hablarán).
+  const [hojaBusy, setHojaBusy] = useState(false);
+  const [hojaError, setHojaError] = useState<string | null>(null);
+  const [hojaEnlace, setHojaEnlace] = useState<string | null>(null);
+  const motivoHojaApagada = lesionConfirmada ? null : "Confirma la lesión en Detección para generar la hoja para el paciente";
+  const hojaPaciente = async () => {
+    if (!sessionId) return;
+    setHojaBusy(true);
+    setHojaError(null);
+    setHojaEnlace(null);
+    try {
+      // La misma foto que el informe corto; sin ella, la hoja sale sin foto.
+      const screenshotB64 = await capturaVisorB64(captureViewport, planning.sceneFramer, { soloZona: true });
+      setHojaEnlace(await abrirPdfEnPestana(async () =>
+        (await api.patientSheet(sessionId, { screenshotB64, fecha: hoyLocal() })).pdf_url));
+    } catch (e) {
+      setHojaError(e instanceof Error ? e.message : "No se pudo generar la hoja para el paciente. Vuelve a intentarlo.");
+    } finally {
+      setHojaBusy(false);
     }
   };
 
@@ -385,6 +409,14 @@ export function ReportPanel({ onFinish }: { onFinish: () => void }) {
           <a href={cortoEnlace} target="_blank" rel="noreferrer" style={{ fontSize: 12, textAlign: "center" }}>Abrir informe corto</a>
         )}
         <ErrorNote>{cortoError}</ErrorNote>
+        <Button variant="outline" leadingIcon={<Icon name="DOC" />} onClick={() => void hojaPaciente()}
+          disabled={hojaBusy || motivoHojaApagada !== null} title={motivoHojaApagada ?? undefined}>
+          {hojaBusy ? "Generando…" : "Hoja para el paciente"}
+        </Button>
+        {hojaEnlace && (
+          <a href={hojaEnlace} target="_blank" rel="noreferrer" style={{ fontSize: 12, textAlign: "center" }}>Abrir hoja para el paciente</a>
+        )}
+        <ErrorNote>{hojaError}</ErrorNote>
         {pdfUrl && (
           <>
             {/* Vista previa del informe en el propio panel; sin visor PDF en el

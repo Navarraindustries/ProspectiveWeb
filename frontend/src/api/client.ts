@@ -109,6 +109,7 @@ import type {
   ReportRequest,
   ReportResult,
   SavedSessionDeleted,
+  PatientSheetRequest,
   ShortReportRequest,
   SegmentRequest,
   SegmentResult,
@@ -1081,6 +1082,14 @@ export const api = {
       ...(extra?.horaAbierta ? { hora_abierta: extra.horaAbierta } : {}),
       ...(extra?.horaGenerada ? { hora_generada: extra.horaGenerada } : {}),
     } satisfies ShortReportRequest),
+  /** La hoja de una página para el paciente. `extra`: la foto de la lesión y el
+   *  día (AAAA-MM-DD) de quien la imprime, que el servidor no conoce. */
+  patientSheet: (sessionId: string, extra?: { screenshotB64?: string | null; fecha?: string | null }) =>
+    post<ReportResult>("/api/report/patient-sheet", {
+      session_id: sessionId,
+      ...(extra?.screenshotB64 ? { screenshot_png_b64: extra.screenshotB64 } : {}),
+      ...(extra?.fecha ? { fecha: extra.fecha } : {}),
+    } satisfies PatientSheetRequest),
   dicomSr: (req: ReportRequest) => post<ReportResult>("/api/report/dicom-sr", req),
   exportStl: (req: ExportRequest) => post<ReportResult>("/api/export/stl", req),
   /** La escena con un objeto por malla y su color, en metros: para verla o

@@ -456,9 +456,9 @@ def validate_request(*, jaw_mm: float, angle_deg: float, quantity: int,
     Returned as a list rather than raised one at a time so the form can show
     every problem at once instead of making the user submit five times.
     """
-    from services.navarro import STOCK_JAW_MM
+    from services.navarro import drawn_jaw_range_mm
 
-    lo, hi = float(min(STOCK_JAW_MM)), float(max(STOCK_JAW_MM))
+    lo, hi = drawn_jaw_range_mm()
     problems: list[str] = []
 
     if jaw_mm <= 0:
@@ -500,16 +500,18 @@ def validate_request(*, jaw_mm: float, angle_deg: float, quantity: int,
     return problems
 
 
-def outside_drawn_range(jaw_mm: float) -> bool:
-    """True when the jaw is outside 7–22 mm, where the stretch extrapolates.
+def outside_drawn_range(jaw_mm: float, shape: str = "straight") -> bool:
+    """True when the jaw is outside the drawn sizes OF ITS SERIES.
 
     Inside the drawn range the taper is interpolated between measured designs;
     outside it the same profile is being extended past anything anyone drew, and
-    the order should say so rather than look equally certain.
+    the order should say so rather than look equally certain. The range is per
+    series: the redrawn straight T1 runs 8–20 mm, the others 7–22.
     """
-    from services.navarro import STOCK_JAW_MM
+    from services.navarro import stock_jaw_mm
 
-    return not (float(min(STOCK_JAW_MM)) <= jaw_mm <= float(max(STOCK_JAW_MM)))
+    sizes = stock_jaw_mm(shape)
+    return not (float(min(sizes)) <= jaw_mm <= float(max(sizes)))
 
 
 def create_order(*, session_id: str, case_id: int | None, patient: str, case_label: str,

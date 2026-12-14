@@ -126,8 +126,12 @@ class TestRecommendationVariesWithTheCase:
     def test_the_anatomical_region_changes_the_shape_preference(self):
         # Paraclinoid ICA is a deep field and argues for a bayonet; ACoA is a
         # narrow one between the A2s and argues for a straight clip.
-        ica = select_clips(_case(neck_mm=5.0, region="Carótida paraclinoidea"))
-        acoa = select_clips(_case(neck_mm=5.0, region="ACoA"))
+        # A 6 mm neck asks for a 9 mm jaw and every series draws a 10: with the
+        # fit equal, the region decides. Where one series draws a size that fits
+        # better (the straight 8 and 12 since T1 was redrawn) the fit outweighs
+        # the region; that is the selector's weighting, not this test's subject.
+        ica = select_clips(_case(neck_mm=6.0, region="Carótida paraclinoidea"))
+        acoa = select_clips(_case(neck_mm=6.0, region="ACoA"))
         assert ica.recommended and acoa.recommended
         assert ica.recommended[0].clip.shape != acoa.recommended[0].clip.shape
 

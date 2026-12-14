@@ -154,7 +154,9 @@ class TestThePrefill:
         assert pre["can_order"] is True
         assert pre["advised_jaw_mm"] > 0 and pre["advised_series"]
         assert pre["neck_mm"] == pytest.approx(6.0)
-        assert pre["stock_sizes_mm"] == list(navarro.STOCK_JAW_MM)
+        # Las tallas de la serie aconsejada: la recta y las demás ya no dibujan
+        # las mismas.
+        assert pre["stock_sizes_mm"] == list(navarro.stock_jaw_mm(pre["advised_navarro_shape"]))
         assert pre["force_band_g"] == [navarro.CLOSING_FORCE_MIN_G, navarro.CLOSING_FORCE_MAX_G]
         assert pre["max_tip_opening_mm"] == 10.0
 
@@ -163,8 +165,8 @@ class TestThePrefill:
         from services.device_state import save_clips
 
         sid = _session()
-        save_clips(sid, [{"index": 0, "name": "NAVARRO™ T1 Recto 7.0 mm",
-                          "clip_id": "navarro:t1:0:7.0",
+        save_clips(sid, [{"index": 0, "name": "NAVARRO™ T1 Recto 8.0 mm",
+                          "clip_id": "navarro:t1:0:8.0",
                           "position": [0, 0, 0], "orientation": [0, 0, 0]}])
         pre = client.get(f"/api/clip-orders/prefill/{sid}", headers=medico).json()
         assert pre["force_target_g"] == navarro.CLOSING_FORCE_MIN_G
@@ -691,7 +693,7 @@ class TestTheReportSaysThePieceIsBeingMade:
         from services.device_state import save_clips
 
         sid = _session()
-        save_clips(sid, [{"index": 0, "name": "NAVARRO™ T1 Recto 7.0 mm",
-                          "clip_id": "navarro:t1:0:7.0",
+        save_clips(sid, [{"index": 0, "name": "NAVARRO™ T1 Recto 8.0 mm",
+                          "clip_id": "navarro:t1:0:8.0",
                           "position": [0, 0, 0], "orientation": [0, 0, 0]}])
         assert "no consta ningún pedido" not in _report_text(sid, tmp_path)

@@ -413,12 +413,17 @@ class TestTheCustomJawCanBePlaced:
                  "normal": [0, 0, 1], "rotation_deg": 0}]})
         assert r.status_code == 200, r.text
 
+        # Read as the rehearsal reads a family piece: in its design frame, the
+        # hinge a jaw behind the tip (the redrawn T1 is drawn with its blades
+        # shut, so a blind reading puts the hinge at the tip).
         poly, _src, _exact = build_jaw(0.0, 8.5, shape="straight")
-        geom = jaw_geometry(poly)
+        geom = jaw_geometry(poly, marco_de_diseno=True, hoja_mm=8.5)
         by_jaw = blade_swing_deg(geom, 8.5)
-        by_lever = blade_swing_deg(geom, geom["lever_mm"])
         assert r.json()["swing_deg"] == pytest.approx(by_jaw, abs=0.05)
-        assert r.json()["swing_deg"] != pytest.approx(by_lever, abs=0.05)
+        # And the tips part by the 8.5 mm the jaw names.
+        import math
+        parted = 2 * geom["lever_mm"] * math.sin(math.radians(r.json()["swing_deg"]))
+        assert parted == pytest.approx(8.5, abs=0.05)
         assert r.json()["mechanics_assumed"] is True, (
             "8.5 mm no llega al techo: la apertura sigue siendo una inferencia")
 

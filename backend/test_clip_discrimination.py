@@ -294,7 +294,10 @@ class TestTheCustomJawWorksForEverySeriesThatStretches:
         # Curved clips win ties often now, and their jaw cannot be stretched —
         # which silently removed the custom-size offer from almost every case.
         # «Can I have this exact length» is answered by the series that stretch.
-        case = _case(neck=5.0)
+        # 5,5 mm pide 8,2 mm: gana la curva, y la serie que se estira más
+        # cercana (la angulada, 7–22 de 3 en 3) no dibuja nada que lo cierre a
+        # menos de medio paso, así que la oferta tiene que estar.
+        case = _case(neck=5.5)
         sel = select_clips(case)
         assert sel.recommended
         assert sel.custom_jaw is not None

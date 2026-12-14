@@ -934,8 +934,9 @@ but never below the smallest part that demonstrably exists. Scaling every
 dimension with the blade treats a clip as one shape at different zooms, and a
 2.5 mm neck then specified a 2.8 mm spring, 44 % under the shortest real one.
 The spread of spring/blade across the catalogue (0.45–1.14) already says the
-relation is not proportional, and the NAVARRO™ family settles it: 42 designs from
-7 to 22 mm of jaw, all on the same 14.3 mm body. A spring is sized by the force
+relation is not proportional, and the NAVARRO™ family settles it: 60 designs from
+7 to 22 mm of jaw, all on the same 14.3 mm body (and the redrawn T1 on its own
+14.42 mm body across 8–20 mm). A spring is sized by the force
 it holds, not by the blade in front of it. When a dimension is floored the spec
 says so. `POST /api/clips/manufacture/{sid}` writes the STL.
 
@@ -974,12 +975,12 @@ instead of quietly falling back to a plain clip.
 
 ### The NAVARRO™ family (made to order)
 
-`NAVARRO™ - Variantes/` holds the institution's own designs — **66 of them,
+`NAVARRO™ - Variantes/` holds the institution's own designs — **67 of them,
 across all four series**:
 
 | Serie | Diseños | Se varía |
 |---|---|---|
-| **T1 recta** | 6 (7–22 mm de mordaza) | mordaza |
+| **T1 recta** | 7 (8–20 mm de mordaza, de 2 en 2; resorte doble) | mordaza |
 | **T2 curva** | 6 | mordaza, **solo tallas dibujadas** |
 | **T3 angulada** | 36 (6 acodados × 6 mordazas) | mordaza y acodado |
 | **T4 fenestrada** | 18 (6 mordazas × 3 ventanas) | mordaza y ventana (3/5/7 mm) |
@@ -988,6 +989,18 @@ The curved and fenestrated series arrived by being dropped into the folder, with
 no import step and no code change to read them — which was the point of reading
 the library off disk. All 66 exports are watertight solids in millimetres, on the
 same frame, verified before wiring them in.
+
+**T1 redrawn with a double spring (14-12-2026).** The straight series was
+replaced by `NAVARRO_T1_RESORTE X2_<jaw>mm.stl`, 8–20 mm in steps of 2, read by
+its own file-name pattern. Same frame and units as the rest, one solid each
+(the 16 and 20 mm exports carry a 0.02 mm sliver hole in the body that changes
+nothing). Its body is a different part: thicker (X ±2.35 against ±1.80), wider
+(Y ±5.00 against ±4.81) and 14.42 mm long, with the jaw leaving it at z = 1.50
+instead of 2.50. So the body length and the drawn sizes are per series
+(`body_length_mm`, `stock_jaw_mm(shape)`): a straight 12 mm is drawn and a
+straight 13 mm is a stretch, while the curved series still draws 13 and not 12.
+The closing-force band is unchanged and still provisional — the double spring
+has not been characterised either.
 
 **Only this family is offered.** Clips from Sugita, Aesculap, Yasargil and Codman
 are no longer proposed to a surgeon: the family now covers every shape the
@@ -1005,7 +1018,8 @@ Three things about them are easy to get wrong, and each is enforced in code:
   triangle soup that cannot be collision-tested. The `.stl` are already in
   millimetres and watertight. Nothing is rescaled.
 - **The name states the JAW, not the clip.** A "7mm" NAVARRO grips 7 mm on a part
-  21.30 mm long (`total = jaw + 14.30 mm`, constant across the family). Measuring
+  21.30 mm long (`total = jaw + 14.30 mm`, constant across T2–T4; `jaw + 14.42`
+  on the redrawn T1). Measuring
   the envelope and recording it as the blade makes the selector reject, as
   "oversized ×5.3", the very clip that fits a 4 mm neck. `add_clip` therefore
   accepts a declared `blade_length_mm` that overrides the measurement.
@@ -1023,7 +1037,7 @@ with a 6 mm neck 28 of the 42 designs were viable while the best ranked 12th of
 visibility changed.
 
 **Resizing.** These are manufactured per case, so the jaw is not restricted to
-the six drawn sizes: `POST /api/clips/navarro/{sid}` builds any jaw length, and
+the drawn sizes: `POST /api/clips/navarro/{sid}` builds any jaw length, and
 the panel both suggests the one the neck asks for and lets it be set by hand.
 The stretch applies to the **jaw only, along its own axis** — the body and spring
 are left exactly as drawn, because a uniform scale would resize the spring too

@@ -576,10 +576,12 @@ def build_report_data_from_session(
             ))
 
         if not manufacture:
-            from services.navarro import STOCK_JAW_MM, parse_clip_id
+            from services.navarro import (SERIES_SHAPE, STRAIGHT, parse_clip_id,
+                                          stock_jaw_mm)
             for c in read_clips(session_id):
                 parsed = parse_clip_id(str(c.get("clip_id", "")))
-                if parsed and round(parsed[2], 1) not in STOCK_JAW_MM:
+                if parsed and round(parsed[2], 1) not in stock_jaw_mm(
+                        SERIES_SHAPE.get(parsed[0], STRAIGHT)):
                     unordered_custom = True
                     break
     except Exception as exc:  # noqa: BLE001 — never fail a report on the register

@@ -25,7 +25,7 @@ args = ap.parse_args()
 LIB = PW / "NAVARRO™ - Variantes"
 OUT = MEDIA / "clips"; OUT.mkdir(parents=True, exist_ok=True)
 CLIPS = [
-    ("navarro-t1-recto.webp", LIB / "NAVARRO™ T1 — Straight" / "STL" / "NAVARRO™ T1 — Straight (13mm).stl"),
+    ("navarro-t1-recto.webp", LIB / "NAVARRO™ T1 — Straight" / "STL" / "NAVARRO_T1_RESORTE X2_14mm.stl"),
     ("navarro-t2-curvo.webp", LIB / "NAVARRO™ T2 — Curved" / "NAVARRO™ T2 — Curved(13mm).stl"),
     ("navarro-t3-angulado-45.webp", LIB / "NAVARRO™ T3 — Angled" / "45°" / "STL" / "NAVARRO™ T3 — Angled 45° (13mm).stl"),
     ("navarro-t4-fenestrado.webp", LIB / "NAVARRO™ T4 — Fenestrated" / "NAVARRO™ T4 — Fenestrated (13x5mm).stl"),

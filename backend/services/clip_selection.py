@@ -740,8 +740,9 @@ def _catalogue_floors() -> tuple[float, float, float]:
     produced a spec with a 2.8 mm spring — 44 % below the shortest spring in the
     catalogue (5.0 mm), and not a thing anyone can wind. The spread of
     spring/blade across real clips is 0.45–1.14, which already says the relation
-    is not proportional, and the NAVARRO™ family settles it: 42 designs from 7 to
-    22 mm of jaw, all on the SAME 14.3 mm body. A spring is sized by the force it
+    is not proportional, and the NAVARRO™ family settles it: 60 designs from 7 to
+    22 mm of jaw, all on the SAME 14.3 mm body (and the redrawn T1, 8 to 20 mm,
+    all on its own 14.42 mm one). A spring is sized by the force it
     has to hold, not by the blade in front of it.
 
     So the proportions still set the shape, but nothing is specified below the
@@ -1020,7 +1021,7 @@ def suggest_custom_jaw(case: ClipCase, best: ClipCandidate | None) -> CustomJaw 
     re-specified for every fraction of a millimetre.
     """
     try:
-        from services.navarro import STOCK_JAW_MM, list_variants, nearest_variant
+        from services.navarro import list_variants, nearest_variant, stock_jaw_mm
     except Exception:  # noqa: BLE001 — no family installed, nothing to offer
         return None
     if not list_variants():
@@ -1083,9 +1084,10 @@ def suggest_custom_jaw(case: ClipCase, best: ClipCandidate | None) -> CustomJaw 
     # ahí y al cirujano se le ofrecía la pieza que no cierra.
     if gap < 1.5 and src.jaw_mm >= want:
         return None
-    if want < min(STOCK_JAW_MM) or want > max(STOCK_JAW_MM):
+    stock = stock_jaw_mm(src.shape)
+    if want < min(stock) or want > max(stock):
         reason = (f"Un cuello de {cifra(case.neck_mm)} mm pide {cifra(want)} mm de mordaza, "
-                  f"fuera de las tallas dibujadas ({min(STOCK_JAW_MM)}–{max(STOCK_JAW_MM)} mm).")
+                  f"fuera de las tallas dibujadas ({min(stock)}–{max(stock)} mm).")
     else:
         reason = (f"Un cuello de {cifra(case.neck_mm)} mm pide {cifra(want)} mm de mordaza; "
                   f"la talla dibujada más cercana es {src.jaw_mm} mm ({cifra(gap)} mm de diferencia).")

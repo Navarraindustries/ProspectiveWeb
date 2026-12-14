@@ -123,9 +123,12 @@ class TestJawGeometryIsDerived:
         # coordinate necessarily walks by jaw/2 between sizes — 1.5 mm per 3 mm
         # step, which is exactly what it does. What must stay put is the hinge's
         # distance from the jaw, and that is the number the animation swings on.
+        # The redrawn T1 is drawn with its blades shut and touching all along
+        # the jaw, so it is read in its design frame, as the rehearsal reads it.
         seen = []
-        for jaw in navarro.STOCK_JAW_MM:
-            g = jaw_geometry(navarro.mesh_for_id(f"navarro:t1:0:{jaw}.0"))
+        for jaw in navarro.stock_jaw_mm(navarro.STRAIGHT):
+            g = jaw_geometry(navarro.mesh_for_id(f"navarro:t1:0:{jaw}.0"),
+                             marco_de_diseno=True, hoja_mm=float(jaw))
             seen.append((g["open_axis"], g["long_axis"], g["jaw_direction"],
                          g["hinge"] - jaw / 2.0))
         axes = {(a, l, d) for a, l, d, _h in seen}
@@ -135,8 +138,10 @@ class TestJawGeometryIsDerived:
 
     @pytest.mark.skipif(not _HAS_NAVARRO, reason="biblioteca NAVARRO no instalada")
     def test_the_lever_grows_with_the_jaw(self):
-        short = jaw_geometry(navarro.mesh_for_id("navarro:t1:0:7.0"))["lever_mm"]
-        long_ = jaw_geometry(navarro.mesh_for_id("navarro:t1:0:22.0"))["lever_mm"]
+        short = jaw_geometry(navarro.mesh_for_id("navarro:t1:0:8.0"),
+                             marco_de_diseno=True, hoja_mm=8.0)["lever_mm"]
+        long_ = jaw_geometry(navarro.mesh_for_id("navarro:t1:0:20.0"),
+                             marco_de_diseno=True, hoja_mm=20.0)["lever_mm"]
         assert long_ > short + 10.0
 
     def test_the_opening_never_passes_the_stated_ceiling(self):
@@ -164,9 +169,9 @@ class TestJawGeometryIsDerived:
         from services import navarro
         from services.clip_animation import blade_swing_deg, jaw_geometry, tip_opening_mm
 
-        for jaw in navarro.STOCK_JAW_MM:
+        for jaw in navarro.stock_jaw_mm(navarro.STRAIGHT):
             poly, _src, _exact = navarro.build_jaw(0.0, float(jaw), shape="straight")
-            geom = jaw_geometry(poly)
+            geom = jaw_geometry(poly, marco_de_diseno=True, hoja_mm=float(jaw))
             swing = blade_swing_deg(geom, float(jaw))
             # Lo que de verdad separan las puntas: dos hojas, cada una girando.
             parted = 2 * geom["lever_mm"] * math.sin(math.radians(swing))
@@ -182,9 +187,9 @@ class TestJawGeometryIsDerived:
         from services.clip_animation import (MAX_TIP_OPENING_MM, blade_swing_deg,
                                              jaw_geometry)
 
-        for jaw in navarro.STOCK_JAW_MM:
+        for jaw in navarro.stock_jaw_mm(navarro.STRAIGHT):
             poly, _src, _exact = navarro.build_jaw(0.0, float(jaw), shape="straight")
-            geom = jaw_geometry(poly)
+            geom = jaw_geometry(poly, marco_de_diseno=True, hoja_mm=float(jaw))
             parted = 2 * geom["lever_mm"] * math.sin(
                 math.radians(blade_swing_deg(geom, float(jaw))))
             assert parted <= MAX_TIP_OPENING_MM + 0.01, f"mordaza {jaw} abre {parted:.2f}"
@@ -212,8 +217,11 @@ class TestJawGeometryIsDerived:
 # (hojas a lo largo de X, apertura en Y, normal en Z), del que ya dependen la
 # colocación, la alineación y el mapa de calor.
 
+# The redrawn T1 joins them: its blades are drawn shut and touching from the
+# tip, like the fenestrated ones, so read blind its hinge lands at the tip.
 _PROBLEMATICAS = ["navarro:t3:75:7.0", "navarro:t3:90:7.0", "navarro:t3:90:10.0",
-                  "navarro:t4:0:10.0:3.0", "navarro:t4:0:7.0:5.0", "navarro:t4:0:22.0:7.0"]
+                  "navarro:t4:0:10.0:3.0", "navarro:t4:0:7.0:5.0", "navarro:t4:0:22.0:7.0",
+                  "navarro:t1:0:8.0", "navarro:t1:0:14.0", "navarro:t1:0:20.0"]
 
 
 def _hoja_de(cid: str) -> float:
@@ -245,7 +253,7 @@ class TestMarcoDeDiseno:
         assert (ya.min() >= -0.01 and yb.max() <= 0.01) or (yb.min() >= -0.01 and ya.max() <= 0.01)
 
     def test_las_que_ya_se_leian_bien_no_cambian(self):
-        for cid in ("navarro:t1:0:10.0", "navarro:t3:90:13.0", "navarro:t2:0:16.0"):
+        for cid in ("navarro:t3:90:13.0", "navarro:t2:0:16.0"):
             antes = jaw_geometry(navarro.mesh_for_id(cid))
             ahora = jaw_geometry(navarro.mesh_for_id(cid), marco_de_diseno=True, hoja_mm=_hoja_de(cid))
             assert ahora == antes, cid
@@ -275,13 +283,15 @@ class TestSplitBlades:
 
     @pytest.mark.skipif(not _HAS_NAVARRO, reason="biblioteca NAVARRO no instalada")
     def test_a_navarro_clip_splits_into_three_real_pieces(self):
-        body, a, b, _g = self._split(navarro.mesh_for_id("navarro:t1:0:10.0"))
+        body, a, b, _g = split_blades(navarro.mesh_for_id("navarro:t1:0:10.0"),
+                                      marco_de_diseno=True, hoja_mm=10.0)
         for name, part in (("cuerpo", body), ("hoja+", a), ("hoja-", b)):
             assert part.GetNumberOfPoints() > 100, f"{name} salió vacía"
 
     @pytest.mark.skipif(not _HAS_NAVARRO, reason="biblioteca NAVARRO no instalada")
     def test_the_blades_sit_on_the_jaw_side_of_the_hinge(self):
-        _body, a, b, g = self._split(navarro.mesh_for_id("navarro:t1:0:10.0"))
+        _body, a, b, g = split_blades(navarro.mesh_for_id("navarro:t1:0:10.0"),
+                                      marco_de_diseno=True, hoja_mm=10.0)
         la, d, hinge = g["long_axis"], g["jaw_direction"], g["hinge"]
         for part in (a, b):
             beyond = (_pts(part)[:, la] - hinge) * d

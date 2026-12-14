@@ -71,6 +71,14 @@ def test_las_muestras_seguidas_con_choque_son_un_tramo():
     assert [(x.desde_mm, x.hasta_mm, x.contactos) for x in t] == [(1.0, 2.0, 5), (7.0, 8.0, 2)]
 
 
+def test_un_hueco_corto_entre_choques_es_el_mismo_cruce():
+    # Un vaso visto entre las espiras del muelle: 2 mm sin contacto no lo
+    # convierten en dos vasos.
+    golpes = [(9.0, 4), (10.0, 4), (11.0, 0), (12.0, 0), (13.0, 2), (20.0, 1)]
+    t = cc.tramos_con_choque(golpes, paso=1.0)
+    assert [(x.desde_mm, x.hasta_mm) for x in t] == [(9.0, 13.0), (20.0, 20.0)]
+
+
 # ── La rejilla de vasos y la nube del clip ───────────────────────────────── #
 
 def test_un_clip_dentro_del_vaso_choca_y_fuera_no():

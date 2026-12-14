@@ -16,9 +16,17 @@ What the files are
 - **`.stl` — the real thing.** Already in MILLIMETRES, watertight, one piece
   (0 boundary edges, 107.1 mm³ at 7 mm to 186.1 mm³ at 22 mm). No rescaling.
 
+The T1 straight series was redrawn on 14-12-2026 with a double spring
+(`NAVARRO_T1_RESORTE X2_<jaw>mm.stl`, 8–20 mm in steps of 2) and replaced the
+first drawing (7–22 mm in steps of 3). Its body is a different part — thicker
+(X ±2.35), wider (Y ±5.00), 14.42 mm long — and its jaw leaves the body at
+z = 1.50 instead of 2.50. So the body and the drawn sizes are per series now
+(`body_length_mm`, `stock_jaw_mm`), not one figure for the whole family.
+
 Geometry, measured rather than assumed
 --------------------------------------
-Every variant shares one body (the spring and the applier grip):
+The first drawing — still T2, T3 and T4 — shares one body (the spring and the
+applier grip):
 
     body envelope   X[-1.80, 1.80]  Y[-4.81, 4.81]  Z[-11.80, 2.50]
 
@@ -80,20 +88,29 @@ MANUFACTURER = "NAVARRO™"
 
 # ── Measured constants ─────────────────────────────────────────────────────── #
 
-#: Length of the fixed body (spring + grip), constant across all 42 variants.
+#: Length of the fixed body (spring + grip) of the first drawing: constant
+#: across every T2, T3 and T4 design.
 BODY_LENGTH_MM: float = 14.30
+#: The redrawn T1 (double spring, 14-12-2026): the same measure, constant across
+#: its seven sizes (14.41–14.42 mm).
+BODY_LENGTH_T1_MM: float = 14.42
 #: Where the jaw leaves the body on a straight clip, measured along its axis.
 #: The bent variants sit further out (2.50 mm at 0° and 90°, up to 3.95 mm at
 #: 15°, because the knee takes up room), and the offset is constant per angle but
 #: not across angles — so `jaw_root_offset` derives it from the mesh instead of
 #: assuming this value. Kept as the documented straight-clip figure.
 JAW_ROOT_Z_MM: float = 2.50
-#: Body envelope, used to tell jaw points from body points.
+#: Body envelope of the first drawing (T2–T4). The redrawn T1 measures
+#: X ±2.35, Y ±5.00, Z down to -12.92.
 BODY_X = (-1.80, 1.80)
 BODY_Z_MIN = -11.80
 
-#: Jaw lengths that exist as drawn CAD. Anything else is a stretch of these.
+#: Jaw lengths that exist as drawn CAD in the first drawing (T2, T3, T4).
+#: Anything else is a stretch of these. Ask `stock_jaw_mm(shape)` rather than
+#: reading this: the straight series has its own sizes.
 STOCK_JAW_MM: tuple[int, ...] = (7, 10, 13, 16, 19, 22)
+#: The redrawn T1 (double spring, 14-12-2026).
+STOCK_JAW_T1_MM: tuple[int, ...] = (8, 10, 12, 14, 16, 18, 20)
 
 # ── Closing force ──────────────────────────────────────────────────────────── #
 # Not characterised yet: the manufacturer has given a design band, not a value.
@@ -132,6 +149,39 @@ def force_statement(target_g: float) -> dict:
 
 #: The four drawn series and what each one is.
 STRAIGHT, CURVED, ANGLED, FENESTRATED = "straight", "curved", "angled", "fenestrated"
+
+
+def stock_jaw_mm(shape: str = STRAIGHT) -> tuple[int, ...]:
+    """The drawn jaw sizes of the series that carries `shape`.
+
+    One list for the whole family stopped being true when T1 was redrawn: a
+    straight 13 mm is now a stretch, a straight 12 mm is drawn, and the curved
+    series still draws 13 and not 12. Asking by shape is what keeps «talla
+    dibujada» honest in the order, the report and the custom-jaw offer.
+    """
+    return STOCK_JAW_T1_MM if shape == STRAIGHT else STOCK_JAW_MM
+
+
+def stock_steps_label(shape: str = STRAIGHT) -> str:
+    """«8–20 mm en pasos de 2», for the notes that explain a stretched jaw."""
+    sizes = stock_jaw_mm(shape)
+    step = sizes[1] - sizes[0] if len(sizes) > 1 else 0
+    return f"{min(sizes)}–{max(sizes)} mm en pasos de {step}"
+
+
+def drawn_jaw_range_mm() -> tuple[float, float]:
+    """The shortest and longest jaw drawn in ANY series.
+
+    What an order is checked against before anything is stretched: beyond this
+    no series has a drawing to stretch from.
+    """
+    every = STOCK_JAW_MM + STOCK_JAW_T1_MM
+    return float(min(every)), float(max(every))
+
+
+def body_length_for(series: str) -> float:
+    """Measured body length (spring + grip) of a series."""
+    return BODY_LENGTH_T1_MM if series.upper() == "T1" else BODY_LENGTH_MM
 
 #: Window diameters drawn for the fenestrated series, in millimetres.
 STOCK_WINDOW_MM: tuple[int, ...] = (3, 5, 7)
@@ -195,8 +245,13 @@ class NavarroVariant:
         `jaw + 2.50` for a straight clip, so the window costs `window + 2.00`.
         """
         if self.shape == FENESTRATED:
-            return self.jaw_mm + BODY_LENGTH_MM + self.window_mm + 2.0
-        return self.jaw_mm + BODY_LENGTH_MM
+            return self.jaw_mm + self.body_length_mm + self.window_mm + 2.0
+        return self.jaw_mm + self.body_length_mm
+
+    @property
+    def body_length_mm(self) -> float:
+        """The body this design is drawn on: the redrawn T1 has its own."""
+        return body_length_for(self.series)
 
     @property
     def can_resize(self) -> bool:
@@ -229,12 +284,22 @@ _NAME_RE = re.compile(
     r"\s*\(\s*(\d+)\s*(?:[x×]\s*(\d+)\s*)?mm\s*\)",
     re.I,
 )
+#: The redrawn T1, named as the designer exports it:
+#: `NAVARRO_T1_RESORTE X2_8mm`. Only the straight series is drawn this way so
+#: far; a series that needs an angle or a window in its name is not read from
+#: this pattern until one arrives and its name can be checked.
+_NAME_V2_RE = re.compile(r"NAVARRO_(T1)_RESORTE\s*X2_(\d+)\s*mm", re.I)
 
 _KIND_SHAPE = {"straight": STRAIGHT, "curved": CURVED,
                "angled": ANGLED, "fenestrated": FENESTRATED}
 
 
 def _parse(path: Path) -> NavarroVariant | None:
+    v2 = _NAME_V2_RE.search(path.name)
+    if v2:
+        series, jaw = v2.groups()
+        return NavarroVariant(series=series.upper(), angle_deg=0.0,
+                              jaw_mm=int(jaw), path=path, shape=STRAIGHT)
     m = _NAME_RE.search(path.name)
     if not m:
         return None
@@ -743,6 +808,27 @@ def mesh_for_id(cid: str):
     return mesh
 
 
+def spec_for_id(cid: str):
+    """The `ClipSpec` behind ANY NAVARRO id, drawn or stretched. None if not ours.
+
+    The catalogue lists the drawn sizes only, so a stretched jaw placed in the
+    plan (`navarro:t1:0:13.0` once T1 was redrawn in even sizes) had no spec, and
+    the pressure field came back with no criteria at all for a piece the
+    selector itself had offered.
+    """
+    parsed = parse_clip_id(cid)
+    if parsed is None:
+        return None
+    series, angle, jaw, window = parsed
+    src = nearest_variant(angle, jaw, shape=SERIES_SHAPE.get(series, STRAIGHT),
+                          window_mm=window)
+    if src is None:
+        return None
+    if not src.can_resize:
+        return to_spec(src)
+    return to_spec(src, jaw)
+
+
 def to_spec(variant: NavarroVariant, jaw_mm: float | None = None):
     """A `ClipSpec` the selector can score.
 
@@ -767,7 +853,7 @@ def to_spec(variant: NavarroVariant, jaw_mm: float | None = None):
         # Measured across the jaw at its root: 2.37 mm thick, 4.4 mm deep.
         blade_width_mm=2.37,
         blade_height_mm=4.40,
-        spring_length_mm=BODY_LENGTH_MM,
+        spring_length_mm=variant.body_length_mm,
         closing_force_g=CLOSING_FORCE_MIN_G,
         manufacturer=MANUFACTURER,
         # The drawn window, so the selector can check it against the branch the

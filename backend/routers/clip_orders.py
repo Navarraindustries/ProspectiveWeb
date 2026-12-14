@@ -306,7 +306,7 @@ def _ordered_piece(case, advised_spec, *, angle_deg: float, jaw_mm: float,
             f"La serie curva no se estira: se pidieron {cifra(jaw_mm)} mm y se fabrica "
             f"la talla dibujada de {src.jaw_mm} mm.")
         jaw_mm = float(src.jaw_mm)
-    elif store.outside_drawn_range(jaw_mm):
+    elif store.outside_drawn_range(jaw_mm, shape):
         notes.append(
             f"La mordaza de {cifra(jaw_mm)} mm queda FUERA del rango dibujado: el perfil "
             f"se extiende más allá de cualquier talla diseñada, no se interpola entre "
@@ -595,8 +595,8 @@ async def prefill(session_id: str, user: CurrentUser, db: Db,
                                            placed_navarro_id)
     from services.clip_animation import MAX_TIP_OPENING_MM
     from services.navarro import (CLOSING_FORCE_MAX_G, CLOSING_FORCE_MIN_G,
-                                  STOCK_JAW_MM, STOCK_WINDOW_MM, force_statement,
-                                  list_variants)
+                                  STOCK_WINDOW_MM, force_statement,
+                                  list_variants, stock_jaw_mm)
 
     if not session_exists(session_id):
         raise HTTPException(status_code=404, detail=f"Sesión '{session_id}' no encontrada: puede haber caducado; vuelve a cargar el estudio")
@@ -608,7 +608,10 @@ async def prefill(session_id: str, user: CurrentUser, db: Db,
 
     jaw = piece.navarro_jaw_mm or spec.blade_length_mm
     fuerza = force_statement(spec.closing_force_g)
-    neighbours = sorted(STOCK_JAW_MM, key=lambda s: abs(s - jaw))[1:3]
+    # Las tallas de SU serie: la recta se redibujó en 8–20 mm de 2 en 2 y las
+    # demás siguen en 7–22 de 3 en 3.
+    stock = stock_jaw_mm(piece.navarro_shape or "straight")
+    neighbours = sorted(stock, key=lambda s: abs(s - jaw))[1:3]
     # Una sola regla con el informe (F1-215): aquí solo el borde contaba como
     # marcado, así que un punto puesto a mano salía «estimado» en el pedido y
     # «marcado» en el PDF, y además se proponían tallas contiguas (F1-216).
@@ -634,7 +637,8 @@ async def prefill(session_id: str, user: CurrentUser, db: Db,
         drawn_angles_deg=sorted({v.angle_deg for v in list_variants()
                                  if v.shape == "angled"}),
         is_drawn_size=piece.navarro_is_drawn_size,
-        outside_drawn_range=store.outside_drawn_range(jaw),
+        outside_drawn_range=store.outside_drawn_range(
+            jaw, piece.navarro_shape or "straight"),
         commercial_name=piece.commercial_name,
         neck_mm=case.neck_mm, neck_source=case.neck_source,
         dome_height_mm=case.dome_height_mm, max_diameter_mm=case.max_diameter_mm,
@@ -649,7 +653,7 @@ async def prefill(session_id: str, user: CurrentUser, db: Db,
             f"El cuello está {procedencia}, así que la talla elegida es la más "
             "fiable que puede darse; las contiguas son opcionales."
         ),
-        stock_sizes_mm=list(STOCK_JAW_MM),
+        stock_sizes_mm=list(stock),
         force_band_g=[CLOSING_FORCE_MIN_G, CLOSING_FORCE_MAX_G],
         force_target_g=fuerza["target_g"],
         force_statement=fuerza["text"],

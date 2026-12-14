@@ -1709,6 +1709,11 @@ def clip_field(session_id: str, req: ClipPlanRequest) -> ClipFieldResult:
             tuple(pl.normal) if pl.normal else (0.0, 0.0, 1.0), pl.rotation_deg)
         world = devices.apply_transform(local, t)
         spec = index.get(pl.clip_id)
+        if spec is None and pl.clip_id.startswith("navarro:"):
+            # Una mordaza estirada no está en el catálogo (solo las tallas
+            # dibujadas), pero es una pieza de la familia con su ficha.
+            from services.navarro import spec_for_id
+            spec = spec_for_id(pl.clip_id)
         if spec is None:
             sin_ficha = True
             # Sin ficha: la hoja se mide en la malla LOCAL (la caja de mundo de un clip

@@ -410,7 +410,10 @@ class TestLaRuta:
         # y está centrada en el origen.
         cuerpo = _lado_del_mango(sid, "navarro:t1:0:10.0", normal, b["rotation_deg"],
                                  lambda P: np.abs(P[:, 0]) > 6.0)
-        assert _angulo(_en_plano(cuerpo, normal), _en_plano(hacia, normal)) < 1.0
+        # 2°, no 1°: se mide el centro de los puntos del cuerpo, y el de la T1 de
+        # resorte doble no es simétrico (la cola del muelle sale hacia un lado),
+        # así que ese centro cae 1,5° fuera del eje que se alinea.
+        assert _angulo(_en_plano(cuerpo, normal), _en_plano(hacia, normal)) < 2.0
         assert b["residual_deg"] == pytest.approx(_angulo(_en_plano(hacia, normal), hacia), abs=0.5)
 
     @_sin_familia

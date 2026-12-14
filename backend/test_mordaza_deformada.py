@@ -175,9 +175,11 @@ class TestLoQueSeMandaFabricar:
         if not list_variants():
             pytest.skip("no hay familia NAVARRO instalada")
 
-        cj = suggest_custom_jaw(_case(5.0), None)
-        assert cj is not None, "la talla de 7 mm no cierra un cuello de 7,5"
-        assert cj.jaw_mm >= required_jaw_mm(5.0)
+        # Con la T1 redibujada (8–20 de 2 en 2), un cuello de 5,8 mm pide 8,7 mm
+        # y la talla más próxima es 8: cerca, y corta.
+        cj = suggest_custom_jaw(_case(5.8), None)
+        assert cj is not None, "la talla de 8 mm no cierra un cuello que pide 8,7"
+        assert cj.jaw_mm >= required_jaw_mm(5.8)
         assert cj.nearest_drawn_mm < cj.jaw_mm
 
 

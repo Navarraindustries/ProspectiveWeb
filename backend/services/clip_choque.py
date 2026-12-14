@@ -201,13 +201,21 @@ class Tramo:
     contactos: int
 
 
+#: Un hueco sin contacto más corto que esto no separa dos cruces: es el mismo
+#: vaso visto a través de una ventana del clip. El cuerpo de la T1 de resorte
+#: doble tiene huecos entre las espiras en su plano medio, y un vaso que lo
+#: atraviesa salía como tres choques de 2 mm de separación en vez de uno.
+HUECO_QUE_NO_SEPARA_MM: float = 3.0
+
+
 def tramos_con_choque(golpes: list[tuple[float, int]], paso: float = PASO_MM) -> list[Tramo]:
     """Junta las muestras con contacto en tramos seguidos (mm desde el inicio)."""
     tramos: list[Tramo] = []
+    junta = max(paso * 1.5, HUECO_QUE_NO_SEPARA_MM)
     for mm, n in golpes:
         if n <= 0:
             continue
-        if tramos and mm - tramos[-1].hasta_mm <= paso * 1.5:
+        if tramos and mm - tramos[-1].hasta_mm <= junta:
             t = tramos[-1]
             tramos[-1] = Tramo(t.desde_mm, mm, max(t.contactos, n))
         else:

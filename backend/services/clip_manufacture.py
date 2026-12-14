@@ -206,8 +206,8 @@ def perfect_from_id(clip_id: str, spec: ManufactureSpec) -> PerfectClip | None:
 
 def resolve_perfect_clip(case: ClipCase, spec: ManufactureSpec) -> PerfectClip:
     """Turn a specification into something that can actually be obtained."""
-    from services.navarro import (STOCK_JAW_MM, navarro_shape_for,
-                                  nearest_variant)
+    from services.navarro import (navarro_shape_for, nearest_variant,
+                                  stock_steps_label)
 
     shapes = family_shapes()
     notes: list[str] = []
@@ -232,7 +232,7 @@ def resolve_perfect_clip(case: ClipCase, spec: ManufactureSpec) -> PerfectClip:
             elif not drawn:
                 notes.append(
                     f"La mordaza de {cifra(jaw)} mm no es una talla dibujada "
-                    f"({min(STOCK_JAW_MM)}–{max(STOCK_JAW_MM)} mm en pasos de 3): se mecaniza "
+                    f"({stock_steps_label(src.shape)}): se mecaniza "
                     f"a partir del diseño de {src.jaw_mm} mm, estirando SOLO la mordaza."
                 )
             if src.window_mm and abs(src.window_mm - spec.fenestration_mm) > 1e-6:

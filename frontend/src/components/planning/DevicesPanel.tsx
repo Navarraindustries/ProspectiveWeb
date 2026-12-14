@@ -957,20 +957,6 @@ function ClipsTab() {
                           if (clipGizmoKey !== null && clipGizmoKey !== c.key) setClipGizmoKey(null);
                         }}
                         style={{ all: "unset", cursor: "pointer", fontSize: 12, fontWeight: 600, color: "var(--foreground)", flex: 1 }}>#{i + 1} · {c.name}</button>
-                      <button type="button" aria-pressed={c.key === clipGizmoKey}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setSelectedClipKey(c.key);
-                          setClipGizmoKey(c.key === clipGizmoKey ? null : c.key);
-                        }}
-                        title={c.key === clipGizmoKey
-                          ? "Quitar las asas: el ratón vuelve a mover solo la cámara"
-                          : "Poner en el 3D las asas para mover, girar o inclinar este clip"}
-                        style={{ background: "transparent", border: "none", cursor: "pointer", fontSize: 12, padding: 2,
-                          color: c.key === clipGizmoKey ? "var(--primary)" : "var(--muted-foreground)",
-                          fontWeight: c.key === clipGizmoKey ? 600 : undefined }}>
-                        {c.key === clipGizmoKey ? "✓ Mover en 3D" : "Mover en 3D"}
-                      </button>
                       <button type="button" aria-expanded={fineOpen.has(c.key)}
                         onClick={() => setFineOpen((cur) => {
                           const next = new Set(cur);
@@ -987,6 +973,25 @@ function ClipsTab() {
                         y solo con Entrada y Diana marcadas: sin trayectoria el
                         componente no pinta nada. El giro entra por el mismo
                         camino que teclear «Rot°». */}
+                    {/* Las asas del 3D, a petición: sin pulsar aquí el ratón solo
+                        mueve la cámara y un clic al acercarse no toca el clip. */}
+                    <div style={{ marginTop: 8 }}>
+                      <Button
+                        size="sm" variant={c.key === clipGizmoKey ? "default" : "outline"}
+                        aria-pressed={c.key === clipGizmoKey}
+                        title={c.key === clipGizmoKey
+                          ? "Quitar las asas: el ratón vuelve a mover solo la cámara"
+                          : "Poner en el 3D las asas para mover, girar o inclinar este clip"}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setSelectedClipKey(c.key);
+                          setClipGizmoKey(c.key === clipGizmoKey ? null : c.key);
+                        }}
+                        leadingIcon={<Icon name="CLIP_PLACE" size={13} />}
+                      >
+                        {c.key === clipGizmoKey ? "Mover en 3D · asas puestas" : "Mover en 3D"}
+                      </Button>
+                    </div>
                     {c.key === activeKey && (
                       <AlinearConAbordaje clip={c} onGiro={(deg) => updateClip(c.key, { rotation_deg: deg })} />
                     )}

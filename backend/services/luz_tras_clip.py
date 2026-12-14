@@ -38,6 +38,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 import vtk
+from vtk.util.numpy_support import vtk_to_numpy
 
 logger = logging.getLogger(__name__)
 
@@ -122,6 +123,24 @@ class Mordaza:
         return self._huella(x, y, z) & encima
 
 
+def _canto_inferior_de_las_hojas(local: vtk.vtkPolyData, x0: float, x1: float) -> float:
+    """El punto más bajo (z local) de la malla DENTRO del largo de la mordaza.
+
+    El canto de las hojas, no el de la pieza: el cuerpo de un NAVARRO queda
+    detrás de la mordaza y puede ser más grueso que ella. En la T1 de resorte
+    doble el cuerpo baja 2,35 mm y las hojas 1,18; medido en toda la pieza, el
+    clip se colocaba 1 mm fuera del plano del cuello. Sin puntos en ese tramo
+    (una malla rara) se queda el de la pieza entera.
+    """
+    pts = vtk_to_numpy(local.GetPoints().GetData()) if local.GetNumberOfPoints() else None
+    if pts is None:
+        return float(local.GetBounds()[4])
+    en_la_mordaza = pts[(pts[:, 0] >= x0) & (pts[:, 0] <= x1)]
+    if len(en_la_mordaza) == 0:
+        return float(local.GetBounds()[4])
+    return float(en_la_mordaza[:, 2].min())
+
+
 def mordaza_de(posicion, normal, giro_deg: float, local: vtk.vtkPolyData,
                cuello_mm: float, fenestracion_mm: float = 0.0,
                largo_hoja_mm: float = 0.0, alto_hoja_mm: float = 0.0) -> Mordaza:
@@ -143,7 +162,9 @@ def mordaza_de(posicion, normal, giro_deg: float, local: vtk.vtkPolyData,
         x0, x1 = -largo_hoja_mm / 2.0, largo_hoja_mm / 2.0
     else:
         x0, x1 = float(b[0]), float(b[1])
-    z_min = max(float(b[4]), -alto_hoja_mm / 2.0) if alto_hoja_mm > 0 else float(b[4])
+    z_min = _canto_inferior_de_las_hojas(local, x0, x1) if largo_hoja_mm > 0 else float(b[4])
+    if alto_hoja_mm > 0:
+        z_min = max(z_min, -alto_hoja_mm / 2.0)
     ventana_x = x0 + fenestracion_mm / 2.0 if fenestracion_mm > 0 else None   # nace junto a la bisagra
     return Mordaza(mundo_a_local=np.linalg.inv(m), x0=x0, x1=x1,
                    medio_y=float(cuello_mm) / 2.0 + MARGEN_APERTURA_MM, z_min=z_min,

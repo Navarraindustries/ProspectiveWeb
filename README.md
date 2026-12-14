@@ -2591,9 +2591,14 @@ that has not been measured on a real spring.
 ### Moving the clip in the 3D view
 
 In Dispositivos, with the Clips tab open, the 3D scene mounted and no rehearsal
-loaded, the clip carries three handles drawn on top of the meshes (they come
+loaded, a clip carries three handles drawn on top of the meshes (they come
 back on «Salir del ensayo»); the Coils and Stents tabs hide them, since only the
-Clips tab re-places the set after a move. The green sphere moves it in the neck
+Clips tab re-places the set after a move. **The handles are off until asked
+for:** «Mover en 3D» on a row of «Clips colocados» puts them on that clip, a
+second press takes them off, and choosing another row takes them off too. They
+used to sit on the last clip by default, and since they are drawn on top and
+the ring surrounds the clip, a click-and-drag meant to bring the camera closer
+grabbed a handle and moved or turned the clip. The green sphere moves it in the neck
 plane, or along its normal with Shift; either way a single drag moves it at most
 50 mm. When the neck plane is seen almost edge-on (the view ray within about 6°
 of the plane) the in-plane move holds the pose instead of throwing the clip;
@@ -2606,7 +2611,7 @@ the cell. The camera keeps orbiting when the press lands off the handles. Each
 row of «Clips colocados» shows X, Y, Z, Rot°, Azimut° and Elevación°: the fields
 follow a drag live, typing in them re-places and tilts the clip the same way
 (Elevación is clamped to 60°), and a click on the row's title selects that clip
-for the handles.
+for editing.
 
 While the clip moves, the baked clip mesh follows it through a delta matrix
 (planned pose to current pose), the heat map dims and its card reads
@@ -2810,10 +2815,19 @@ tip to the top of the head and the length of the tube, up to the first abrupt
 step in width. A file that does not follow the convention is listed with the
 reason and its mesh is not served. The chosen model and its roll about the axis
 are saved with the plan, and the PDF sheet names them while the model is still
-in the catalogue. **They do not enter the measurement**: clearance and crossed
-vessels are still those of the cylinder, a cylinder as wide as the tip, and the
-model widens towards the head, which is not measured. Changing only the model
-or the roll keeps the measurement already made and counts as a new revision.
+in the catalogue. **The model sets the width of the measurement, nothing
+else**: clearance and crossed vessels are those of a round cylinder as wide as
+the major axis of the model's measured tip (the server reads it from the model,
+not from the «Ø interior» and «Pared» fields), and the model widens towards the
+head, which is not measured. Until 14-12-2026 the cylinder was the typed one
+(15,5 mm outside by default) whatever the model: right for the 13 × 8 tips
+(15,7 × 10,3 mm), 3,8 mm too narrow for the 15 × 10 ones (19,1–19,6 × 14,0–14,3
+mm), whose clearance came out up to 1,9 mm optimistic. A model whose tip could
+not be measured falls back to the typed cylinder. Changing the roll, or the
+model for one with the same tip width, keeps the measurement already made and
+counts as a new revision; a model with another tip width is measured again. The
+PDF sheet then reads «Ø de la medida … ancho mayor de la punta del modelo»
+instead of the typed interior, wall and exterior.
 
 **Choosing the model and its roll.** When the catalogue is not empty the panel
 shows «Modelo»: «Genérico» plus the models, with a file that does not follow
@@ -2845,11 +2859,11 @@ comparing the marked depth (A to B) with the tube length of the model:
 «Profundidad 73,3 mm: este tubo mide 70 mm, se queda 3,3 mm corto», or
 «alcanza, sobran 6,7 mm». It is a subtraction, not a check that the port fits.
 A fixed note under it says what the paragraph above says: the measurement uses
-a cylinder as wide as the tip, and the model widens towards the head, which is
-not measured. The cylinder is still the one of the «Ø interior» and «Pared»
-fields, which choosing a model does not change. Changing only the model or the
-roll saves the plan after the same pause as any other change and leaves the
-figures on screen, since the cylinder has not changed. A saved model that the
+a cylinder as wide as the major axis of the model's tip, and the model widens
+towards the head, which is not measured; next to the fields, «→ se mide con la
+punta del modelo: Ø …» replaces «→ Ø exterior …». Changing only the roll saves
+the plan after the same pause as any other change and leaves the figures on
+screen. A saved model that the
 catalogue does not serve (removed, no longer valid, or a server without the
 models folder) is drawn as the generic cylinder and the panel says so in one
 line; the plan keeps naming it until another model is chosen, so opening the
@@ -2895,8 +2909,9 @@ the same, and that save proposes a bone-derived dock again. Loading another
 series drops both, since A and B meant nothing on the other image.
 
 Limits. It is **not a device and not a drawing to manufacture from**, and it is
-not clinically validated. The port that is measured is a generic round
-cylinder, also when a model is drawn in its place. Crossings are
+not clinically validated. The port that is measured is a round cylinder: the
+typed one, or one as wide as the model's tip when a model is drawn in its
+place; the oval of the tip and the wider head are not measured. Crossings are
 detected from the mesh vertices, so a vessel thinner than the mesh triangles
 can go undetected, which is why the mesh resolution is shown with the figure.
 A crossing whose calibre comes out below half that resolution is a mesh fragment,

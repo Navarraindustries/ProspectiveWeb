@@ -40,13 +40,18 @@ class PlanPuerto:
     origen_acople: str = "manual"              # "manual" | "hueso"
     diametro_interior_mm: float = 13.5
     pared_mm: float = 1.0
+    # El ancho mayor de la punta del modelo elegido, si lo hay y está medido.
+    # Con él se mide: la pieza que entra es esa, no el cilindro tecleado. Los
+    # 15 × 10 tienen la punta de unos 19,3 mm y el cilindro por defecto es de
+    # 15,5: la distancia a los vasos salía hasta 1,9 mm más holgada.
+    diametro_exterior_modelo_mm: float | None = None
 
 
 @dataclass(frozen=True)
 class MedidasPuerto:
     profundidad_mm: float                 # |B − A|
     acople_a_boca_mm: float | None        # profundidad + distancia; None sin acople
-    diametro_exterior_mm: float           # interior + 2 × pared
+    diametro_exterior_mm: float           # el de la punta del modelo, o interior + 2 × pared
     eje: Punto                            # unitario, de A a B
     c: Punto | None                       # A − eje × distancia
     inicio: Punto                         # C si hay acople, A si no
@@ -93,7 +98,9 @@ def medir(plan: PlanPuerto) -> MedidasPuerto:
     return MedidasPuerto(
         profundidad_mm=profundidad,
         acople_a_boca_mm=acople_a_boca,
-        diametro_exterior_mm=plan.diametro_interior_mm + 2 * plan.pared_mm,
+        diametro_exterior_mm=(plan.diametro_exterior_modelo_mm
+                              if plan.diametro_exterior_modelo_mm is not None
+                              else plan.diametro_interior_mm + 2 * plan.pared_mm),
         eje=eje,
         c=c,
         inicio=inicio,

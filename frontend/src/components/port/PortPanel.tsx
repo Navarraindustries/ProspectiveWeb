@@ -51,9 +51,15 @@ export const SIN_MALLA_TEXTO =
 /** Junto a una distancia propuesta (diseño 5.3): no se lee igual que una tecleada. */
 export const DESDE_HUESO_TEXTO = "estimado sobre el hueso de la TC";
 
-/** Con un modelo elegido: lo que se ve es la pieza, lo que se mide sigue siendo el cilindro. */
+/** Con un modelo elegido: se mide con un cilindro del ancho mayor de su punta
+ *  (el servidor lo toma del modelo, no de los campos). Antes se medía con el
+ *  diámetro tecleado, y en los modelos de punta ancha la distancia a los vasos
+ *  salía más holgada de lo que deja la pieza. */
 export const MEDIDA_DEL_CILINDRO_TEXTO =
-  "La medida usa un cilindro del ancho de la punta; el modelo se ensancha hacia el cabezal y eso no se mide";
+  "La medida usa un cilindro del ancho mayor de la punta del modelo; el modelo se ensancha hacia el cabezal y eso no se mide";
+/** Un modelo cuya punta no se pudo medir: entonces sí manda el cilindro de los campos. */
+export const MEDIDA_SIN_PUNTA_TEXTO =
+  "La punta de este modelo no se pudo medir: la medida usa el cilindro de los campos de arriba";
 
 /** Clasificación medida de la distancia a los vasos, no un veredicto. */
 const ESTADO_TEXTO: Record<string, string> = {
@@ -478,6 +484,8 @@ export function PortPanel() {
   const hayAlgo = !!puerto.a || !!puerto.b || !!puertoEstado?.plan;
   // El modelo que se pinta: el del plan, si el catálogo puede servirlo.
   const modelo = modeloElegido(modelosPuerto, puerto.modeloId);
+  // Con un modelo de punta medida se mide con su ancho mayor (routers/puerto.py).
+  const puntaDelModelo = modelo?.tip_outer_mm?.[0] ?? null;
   // El plan nombra uno que este catálogo no tiene (o cuyo fichero ya no vale):
   // se pinta el genérico y se dice. El plan no se toca: en un servidor sin la
   // carpeta de modelos, abrir el panel no debe borrar la pieza elegida en otro.
@@ -544,7 +552,9 @@ export function PortPanel() {
                  value={texto.pared} onChange={(e) => alGrosor(e.target.value)} style={campo(invalidos.pared)} />
           mm
         </label>
-        {!hayInvalido && <span style={{ ...mono, color: "var(--muted-foreground)" }}>→ Ø exterior {cifra(exterior)} mm</span>}
+        {!hayInvalido && (puntaDelModelo !== null
+          ? <span style={{ ...mono, color: "var(--muted-foreground)" }}>→ se mide con la punta del modelo: Ø {cifra(puntaDelModelo)} mm</span>
+          : <span style={{ ...mono, color: "var(--muted-foreground)" }}>→ Ø exterior {cifra(exterior)} mm</span>)}
       </div>
       {hayInvalido && (
         <div style={{ fontSize: 12, color: "var(--destructive)", lineHeight: 1.5 }}>
@@ -584,7 +594,9 @@ export function PortPanel() {
         </div>
       )}
       {alcance && <div style={{ fontSize: 12, lineHeight: 1.5 }}>{alcance}</div>}
-      {modelo && <div style={{ fontSize: 11, color: "var(--muted-foreground)", lineHeight: 1.5 }}>{MEDIDA_DEL_CILINDRO_TEXTO}</div>}
+      {modelo && <div style={{ fontSize: 11, color: "var(--muted-foreground)", lineHeight: 1.5 }}>
+        {puntaDelModelo !== null ? MEDIDA_DEL_CILINDRO_TEXTO : MEDIDA_SIN_PUNTA_TEXTO}
+      </div>}
       {errorVigente && (
         <div role="alert" style={{ fontSize: 12, color: "var(--destructive)", lineHeight: 1.5 }}>{errorVigente}</div>
       )}

@@ -16,7 +16,7 @@ import type { AnnotationPlane, ArteriaControl } from "../api/types";
 import { labelAnchor, labelFor, shapesForSlice, type Box } from "./annotationOverlay";
 import type { BarridoMalla, CameraController, CameraState, CameraView, Handle, HandleDragEvent, MeshFocus, MeshLabel, MeshLayer, MeshMarker, MeshLine, MeshTrazo, PartsHandle, SlicePlanesProp } from "./MeshView";
 import { slicePlaneSpecs, SLICES3D_MESH_OPACITY } from "./slicePlanes";
-import { beginDrag, clipHandles, dragPose, gizmoReadout, gizmoVisible, type DragStart } from "./clipGizmo";
+import { beginDrag, clipConAsas, clipHandles, dragPose, gizmoReadout, gizmoVisible, type DragStart } from "./clipGizmo";
 import { poseDelta } from "./clipPose";
 import { clipNormal, fieldColoursOnScreen, isStale, neckAxis, neckPlacement } from "../components/planning/placedClips";
 import { MprViewLegacy as MprView } from "./MprViewLegacy";
@@ -324,7 +324,7 @@ export function ViewerWorkspace({ step }: { step: string }) {
     volumeMode, volumePreset, setVolumePreset, freePlane, setFreePlane, clipMode, cutFaceVisible, volumeWindows,
     slices3dMeshVisible, setSlices3dMeshVisible, cine, setCine, focusedPane, setFocusedPane,
     imagingStudyId, setCaptureCase, setViewerRecording, setCaseVideo, aneurysmSite, comparacion, setComparacion,
-    placedClips, setPlacedClips, plannedClips, fieldClips, fieldMeshOnScreen, setFieldMeshShown, setFieldMeshUrl, clipsTabActive, selectedClipKey,
+    placedClips, setPlacedClips, plannedClips, fieldClips, fieldMeshOnScreen, setFieldMeshShown, setFieldMeshUrl, clipsTabActive, selectedClipKey, clipGizmoKey,
     centerline, obliqueWalk, setObliqueWalk, setVolumeReady, recorridoVaso, setRecorridoVaso, caseLabel, segmentando,
     pickMiss, setPickMiss,
   } = usePlanning();
@@ -949,12 +949,14 @@ export function ViewerWorkspace({ step }: { step: string }) {
 
   // ── El manipulador del clip ─────────────────────────────────────────── #
   //
-  // El clip que manejan las asas es el elegido en la lista de Dispositivos o,
-  // si no hay ninguno, el último colocado. No se elige pinchando el cuerpo del
-  // clip: el picking de MeshView solo actúa con un modo de pinchado activo.
+  // El clip elegido en la lista de Dispositivos o, si no hay ninguno, el último
+  // colocado. Las ASAS, en cambio, solo las lleva el que se pidió con «Mover en
+  // el 3D» (clipConAsas): puestas por defecto, un clic con arrastre para acercar
+  // la cámara cogía un asa y movía o giraba el clip sin querer.
   const selectedClip = placedClips.find((c) => c.key === selectedClipKey) ?? placedClips.at(-1) ?? null;
-  const selectedClipRef = useRef(selectedClip);
-  selectedClipRef.current = selectedClip;
+  const gizmoClip = clipConAsas(placedClips, clipGizmoKey);
+  const gizmoClipRef = useRef(gizmoClip);
+  gizmoClipRef.current = gizmoClip;
   const morphometryRef = useRef(morphometry);
   morphometryRef.current = morphometry;
   // La lista ya no es la que se coció en las mallas: el clip se está moviendo
@@ -981,11 +983,11 @@ export function ViewerWorkspace({ step }: { step: string }) {
   // Sin ensayo, y solo con la pestaña de clips montada (ver gizmoVisible).
   // Con los dispositivos escondidos, las asas del clip no tienen clip al que agarrarse.
   const gizmoOn = !controlOn && ver("dispositivos") && gizmoVisible({
-    sceneHasMesh, step, clipsTabActive, hasClips: !!selectedClip, rehearsing: !!clipRehearsal,
+    sceneHasMesh, step, clipsTabActive, hasClips: !!gizmoClip, rehearsing: !!clipRehearsal,
   });
   const clipGizmoHandles = useMemo(
-    () => (gizmoOn && selectedClip ? clipHandles(selectedClip, clipNormal(morphometry, selectedClip)) : []),
-    [gizmoOn, selectedClip, morphometry],
+    () => (gizmoOn && gizmoClip ? clipHandles(gizmoClip, clipNormal(morphometry, gizmoClip)) : []),
+    [gizmoOn, gizmoClip, morphometry],
   );
   // La malla del clip sigue al arrastre sin esperar al servidor: la malla
   // cocida con la pose del plan, movida por la diferencia entre esa pose y la
@@ -993,12 +995,14 @@ export function ViewerWorkspace({ step }: { step: string }) {
   // se va (la malla nueva ya viene en su sitio); MeshView conserva la matriz
   // vieja hasta que esa malla nueva termina de cargar (ver layerMatrix).
   const clipsMatrix = useMemo(() => {
-    if (clipRehearsal || !clipsStale || !plannedClips || !selectedClip) return undefined;
-    const planned = plannedClips.find((c) => c.key === selectedClip.key);
+    // El que se arrastra con las asas o, sin asas, el que se edita en números.
+    const moviendo = gizmoClip ?? selectedClip;
+    if (clipRehearsal || !clipsStale || !plannedClips || !moviendo) return undefined;
+    const planned = plannedClips.find((c) => c.key === moviendo.key);
     if (!planned) return undefined;   // un clip recién añadido no está en la malla
     const poseOf = (c: PlacedClip) => ({ position: c.position, normal: clipNormal(morphometry, c), rotationDeg: c.rotation_deg });
-    return poseDelta(poseOf(planned), poseOf(selectedClip));
-  }, [clipRehearsal, clipsStale, plannedClips, selectedClip, morphometry]);
+    return poseDelta(poseOf(planned), poseOf(moviendo));
+  }, [clipRehearsal, clipsStale, plannedClips, selectedClip, gizmoClip, morphometry]);
 
   // Lo que se ve al empezar a arrastrar: Escape vuelve a ello. El gesto entero
   // se calcula desde esta foto (DragStart), no desde la pose que va cambiando.
@@ -1013,7 +1017,7 @@ export function ViewerWorkspace({ step }: { step: string }) {
     if (!e.id.startsWith("clip:")) return;
     const replace = (pose: PlacedClip) => setPlacedClips((p) => p.map((c) => (c.key === pose.key ? pose : c)));
     if (e.phase === "start") {
-      const clip = selectedClipRef.current;
+      const clip = gizmoClipRef.current;
       if (!clip) return;
       const m = morphometryRef.current;
       clipDragRef.current = {
@@ -1039,7 +1043,7 @@ export function ViewerWorkspace({ step }: { step: string }) {
   // inclinar. El giro se respeta: es una decisión aparte de dónde va.
   const onHandleDoubleClick = useCallback((id: string) => {
     if (id !== "clip:move") return;
-    const clip = selectedClipRef.current;
+    const clip = gizmoClipRef.current;
     if (!clip) return;
     const { position } = neckPlacement(morphometryRef.current, clip.bladeDropMm ?? 0);
     setPlacedClips((p) => p.map((c) => (c.key === clip.key ? { ...c, position, azimuthDeg: 0, elevationDeg: 0 } : c)));
@@ -2911,7 +2915,7 @@ export function ViewerWorkspace({ step }: { step: string }) {
       tl.push(`VISTA PREVIA · CAPTURA [${Math.round(previewBand[0])}${u}, ${Math.round(previewBand[1])}${u}]`);
     }
     if (meshScene && segPreview) tl.push("PULSA «SEGMENTAR» PARA LA MALLA FINAL");
-    if (isMesh && gizmoOn && selectedClip) tl.push(gizmoReadout(selectedClip));
+    if (isMesh && gizmoOn && gizmoClip) tl.push(gizmoReadout(gizmoClip));
 
     // Leyendas de la escena 3D: cada línea lleva la muestra del color con que
     // la escena dibuja lo que nombra; sin ella, «Ø CUELLO» no dice cuál de los

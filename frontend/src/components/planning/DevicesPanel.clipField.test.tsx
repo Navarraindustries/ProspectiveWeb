@@ -178,7 +178,7 @@ describe("DevicesPanel · campo del clip", () => {
     expect(api.planClips).toHaveBeenCalledTimes(1);
   });
 
-  it("la fila elegida es el clip de las asas: por defecto el último, y un clic elige otro", async () => {
+  it("la fila elegida es la que se edita: por defecto el último, y un clic elige otro", async () => {
     render(<PlanningProvider><Seed><DevicesPanel onNext={() => {}} /></Seed></PlanningProvider>);
     const addBtn = () => screen.getByRole("button", { name: /Añadir al plan y colocar/ });
     await waitFor(() => expect(addBtn()).not.toBeDisabled());
@@ -188,6 +188,24 @@ describe("DevicesPanel · campo del clip", () => {
     expect(rows().map((b) => b.getAttribute("aria-pressed"))).toEqual(["false", "true"]);
     fireEvent.click(rows()[0]);
     expect(rows().map((b) => b.getAttribute("aria-pressed"))).toEqual(["true", "false"]);
+  });
+
+  it("las asas del 3D no se ponen solas: «Mover en 3D» las pone y las quita, y elegir otra fila las quita", async () => {
+    render(<PlanningProvider><Seed><DevicesPanel onNext={() => {}} /></Seed></PlanningProvider>);
+    const addBtn = () => screen.getByRole("button", { name: /Añadir al plan y colocar/ });
+    await waitFor(() => expect(addBtn()).not.toBeDisabled());
+    fireEvent.click(addBtn());
+    fireEvent.click(screen.getByRole("button", { name: "Añadir otro clip (montaje de varios)" }));
+    const mover = () => screen.getAllByRole("button", { name: /Mover en 3D/ });
+    const pulsados = () => mover().map((b) => b.getAttribute("aria-pressed"));
+    expect(pulsados()).toEqual(["false", "false"]);           // recién colocados, sin asas
+    fireEvent.click(mover()[0]);
+    expect(pulsados()).toEqual(["true", "false"]);
+    fireEvent.click(mover()[0]);
+    expect(pulsados()).toEqual(["false", "false"]);           // otra vez: fuera
+    fireEvent.click(mover()[0]);
+    fireEvent.click(screen.getAllByRole("button", { name: /^#\d · / })[1]);
+    expect(pulsados()).toEqual(["false", "false"]);           // elegir otro clip las quita
   });
 
   it("mover el clip vuelve a pedir el campo tras 250 ms, no en cada tecla", async () => {

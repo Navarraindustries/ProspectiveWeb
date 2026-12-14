@@ -117,11 +117,28 @@ def _pos(p) -> Position3D:
     return Position3D(x=p[0], y=p[1], z=p[2])
 
 
+def _diametro_del_modelo(req: PortPlanRequest) -> float | None:
+    """El ancho mayor de la punta del modelo elegido, o None para medir con el cilindro.
+
+    None también si el modelo ya no está en la carpeta, no cumple la convención
+    o no se pudo medir su punta: entonces se mide con el diámetro tecleado,
+    como sin modelo.
+    """
+    if not req.model_id:
+        return None
+    from services import puerto_modelos
+    modelo = puerto_modelos.buscar(req.model_id)
+    if modelo is None or not modelo.valido or not modelo.punta_exterior_mm:
+        return None
+    return float(modelo.punta_exterior_mm[0])
+
+
 def _plan_puerto(req: PortPlanRequest) -> PlanPuerto:
     return PlanPuerto(
         a=(req.a.x, req.a.y, req.a.z), b=(req.b.x, req.b.y, req.b.z),
         distancia_acople_mm=req.dock_distance_mm, origen_acople=req.dock_source,
         diametro_interior_mm=req.inner_diameter_mm, pared_mm=req.wall_mm,
+        diametro_exterior_modelo_mm=_diametro_del_modelo(req),
     )
 
 
@@ -269,7 +286,8 @@ def _otra_serie(session_id: str, serie: str | None) -> bool:
 def _se_mide_lo_mismo(guardado: PortPlanRequest, req: PortPlanRequest) -> bool:
     """¿Los dos planes dan la misma medida? Es decir: mismos A, B, acople y diámetros.
 
-    El modelo y el giro no entran: la medida es la del cilindro. Con el acople
+    El giro no entra, y el modelo solo por el ancho de su punta, que es con lo
+    que se mide: pasar a un modelo de otra punta vuelve a medir. Con el acople
     sobre el hueso la distancia la pone el servidor en cada guardado, y la que
     trae la petición no cuenta (el navegador la manda vacía).
     """
@@ -278,7 +296,8 @@ def _se_mide_lo_mismo(guardado: PortPlanRequest, req: PortPlanRequest) -> bool:
     campos = ["a", "b", "inner_diameter_mm", "wall_mm"]
     if req.dock_source == "manual":
         campos.append("dock_distance_mm")
-    return all(getattr(guardado, c) == getattr(req, c) for c in campos)
+    return (all(getattr(guardado, c) == getattr(req, c) for c in campos)
+            and _diametro_del_modelo(guardado) == _diametro_del_modelo(req))
 
 
 def _guardar_sin_medir(session_id: str, req: PortPlanRequest, turno: int) -> PortState | None:

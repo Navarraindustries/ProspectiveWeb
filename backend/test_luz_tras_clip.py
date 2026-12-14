@@ -191,8 +191,11 @@ def test_la_boca_del_aneurisma_no_cuenta_como_arteria():
 def test_la_caida_de_la_hoja_sale_de_la_geometria_real_y_la_da_el_catalogo():
     from routers.clips import _caida_hoja_mm
     # La ficha dice 4,4 mm de alto para los dos, pero el T3 angulado sube al doblarse.
-    # La T1 de resorte doble es más gruesa que la primera (±2,35 frente a ±1,80).
-    assert abs(_caida_hoja_mm("navarro:t1:0:8.0") - 2.2) < 0.05
+    # Se mide en las HOJAS, no en la pieza: el cuerpo de la T1 de resorte doble
+    # baja ±2,35 mm y sus hojas solo 1,18. Medida en la pieza, la caída salía 2,2
+    # (el tope de la ficha) y el clip quedaba 1 mm fuera del plano del cuello: en
+    # el 013 la extensión de las hojas daba 76,9 % con el cuello cubierto entero.
+    assert abs(_caida_hoja_mm("navarro:t1:0:8.0") - 1.18) < 0.05
     assert abs(_caida_hoja_mm("navarro:t3:15:7.0") - 1.19) < 0.05
     libreria = {c["id"]: c for c in client.get("/api/clips").json()}
     assert abs(libreria["navarro:t3:15:7.0"]["blade_drop_mm"] - 1.19) < 0.05

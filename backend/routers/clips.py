@@ -1814,9 +1814,10 @@ def clip_field(session_id: str, req: ClipPlanRequest) -> ClipFieldResult:
 def _caida_de(cid: str, meshes_dir) -> float:
     """Cuánto baja el canto inferior de la hoja desde el centro de la mordaza (mm).
 
-    De la geometría real, acotada por la ficha (services/luz_tras_clip.mordaza_de):
-    la ficha de un NAVARRO dice 4,4 mm de alto, pero el T1 recto baja 1,8 mm y el
-    T3 angulado, cuya hoja sube al doblarse, solo 1,19. La colocación por defecto,
+    De la geometría real de las HOJAS, acotada por la ficha
+    (services/luz_tras_clip.mordaza_de): la ficha de un NAVARRO dice 4,4 mm de
+    alto, pero las hojas de la T1 recta bajan 1,18 mm (su cuerpo, 2,35) y las del
+    T3 angulado, que sube al doblarse, 1,19. La colocación por defecto,
     la oclusión y la luz tras el clip usan esta misma cifra.
     """
     from services.luz_tras_clip import mordaza_de

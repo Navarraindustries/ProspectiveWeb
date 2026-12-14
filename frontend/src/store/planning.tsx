@@ -258,6 +258,9 @@ interface PlanningState {
   clipsTabActive: boolean;
   setClipsTabActive: (v: boolean) => void;
   selectedClipKey: number | null;
+  /** El clip que lleva las asas del 3D, o null: sin pedirlo ninguno las tiene
+   *  (ver clipConAsas). Lo enciende y lo apaga «Mover en el 3D». */
+  clipGizmoKey: number | null;
   /** Índice del fotograma del saco constreñido que toca enseñar, o null para el
    *  saco sin deformar. Lo escribe el ensayo en cada cuadro y lo lee el visor:
    *  la deformación es geometría calculada en el backend, no una matriz que la
@@ -548,6 +551,7 @@ interface PlanningState {
   setPlacedClips: (u: PlacedClip[] | ((p: PlacedClip[]) => PlacedClip[])) => void;
   setPlannedClips: (p: PlacedClip[] | null) => void;
   setSelectedClipKey: (k: number | null) => void;
+  setClipGizmoKey: (k: number | null) => void;
   /** Handle the viewer publishes for moving the rehearsal's parts, and the
    *  panel consumes to drive the motion. Imperative on purpose: a matrix per
    *  frame through React would re-render the workspace 60 times a second. */
@@ -800,6 +804,7 @@ export function PlanningProvider({ children }: { children: ReactNode }) {
   const [placedClips, _setPlacedClips] = useState<PlacedClip[]>([]);
   const [plannedClips, setPlannedClips] = useState<PlacedClip[] | null>(null);
   const [selectedClipKey, setSelectedClipKey] = useState<number | null>(null);
+  const [clipGizmoKey, setClipGizmoKey] = useState<number | null>(null);
   // Cualquier escritura pasa por el tope de inclinación: el campo numérico, el
   // manipulador y lo que venga después escriben ángulos, y solo aquí se acotan.
   const setPlacedClips = useCallback((u: PlacedClip[] | ((p: PlacedClip[]) => PlacedClip[])) => {
@@ -995,6 +1000,7 @@ export function PlanningProvider({ children }: { children: ReactNode }) {
       setPlannedClips(null);
       setClipPlan(null);
       setSelectedClipKey(null);
+      setClipGizmoKey(null);
     }
     setDirty(true);
   };
@@ -1038,6 +1044,7 @@ export function PlanningProvider({ children }: { children: ReactNode }) {
     setPlannedClips(null);
     setClipPlan(null);
     setSelectedClipKey(null);
+    setClipGizmoKey(null);
     _setPerforators([]);
     setPerforatorZones(null);
     setVisiblePerforators([]);
@@ -1096,6 +1103,7 @@ export function PlanningProvider({ children }: { children: ReactNode }) {
     setPlannedClips(null);
     setClipPlan(null);
     setSelectedClipKey(null);
+    setClipGizmoKey(null);
     _setPerforators([]);
     setPerforatorZones(null);
     setVisiblePerforators([]);
@@ -1186,14 +1194,14 @@ export function PlanningProvider({ children }: { children: ReactNode }) {
         patient, caseId, caseLabel, imagingStudyId, sessionId, urgencia, urgenciaAbiertaEn, urgenciaRef, marcarUrgencia, desmarcarUrgencia, series, previewBand, previewMeshUrl, segmentation, candidates, rejectedCandidates, allCandidates, iaDeteccion, setIaDeteccion,
         selectedCandidate, morphoInvalidatedNotice, morphometry, aneurysmSite, setAneurysmSite, treatment, deviceMeshes,
         centerlineMesh, centerline, setCenterline, obliqueWalk, setObliqueWalk, recorridoVaso, setRecorridoVaso, segmentando, setSegmentando, centerlineArcMm, stentMap, setStentMap, mprWl, restoreWl, takeRestoredWl, pickMode, clSource, clTarget, stentSac, neckOrigin, neckDome,
-        annotations, annotationDraft, selectedAnnotation, annotationsSync, annotationsFlushRef, annotationsLoadedRef, annotationsLoadState, noteFocusRequest, neckRim, scissorsPoints, scissorsPreview, scissorsKeepSide, perforators, visiblePerforators, perforatorZones, clipRehearsal, clipField, showClipField, placedClips, plannedClips, clipPlan, setClipPlan, fieldClips, fieldMeshOnScreen, clipsTabActive, selectedClipKey, clipParts, sacFrame, setSacFrame, cropCenter, lesionMark, setLesionMark, followup, setFollowup, erasePick, boxCut, setBoxCut, cropRadius, cropInvert, trajEntry, trajTarget, puerto, setPuerto, puertoEstado, setPuertoEstado, modelosPuerto, setModelosPuerto, modeloPuertoEnEscena, avisarModeloPuertoEnEscena, trajSaved, setTrajSaved: setTrajSavedConCambios, trajectorySavedAt, setTrajectorySavedAt, pickMiss, setPickMiss, reportUrls, setReportUrls, morphoOverlay, showRejectedIn3d, captureViewport, captureCase, setCaptureCase, viewerRecording, setViewerRecording, caseVideo, setCaseVideo, videoEnCurso, setVideoEnCurso, comparacion, setComparacion, clipSelection, setClipSelection, refrescoDispositivos, subirRefrescoDispositivos, cambiosEstrategia, contarCambioEstrategia, cambiosWeb, contarCambioWeb, centerOnLesion, verPorElEje, sceneFramer, dirty,
+        annotations, annotationDraft, selectedAnnotation, annotationsSync, annotationsFlushRef, annotationsLoadedRef, annotationsLoadState, noteFocusRequest, neckRim, scissorsPoints, scissorsPreview, scissorsKeepSide, perforators, visiblePerforators, perforatorZones, clipRehearsal, clipField, showClipField, placedClips, plannedClips, clipPlan, setClipPlan, fieldClips, fieldMeshOnScreen, clipsTabActive, selectedClipKey, clipGizmoKey, clipParts, sacFrame, setSacFrame, cropCenter, lesionMark, setLesionMark, followup, setFollowup, erasePick, boxCut, setBoxCut, cropRadius, cropInvert, trajEntry, trajTarget, puerto, setPuerto, puertoEstado, setPuertoEstado, modelosPuerto, setModelosPuerto, modeloPuertoEnEscena, avisarModeloPuertoEnEscena, trajSaved, setTrajSaved: setTrajSavedConCambios, trajectorySavedAt, setTrajectorySavedAt, pickMiss, setPickMiss, reportUrls, setReportUrls, morphoOverlay, showRejectedIn3d, captureViewport, captureCase, setCaptureCase, viewerRecording, setViewerRecording, caseVideo, setCaseVideo, videoEnCurso, setVideoEnCurso, comparacion, setComparacion, clipSelection, setClipSelection, refrescoDispositivos, subirRefrescoDispositivos, cambiosEstrategia, contarCambioEstrategia, cambiosWeb, contarCambioWeb, centerOnLesion, verPorElEje, sceneFramer, dirty,
         viewerLayout, syncViews, orientationManual, mipMode, mipSlabMm, mipPlane, volumeMode, volumePreset, volumeVersion, volumeReady, setVolumeReady,
         freePlane, clipMode, cutFaceVisible, slices3dMeshVisible, volumeWindows, mipWindow, mipLocal, cine, focusedPane,
         setPatient, setCase, setImagingStudyId, setSession, setSeries, seriesList, setSeriesList, setPreviewBand, setPreviewMeshUrl, setSegmentation,
         setCandidates, setRejectedCandidates, setSelectedCandidate, setMorphometry, setTreatment, treatmentInputs, setTreatmentInputs,
         setMorphoInvalidatedNotice, clearMorphometry,
         setDeviceMesh, clearDeviceMeshes, restoreDeviceMesh, setCenterlineMesh, setCenterlineArcMm, setMprWl,
-        setPickMode, setClSource, setClTarget, setStentSac, setNeckRim, setScissorsPoints, setScissorsPreview, setScissorsKeepSide, setPerforators, togglePerforator, setVisiblePerforators, setClipRehearsal, setClipField, setShowClipField, setFieldMeshShown, setFieldMeshUrl, setClipsTabActive, setPlacedClips, setPlannedClips, setSelectedClipKey, registerClipParts,
+        setPickMode, setClSource, setClTarget, setStentSac, setNeckRim, setScissorsPoints, setScissorsPreview, setScissorsKeepSide, setPerforators, togglePerforator, setVisiblePerforators, setClipRehearsal, setClipField, setShowClipField, setFieldMeshShown, setFieldMeshUrl, setClipsTabActive, setPlacedClips, setPlannedClips, setSelectedClipKey, setClipGizmoKey, registerClipParts,
         setNeckOrigin, setNeckDome, bifPuntos, bifResultado, control, setControl, propio, setPropio, setBifPunto, setBifPuntos, setBifResultado,
         setAnnotations, setAnnotationDraft, setSelectedAnnotation, setAnnotationsSync, setAnnotationsLoaded, setAnnotationsLoadState, clearAnnotations, setNoteFocusRequest, setCropCenter, setErasePick, setCropRadius, setCropInvert, setTrajEntry, setTrajTarget, setMorphoOverlay, setShowRejectedIn3d,
         setCaptureViewport, setCenterOnLesion, setVerPorElEje, vistaTubo, setVistaTubo, puedeVerPorElTubo, setPuedeVerPorElTubo, profundidadPuerto, setProfundidadPuerto, registerSceneFramer, markSaved, marcarCambios, registerSaver, saveNow,

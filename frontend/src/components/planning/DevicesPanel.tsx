@@ -381,10 +381,11 @@ function ClipsTab() {
     sessionId, caseId, morphometry, setDeviceMesh,
     clipField, setClipField, showClipField, setShowClipField,
     placedClips: placed, setPlacedClips: setPlaced, plannedClips, setPlannedClips,
-    fieldClips, fieldMeshOnScreen, selectedClipKey, setSelectedClipKey, setClipsTabActive,
+    fieldClips, fieldMeshOnScreen, selectedClipKey, setSelectedClipKey, clipGizmoKey, setClipGizmoKey, setClipsTabActive,
     clipPlan: plan, setClipPlan: setPlan, trajectorySavedAt, epocaActual, setClipSelection,
   } = usePlanning();
-  // El que maneja el asa del 3D: el elegido en la lista o, si no hay, el último.
+  // El que se edita: el elegido en la lista o, si no hay, el último. Las asas
+  // del 3D son otra cosa: solo las lleva el que se pide con «Mover en 3D».
   const activeKey = placed.some((c) => c.key === selectedClipKey) ? selectedClipKey : placed.at(-1)?.key ?? null;
   const clearer = useClearDevice("clips");
   // F1-22: «Limpiar clips colocados» se llevaba la pose, la verificación, la
@@ -938,16 +939,38 @@ function ClipsTab() {
               </ConfirmDialog>
               <SectionLabel>Clips colocados ({placed.length})</SectionLabel>
               <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 6 }}>
-                {/* La fila elegida es el clip que mueven las asas del 3D. Tocar
-                    cualquier parte de la fila (también sus números) la elige:
-                    se edita el clip que se está mirando. */}
+                {/* La fila elegida es el clip que se edita. Tocar cualquier parte
+                    de la fila (también sus números) la elige. Las asas del 3D
+                    no van con ella: se ponen con «Mover en 3D», y elegir otro
+                    clip las quita, para que no se quede manejando el de antes. */}
                 {placed.map((c, i) => (
-                  <Card key={c.key} onClick={() => setSelectedClipKey(c.key)}
+                  <Card key={c.key} onClick={() => {
+                    setSelectedClipKey(c.key);
+                    if (clipGizmoKey !== null && clipGizmoKey !== c.key) setClipGizmoKey(null);
+                  }}
                     style={{ padding: "10px 12px", cursor: "pointer", ...(c.key === activeKey ? { borderColor: "var(--primary)", boxShadow: "0 0 0 1px var(--primary)" } : null) }}>
                     <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                      <button type="button" aria-pressed={c.key === activeKey} title="Manejar este clip en el 3D"
-                        onClick={(e) => { e.stopPropagation(); setSelectedClipKey(c.key); }}
+                      <button type="button" aria-pressed={c.key === activeKey} title="Elegir este clip para editarlo"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setSelectedClipKey(c.key);
+                          if (clipGizmoKey !== null && clipGizmoKey !== c.key) setClipGizmoKey(null);
+                        }}
                         style={{ all: "unset", cursor: "pointer", fontSize: 12, fontWeight: 600, color: "var(--foreground)", flex: 1 }}>#{i + 1} · {c.name}</button>
+                      <button type="button" aria-pressed={c.key === clipGizmoKey}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setSelectedClipKey(c.key);
+                          setClipGizmoKey(c.key === clipGizmoKey ? null : c.key);
+                        }}
+                        title={c.key === clipGizmoKey
+                          ? "Quitar las asas: el ratón vuelve a mover solo la cámara"
+                          : "Poner en el 3D las asas para mover, girar o inclinar este clip"}
+                        style={{ background: "transparent", border: "none", cursor: "pointer", fontSize: 12, padding: 2,
+                          color: c.key === clipGizmoKey ? "var(--primary)" : "var(--muted-foreground)",
+                          fontWeight: c.key === clipGizmoKey ? 600 : undefined }}>
+                        {c.key === clipGizmoKey ? "✓ Mover en 3D" : "Mover en 3D"}
+                      </button>
                       <button type="button" aria-expanded={fineOpen.has(c.key)}
                         onClick={() => setFineOpen((cur) => {
                           const next = new Set(cur);

@@ -126,6 +126,7 @@ def datos_de_ficha(session_id: str, revision: int, plan, medidas, vasos,
         "diametro_interior_mm": plan.diametro_interior_mm,
         "pared_mm": plan.pared_mm,
         "diametro_exterior_mm": medidas.diametro_exterior_mm,
+        "medido_con_el_modelo": plan.diametro_exterior_modelo_mm is not None,
         "vasos": vasos,
         "modelo": f"{modelo} · giro {_grados(giro_deg)}" if modelo else None,
         "nombre_modelo": modelo or None,
@@ -260,12 +261,17 @@ def render_ficha(datos: dict, salida: Path) -> Path:
                ["Acople a boca (C a B)",
                 f"{_n(datos['acople_a_boca_mm'])} mm" if datos["acople_a_boca_mm"] is not None
                 else SIN_ACOPLE],
-               ["Ø interior", f"{_n(datos['diametro_interior_mm'])} mm"],
-               ["Pared", f"{_n(datos['pared_mm'])} mm"],
-               ["Ø exterior", f"{_n(datos['diametro_exterior_mm'])} mm"]]
+               ]
+    if datos.get("medido_con_el_modelo"):
+        # Con un modelo se mide con su punta: el interior y la pared tecleados
+        # no son los de la pieza, y ponerlos junto a ese Ø no cuadraría.
+        medidas.append(["Ø de la medida",
+                         f"{_n(datos['diametro_exterior_mm'])} mm, ancho mayor de la punta del modelo"])
+    else:
+        medidas += [["Ø interior", f"{_n(datos['diametro_interior_mm'])} mm"],
+                    ["Pared", f"{_n(datos['pared_mm'])} mm"],
+                    ["Ø exterior", f"{_n(datos['diametro_exterior_mm'])} mm"]]
     if datos.get("modelo"):
-        # Una fila más de la misma tabla, la última: las de arriba son la
-        # medida, que es la del cilindro, y el modelo no la cambia.
         medidas.append(["Modelo", datos["modelo"]])
     story += [Paragraph("Medidas", st["h"]), _table(medidas, [70 * mm, 100 * mm])]
 

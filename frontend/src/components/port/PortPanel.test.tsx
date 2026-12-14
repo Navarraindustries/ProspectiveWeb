@@ -1047,7 +1047,7 @@ const selector = () => screen.getByRole("combobox", { name: "Modelo del puerto" 
 const giro = () => screen.getByRole("slider", { name: "Giro del modelo (°)" });
 const sinGiro = () => expect(screen.queryByRole("slider", { name: "Giro del modelo (°)" })).toBeNull();
 const elegir = (id: string) => fireEvent.change(selector(), { target: { value: id } });
-const NOTA_MEDIDA = "La medida usa un cilindro del ancho de la punta; el modelo se ensancha hacia el cabezal y eso no se mide";
+const NOTA_MEDIDA = "La medida usa un cilindro del ancho mayor de la punta del modelo; el modelo se ensancha hacia el cabezal y eso no se mide";
 
 /** El panel con A y B (A→B = 42 mm), su medida ya hecha y el catálogo cargado. */
 async function conCatalogo() {
@@ -1211,7 +1211,17 @@ describe("PortPanel: modelo y giro", () => {
     expect(visto!.dirty).toBe(true);
   });
 
-  it("dice si el tubo del modelo alcanza la profundidad marcada, y que la medida sigue siendo la del cilindro", async () => {
+  it("con un modelo se mide con el ancho de su punta, y lo dice en vez del Ø del cilindro tecleado", async () => {
+    await conCatalogo();
+    expect(screen.getByText(/→ Ø exterior/)).toBeInTheDocument();
+    elegir("tubo-50");                                   // punta de 15,6 × 10,6 mm
+    expect(screen.queryByText(/→ Ø exterior/)).toBeNull();
+    expect(screen.getByText(/→ se mide con la punta del modelo: Ø\s*15,6\s*mm/)).toBeInTheDocument();
+    elegir("");
+    expect(screen.getByText(/→ Ø exterior/)).toBeInTheDocument();
+  });
+
+  it("dice si el tubo del modelo alcanza la profundidad marcada, y con qué cilindro se mide", async () => {
     await conCatalogo();   // A→B = 42 mm
     expect(screen.queryByText(/este tubo mide/)).toBeNull();
     expect(screen.queryByText(NOTA_MEDIDA)).toBeNull();

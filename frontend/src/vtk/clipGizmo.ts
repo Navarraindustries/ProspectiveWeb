@@ -63,6 +63,14 @@ export function gizmoVisible(g: {
   return g.sceneHasMesh && g.step === "devices" && g.clipsTabActive && g.hasClips && !g.rehearsing;
 }
 
+/** El clip que lleva las asas: el que se pidió con «Mover en el 3D», o
+ *  ninguno. Antes las llevaba siempre el último colocado, y como se dibujan por
+ *  encima de la malla y el anillo de giro rodea el clip, un clic con arrastre
+ *  para acercar la cámara cogía un asa y movía o giraba el clip sin querer. */
+export function clipConAsas<T extends { key: number }>(placed: readonly T[], key: number | null): T | null {
+  return key === null ? null : placed.find((c) => c.key === key) ?? null;
+}
+
 export function clipHandles(clip: PlacedClip, normal: Vec3): Handle[] {
   const p = clip.position;
   return [

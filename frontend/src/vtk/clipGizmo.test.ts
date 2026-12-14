@@ -1,6 +1,6 @@
 // frontend/src/vtk/clipGizmo.test.ts
 import { describe, expect, it } from "vitest";
-import { beginDrag, clipHandles, dragPose, gizmoReadout, gizmoVisible } from "./clipGizmo";
+import { beginDrag, clipConAsas, clipHandles, dragPose, gizmoReadout, gizmoVisible } from "./clipGizmo";
 const cam = { position: [0, 0, 100] as [number, number, number], focalPoint: [0, 0, 0] as [number, number, number], viewUp: [0, 1, 0] as [number, number, number], parallel: true, parallelScale: 10, viewAngleDeg: 30 };
 const vp = { width: 200, height: 100 };
 const clip = { key: 1, clip_id: "c", name: "C", position: [0, 0, 0] as [number, number, number], rotation_deg: 0, azimuthDeg: 0, elevationDeg: 0 };
@@ -100,5 +100,18 @@ describe("gizmoVisible", () => {
     expect(gizmoVisible({ ...on, step: "morphometry" })).toBe(false);
     expect(gizmoVisible({ ...on, hasClips: false })).toBe(false);
     expect(gizmoVisible({ ...on, rehearsing: true })).toBe(false);
+  });
+});
+
+describe("clipConAsas", () => {
+  const a = { ...clip, key: 1 }, b = { ...clip, key: 2 };
+  it("sin pedirlo ningún clip tiene asas: un clic al acercarse no lo mueve", () => {
+    expect(clipConAsas([a, b], null)).toBeNull();
+  });
+  it("con «Mover en el 3D» las tiene el clip pedido, no el último", () => {
+    expect(clipConAsas([a, b], 1)).toBe(a);
+  });
+  it("si ese clip se quita, las asas se van con él", () => {
+    expect(clipConAsas([b], 1)).toBeNull();
   });
 });

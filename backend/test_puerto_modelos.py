@@ -397,3 +397,51 @@ class TestFichaConModelo:
         sid = create_session()
         client.post(f"/api/port/{sid}", json=self.PLAN)
         assert "Modelo" not in self._texto(sid)
+
+
+class TestLaMedidaUsaLaPuntaDelModelo:
+    """Con un modelo elegido, el cilindro de la medida es el de su punta.
+
+    Medía con el diámetro tecleado (15,5 mm exterior por defecto) aunque la
+    pieza dibujada fuera otra: los modelos 15 × 10 tienen la punta de unos
+    19,3 × 14,1 mm, y la distancia a los vasos salía hasta 1,9 mm más holgada
+    de lo que deja la pieza de verdad.
+    """
+
+    PLAN = {"a": {"x": 0, "y": 0, "z": 42}, "b": {"x": 0, "y": 0, "z": 0}}
+
+    def test_mide_con_el_ancho_mayor_de_la_punta(self, carpeta):
+        fabricar_stl(carpeta / "Tubo_15X10X30_Ancho.stl", escala=1.3)
+        (m,) = _lista()
+        ancho = m["tip_outer_mm"][0]
+        assert ancho > 18.0
+        sid = create_session()
+        r = client.post(f"/api/port/{sid}", json={**self.PLAN, "model_id": m["id"]})
+        assert r.status_code == 200, r.text
+        assert r.json()["result"]["outer_diameter_mm"] == pytest.approx(ancho)
+
+    def test_sin_modelo_o_con_uno_que_no_esta_mide_el_cilindro(self, carpeta):
+        sid = create_session()
+        r = client.post(f"/api/port/{sid}", json=self.PLAN)
+        assert r.json()["result"]["outer_diameter_mm"] == pytest.approx(15.5)
+        r = client.post(f"/api/port/{sid}", json={**self.PLAN, "model_id": "se-fue"})
+        assert r.json()["result"]["outer_diameter_mm"] == pytest.approx(15.5)
+
+    def test_elegir_un_modelo_de_otra_punta_vuelve_a_medir(self, carpeta):
+        fabricar_stl(carpeta / "Tubo_15X10X30_Ancho.stl", escala=1.3)
+        (m,) = _lista()
+        sid = create_session()
+        antes = client.post(f"/api/port/{sid}", json=self.PLAN).json()["result"]
+        despues = client.post(f"/api/port/{sid}", json={**self.PLAN, "model_id": m["id"]}).json()["result"]
+        assert despues["outer_diameter_mm"] != pytest.approx(antes["outer_diameter_mm"])
+
+    def test_la_ficha_dice_con_que_se_midio(self, carpeta):
+        import pymupdf
+        fabricar_stl(carpeta / "Tubo_15X10X30_Ancho.stl", escala=1.3)
+        (m,) = _lista()
+        sid = create_session()
+        client.post(f"/api/port/{sid}", json={**self.PLAN, "dock_distance_mm": 18, "model_id": m["id"]})
+        r = client.get(f"/api/port/{sid}/ficha")
+        texto = " ".join(" ".join(p.get_text() for p in pymupdf.open(stream=r.content, filetype="pdf")).split())
+        assert "ancho mayor de la punta del modelo" in texto
+        assert "Ø interior" not in texto

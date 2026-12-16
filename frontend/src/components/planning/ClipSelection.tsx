@@ -97,16 +97,19 @@ function CandidateCard({
           <button
             type="button" aria-expanded={open}
             onClick={(e) => { e.stopPropagation(); onToggle(); }}
-            style={{ all: "unset", cursor: "pointer", display: "flex", alignItems: "baseline", gap: 6, fontSize: 13, fontWeight: 600, color: "var(--foreground)", flex: 1, minWidth: 0 }}
+            style={{ all: "unset", cursor: "pointer", display: "flex", alignItems: "baseline", gap: 6, fontSize: 13, fontWeight: 600, color: "var(--foreground)", flex: 1 }}
           >
             <span aria-hidden style={{ fontSize: 12, color: "var(--muted-foreground)", width: 10 }}>{open ? "▾" : "▸"}</span>
             <span>{cand.clip_name}</span>
           </button>
         ) : (
-          <div style={{ fontSize: 13, fontWeight: 600, color: "var(--foreground)", flex: 1, minWidth: 0 }}>
+          <div style={{ fontSize: 13, fontWeight: 600, color: "var(--foreground)", flex: 1 }}>
             {cand.clip_name}
           </div>
         )}
+        {/* Sin minWidth: 0 en el nombre: con el panel estrecho se encogía por
+            debajo de «NAVARRO™» y las etiquetas se le montaban encima; así
+            bajan a la línea siguiente. */}
         {/* Que un clip se fabrique para el caso no lo hace peor, pero sí cambia
             la planificación: hay que contar con el plazo. Va junto al nombre,
             no escondido en los criterios. */}

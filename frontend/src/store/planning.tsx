@@ -2,6 +2,7 @@
    session id, DICOM series, thresholds, segmentation, detection, morphometry… */
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { animarLuz } from "../vtk/luzAnimada";
 import type { Dispatch, ReactNode, RefObject, SetStateAction } from "react";
 import type { PartsHandle } from "../vtk/MeshView";
 import type { FrameSource } from "../vtk/viewerRecorder";
@@ -62,6 +63,7 @@ import type {
   ClipSelectionResult,
   PortModelOut,
   PortState,
+  TumorOut,
   TrajectoryResult,
   VolumeMeta,
 } from "../api/types";
@@ -301,6 +303,16 @@ interface PlanningState {
   setPuerto: (p: PuertoLocal) => void;
   puertoEstado: PortState | null;
   setPuertoEstado: (s: PortState | null) => void;
+  /** El tumor marcado (DICOM SEG) llevado a la serie: lo carga el panel del
+   *  puerto y lo pinta el visor. null sin tumor. */
+  tumor: TumorOut | null;
+  setTumor: (t: TumorOut | null) => void;
+  /** La luz sobre el tumor: 0 blanca, 1 azul (fluorescencia), y lo de en medio
+   *  mientras cambia (luzAnimada.ts). Solo cuenta con tumor. */
+  luz: number;
+  /** Pasa a la luz azul (true) o a la blanca, poco a poco. Se resuelve al
+   *  llegar, o enseguida si otra llamada la interrumpe. */
+  encenderLuz: (azul: boolean) => Promise<void>;
   /** Puerto tubular: el catálogo de modelos del servidor (el mismo para todas
    *  las sesiones). null mientras no se ha pedido o si no se pudo pedir, y
    *  entonces el puerto es el genérico. Lo pide el panel al abrirse, y el visor
@@ -839,6 +851,16 @@ export function PlanningProvider({ children }: { children: ReactNode }) {
   const [trajTarget, setTrajTarget] = useState<Vec3 | null>(null);
   const [puerto, setPuerto] = useState<PuertoLocal>(PUERTO_VACIO);
   const [puertoEstado, setPuertoEstado] = useState<PortState | null>(null);
+  const [tumor, setTumor] = useState<TumorOut | null>(null);
+  const [luz, setLuz] = useState(0);
+  const luzAhora = useRef(0);
+  const pararLuz = useRef<{ parar: () => void; soltar: () => void } | null>(null);
+  const encenderLuz = useCallback((azul: boolean) => new Promise<void>((resolver) => {
+    if (pararLuz.current) { pararLuz.current.parar(); pararLuz.current.soltar(); }
+    const paso = (v: number) => { luzAhora.current = v; setLuz(v); };
+    const parar = animarLuz(luzAhora.current, azul ? 1 : 0, paso, () => { pararLuz.current = null; resolver(); });
+    pararLuz.current = { parar, soltar: resolver };
+  }), []);
   const [modelosPuerto, setModelosPuerto] = useState<PortModelOut[] | null>(null);
   const [modeloPuertoEnEscena, setModeloPuertoEnEscena] = useState(0);
   const avisarModeloPuertoEnEscena = useCallback(() => setModeloPuertoEnEscena((n) => n + 1), []);
@@ -1125,6 +1147,9 @@ export function PlanningProvider({ children }: { children: ReactNode }) {
   const olvidarPuerto = () => {
     setPuerto(PUERTO_VACIO);
     setPuertoEstado(null);
+    setTumor(null);
+    pararLuz.current?.parar(); pararLuz.current?.soltar(); pararLuz.current = null;
+    luzAhora.current = 0; setLuz(0);
     // Sin puerto no hay tubo por el que mirar, y la profundidad era de ese tubo.
     setVistaTubo(false);
     setProfundidadPuerto(0);
@@ -1194,7 +1219,7 @@ export function PlanningProvider({ children }: { children: ReactNode }) {
         patient, caseId, caseLabel, imagingStudyId, sessionId, urgencia, urgenciaAbiertaEn, urgenciaRef, marcarUrgencia, desmarcarUrgencia, series, previewBand, previewMeshUrl, segmentation, candidates, rejectedCandidates, allCandidates, iaDeteccion, setIaDeteccion,
         selectedCandidate, morphoInvalidatedNotice, morphometry, aneurysmSite, setAneurysmSite, treatment, deviceMeshes,
         centerlineMesh, centerline, setCenterline, obliqueWalk, setObliqueWalk, recorridoVaso, setRecorridoVaso, segmentando, setSegmentando, centerlineArcMm, stentMap, setStentMap, mprWl, restoreWl, takeRestoredWl, pickMode, clSource, clTarget, stentSac, neckOrigin, neckDome,
-        annotations, annotationDraft, selectedAnnotation, annotationsSync, annotationsFlushRef, annotationsLoadedRef, annotationsLoadState, noteFocusRequest, neckRim, scissorsPoints, scissorsPreview, scissorsKeepSide, perforators, visiblePerforators, perforatorZones, clipRehearsal, clipField, showClipField, placedClips, plannedClips, clipPlan, setClipPlan, fieldClips, fieldMeshOnScreen, clipsTabActive, selectedClipKey, clipGizmoKey, clipParts, sacFrame, setSacFrame, cropCenter, lesionMark, setLesionMark, followup, setFollowup, erasePick, boxCut, setBoxCut, cropRadius, cropInvert, trajEntry, trajTarget, puerto, setPuerto, puertoEstado, setPuertoEstado, modelosPuerto, setModelosPuerto, modeloPuertoEnEscena, avisarModeloPuertoEnEscena, trajSaved, setTrajSaved: setTrajSavedConCambios, trajectorySavedAt, setTrajectorySavedAt, pickMiss, setPickMiss, reportUrls, setReportUrls, morphoOverlay, showRejectedIn3d, captureViewport, captureCase, setCaptureCase, viewerRecording, setViewerRecording, caseVideo, setCaseVideo, videoEnCurso, setVideoEnCurso, comparacion, setComparacion, clipSelection, setClipSelection, refrescoDispositivos, subirRefrescoDispositivos, cambiosEstrategia, contarCambioEstrategia, cambiosWeb, contarCambioWeb, centerOnLesion, verPorElEje, sceneFramer, dirty,
+        annotations, annotationDraft, selectedAnnotation, annotationsSync, annotationsFlushRef, annotationsLoadedRef, annotationsLoadState, noteFocusRequest, neckRim, scissorsPoints, scissorsPreview, scissorsKeepSide, perforators, visiblePerforators, perforatorZones, clipRehearsal, clipField, showClipField, placedClips, plannedClips, clipPlan, setClipPlan, fieldClips, fieldMeshOnScreen, clipsTabActive, selectedClipKey, clipGizmoKey, clipParts, sacFrame, setSacFrame, cropCenter, lesionMark, setLesionMark, followup, setFollowup, erasePick, boxCut, setBoxCut, cropRadius, cropInvert, trajEntry, trajTarget, puerto, setPuerto, puertoEstado, setPuertoEstado, tumor, setTumor, luz, encenderLuz, modelosPuerto, setModelosPuerto, modeloPuertoEnEscena, avisarModeloPuertoEnEscena, trajSaved, setTrajSaved: setTrajSavedConCambios, trajectorySavedAt, setTrajectorySavedAt, pickMiss, setPickMiss, reportUrls, setReportUrls, morphoOverlay, showRejectedIn3d, captureViewport, captureCase, setCaptureCase, viewerRecording, setViewerRecording, caseVideo, setCaseVideo, videoEnCurso, setVideoEnCurso, comparacion, setComparacion, clipSelection, setClipSelection, refrescoDispositivos, subirRefrescoDispositivos, cambiosEstrategia, contarCambioEstrategia, cambiosWeb, contarCambioWeb, centerOnLesion, verPorElEje, sceneFramer, dirty,
         viewerLayout, syncViews, orientationManual, mipMode, mipSlabMm, mipPlane, volumeMode, volumePreset, volumeVersion, volumeReady, setVolumeReady,
         freePlane, clipMode, cutFaceVisible, slices3dMeshVisible, volumeWindows, mipWindow, mipLocal, cine, focusedPane,
         setPatient, setCase, setImagingStudyId, setSession, setSeries, seriesList, setSeriesList, setPreviewBand, setPreviewMeshUrl, setSegmentation,

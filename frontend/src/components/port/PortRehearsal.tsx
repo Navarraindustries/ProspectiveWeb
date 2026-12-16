@@ -28,6 +28,11 @@ import { Button } from "../Button";
 import { Card, SectionLabel } from "../PanelHead";
 import { Slider } from "../Slider";
 
+const esperar = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+/** Lo que explica el botón de la simulación (solo con tumor). */
+export const SIMULAR_TEXTO = "«Simular con luz azul»: la luz pasa de blanca a azul y brilla lo que capta contraste; luego entra la pieza y se mira por el tubo. Ilustrativo: no es la fluorescencia real.";
+
 /** Como el del clip: llega frenando en vez de pararse en seco. */
 const easeOut = (t: number) => 1 - Math.pow(1 - t, 3);
 
@@ -43,7 +48,13 @@ export function PortRehearsal({ a, b, giroGrados, modelo }: {
   giroGrados: number;
   modelo: PortModelOut;
 }) {
-  const { clipParts, vistaTubo, sessionId, modeloPuertoEnEscena } = usePlanning();
+  const { clipParts, vistaTubo, setVistaTubo, puedeVerPorElTubo, sessionId, modeloPuertoEnEscena, tumor, encenderLuz } = usePlanning();
+  // La simulación con luz azul (solo con tumor): la luz se enciende, el puerto
+  // entra y la cámara acaba mirando por el tubo. Cada una lleva su número;
+  // parar o salir lo sube y los pasos que queden de la anterior no siguen.
+  const [simulando, setSimulando] = useState<null | "luz" | "colocacion">(null);
+  const simulacion = useRef(0);
+  const alAcabar = useRef<(() => void) | null>(null);
   // Con qué puerto se preparó el ensayo que hay; null si no hay ninguno.
   const [preparado, setPreparado] = useState<string | null>(null);
   const [cambio, setCambio] = useState(false);
@@ -86,8 +97,10 @@ export function PortRehearsal({ a, b, giroGrados, modelo }: {
   const stop = useCallback(() => {
     if (raf.current !== null) cancelAnimationFrame(raf.current);
     raf.current = null;
+    alAcabar.current = null;
     setPlaying(false);
   }, []);
+  const cortarSimulacion = useCallback(() => { simulacion.current += 1; setSimulando(null); }, []);
 
   const play = (fromT: number) => {
     stop();
@@ -99,7 +112,10 @@ export function PortRehearsal({ a, b, giroGrados, modelo }: {
       poseRef.current(t);
       setProgress(t);
       if (t < 1) raf.current = requestAnimationFrame(tick);
-      else { raf.current = null; setPlaying(false); }
+      else {
+        raf.current = null; setPlaying(false);
+        const fin = alAcabar.current; alAcabar.current = null; fin?.();
+      }
     };
     raf.current = requestAnimationFrame(tick);
   };
@@ -124,7 +140,32 @@ export function PortRehearsal({ a, b, giroGrados, modelo }: {
   }, [preparado, ensayando, clave, stop]);
 
   // Plegar el panel o quitar el modelo no deja un bucle de animación vivo.
-  useEffect(() => () => { if (raf.current !== null) cancelAnimationFrame(raf.current); }, []);
+  useEffect(() => () => {
+    simulacion.current += 1;
+    if (raf.current !== null) cancelAnimationFrame(raf.current);
+  }, []);
+
+  /** La luz pasa a azul con la pieza fuera, entra la pieza y se mira por el tubo. */
+  const simular = async () => {
+    const mia = ++simulacion.current;
+    const sigue = () => simulacion.current === mia;
+    stop();
+    setCambio(false); setProgress(0); setPreparado(clave);
+    setSimulando("luz");
+    await encenderLuz(false);
+    await esperar(400);
+    if (!sigue()) return;
+    await encenderLuz(true);
+    await esperar(500);
+    if (!sigue()) return;
+    setSimulando("colocacion");
+    await new Promise<void>((resolver) => { play(0); alAcabar.current = resolver; });
+    if (!sigue()) return;
+    await esperar(700);
+    if (!sigue()) return;
+    setSimulando(null);
+    if (puedeVerPorElTubo) setVistaTubo(true);
+  };
 
   if (!ensayando) {
     const empezar = () => { setCambio(false); setProgress(0); setPreparado(clave); };
@@ -139,12 +180,25 @@ export function PortRehearsal({ a, b, giroGrados, modelo }: {
             El puerto cambió: el ensayo que había era el de antes. Prepáralo otra vez.
           </div>
         )}
+        {tumor && (
+          <div style={{ fontSize: 12, color: "var(--muted-foreground)", margin: "0 0 8px", lineHeight: 1.5 }}>
+            {SIMULAR_TEXTO}
+          </div>
+        )}
+        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
         <Button variant="outline" size="sm" disabled={!disponible} style={smallBtn} onClick={empezar}
                 title={disponible ? "La pieza recorre el eje del puerto hasta su sitio; no cambia el plan"
                   : vistaTubo ? "Dentro de la vista por el tubo la pieza no se pinta: sal de ella para ensayar"
-                  : "Hace falta la pieza en la escena 3D: la malla de vasos a la vista y el modelo ya cargado"}>
+                  : "Hace falta la pieza en la escena 3D: la malla de vasos o el tumor a la vista, y el modelo ya cargado"}>
           Ensayar colocación
         </Button>
+        {tumor && (
+          <Button variant="outline" size="sm" disabled={!disponible} style={smallBtn} onClick={() => void simular()}
+                  title="La luz pasa de blanca a azul, la pieza entra por el eje y la cámara acaba mirando por el tubo">
+            Simular con luz azul
+          </Button>
+        )}
+        </div>
       </div>
     );
   }
@@ -152,7 +206,8 @@ export function PortRehearsal({ a, b, giroGrados, modelo }: {
   const total = recorridoDeColocacionMm(a, b);
   const falta = (1 - easeOut(progress)) * total;
   const dentro = total - ANTES_DE_LA_ENTRADA_MM;
-  const fase = progress >= 1 ? "En su sitio: la punta en la boca (B)"
+  const fase = simulando === "luz" ? "Encendiendo la luz azul: el tejido se apaga y brilla lo que capta"
+    : progress >= 1 ? "En su sitio: la punta en la boca (B)"
     : falta > dentro ? `Llegando a la entrada · la punta a ${cifra(falta - dentro)} mm de A`
     : `Entrando por el eje · la punta a ${cifra(falta)} mm de la boca`;
   const ir = (t: number) => { stop(); setProgress(t); poseAt(t); };
@@ -170,11 +225,11 @@ export function PortRehearsal({ a, b, giroGrados, modelo }: {
         </div>
 
         <div style={{ display: "flex", gap: 8, marginTop: 12, flexWrap: "wrap" }}>
-          <Button size="sm" onClick={() => (playing ? stop() : play(progress >= 1 ? 0 : progress))}>
+          <Button size="sm" onClick={() => { cortarSimulacion(); if (playing) stop(); else play(progress >= 1 ? 0 : progress); }}>
             {playing ? "Pausar" : progress >= 1 ? "Repetir" : "Reproducir"}
           </Button>
-          <Button size="sm" variant="ghost" onClick={() => ir(0)}>Al inicio</Button>
-          <Button size="sm" variant="ghost" onClick={() => { stop(); setPreparado(null); setProgress(0); }}>
+          <Button size="sm" variant="ghost" onClick={() => { cortarSimulacion(); ir(0); }}>Al inicio</Button>
+          <Button size="sm" variant="ghost" onClick={() => { cortarSimulacion(); stop(); setPreparado(null); setProgress(0); }}>
             Salir del ensayo
           </Button>
         </div>

@@ -46,6 +46,7 @@ import { layoutActionForKey } from "./layoutShortcuts";
 import { gridFor, shortcutPane } from "./layoutGrid";
 import { flushSync } from "react-dom";
 import { api } from "../api/client";
+import { aLaLuz, AVISO_LUZ_AZUL, capasDelTumor } from "./tumorCapas";
 import { usePersistWindow } from "./windowPersist";
 import { STEPS } from "../pipeline/steps";
 import { captureWithLayout, fotoSinContexto, type CaptureFn } from "./captureWithLayout";
@@ -108,7 +109,7 @@ import { HudReadout, type HudLine } from "./hud/HudReadout";
 import { HudToggleGroup } from "./hud/HudToggleGroup";
 import { ViewerHeader } from "./ViewerHeader";
 import { conCapa, estadoCapas, type Capa } from "./capas";
-import { capasCabeza, type EstadoCabeza } from "./cabeza";
+import { capasCabeza, esRm, type EstadoCabeza } from "./cabeza";
 import { useCabeza } from "./useCabeza";
 import { CAMPO_CALIBRE, conCalibre, pedirCalibre, RANGO_CALIBRE_MM } from "./mapaCalibre";
 import { LeyendaCalibre, type EstadoCalibre } from "./hud/LeyendaCalibre";
@@ -315,7 +316,7 @@ export function ViewerWorkspace({ step }: { step: string }) {
     annotations, setAnnotations, annotationDraft, setAnnotationDraft, selectedAnnotation, setSelectedAnnotation, setNoteFocusRequest, previewBand, previewMeshUrl,
     cropCenter, setCropCenter, setErasePick, lesionMark, setLesionMark, followup,
     cropRadius, cropInvert, boxCut,
-    trajEntry, trajTarget, setTrajEntry, setTrajTarget, sacFrame, puerto, puertoEstado, setPuerto, avisarModeloPuertoEnEscena,
+    trajEntry, trajTarget, setTrajEntry, setTrajTarget, sacFrame, puerto, puertoEstado, setPuerto, avisarModeloPuertoEnEscena, tumor, luz: luzDelAlmacen, encenderLuz,
     morphometry, morphoOverlay, setMorphoOverlay, setCaptureViewport, perforators, visiblePerforators, perforatorZones,
     clipRehearsal, registerClipParts, clipField, showClipField, setShowClipField,
     mprWl, setMprWl, takeRestoredWl,
@@ -442,21 +443,30 @@ export function ViewerWorkspace({ step }: { step: string }) {
   const meshUrl = segmentation?.mesh_url ?? null;
   // During threshold tuning (segment step, no final mesh yet) show the coarse 3D
   // preview mesh forming in near-real-time, like the desktop app.
-  const segPreview = step === "segment" && !meshUrl && !!previewMeshUrl && pickMode === null;
+  // Con un tumor cargado y sin vasos segmentados (un glioma en RM) no: en una
+  // T1 lo que más brilla es el cuero cabelludo, y la vista previa del umbral de
+  // vasos saca la cabeza entera a escalones y tapa el tumor.
+  const segPreview = step === "segment" && !meshUrl && !!previewMeshUrl && pickMode === null && !tumor;
   const displayMeshUrl = meshUrl ?? (segPreview ? previewMeshUrl : null);
   // Fall back to the MPR slices (with the tinted band) only while there is NO
   // mesh yet (initial threshold tuning) and no 3D coarse preview — and never
   // during a 3D pick. Once a mesh exists (segmented or grown) the main view shows
   // it; the tint stays on the bottom MPR strip for further tuning.
-  const previewActive = !!previewBand && step === "segment" && pickMode === null && !segPreview && !meshUrl;
+  const previewActive = !!previewBand && step === "segment" && pickMode === null && !segPreview && !meshUrl && !tumor;
   // Step 1 (DICOM upload) always shows the volume preview (axial MPR + strip),
   // even after a mesh has been segmented — so navigating back to it from a later
   // step shows the study's DICOM views, not the leftover 3D mesh.
-  const meshVisible = !!displayMeshUrl && step !== "upload" && !previewActive;
+  // Un glioma en RM puede no tener vasos segmentados: el tumor marcado basta
+  // para que haya escena 3D (routers/tumor.py).
+  const meshVisible = (!!displayMeshUrl || !!tumor) && step !== "upload" && !previewActive;
   // Mapa de calibre (CALIBRE en la cabecera): el árbol pintado según el Ø
   // local. Solo sobre la malla segmentada, no sobre la vista previa del umbral
   // ni mientras se segmenta (el barrido de la malla nueva va con su URL).
   const [showCalibre, setShowCalibre] = useState(false);
+  // Las dos luces del retractor sobre el tumor (tumorCapas.ts). Solo con tumor.
+  // Vive en el almacén: el panel del puerto la enciende en la simulación.
+  const luz = tumor ? luzDelAlmacen : 0;
+  const luzAzul = luz >= 0.5;
   const hayCalibre = !!meshUrl && displayMeshUrl === meshUrl && !segmentando;
   const calibreOn = showCalibre && hayCalibre;
   const vesselUrl = displayMeshUrl && calibreOn ? conCalibre(displayMeshUrl) : displayMeshUrl;
@@ -528,6 +538,16 @@ export function ViewerWorkspace({ step }: { step: string }) {
   // cuanto se sale, y la foto sale de ella.
   const cabezaPedida = useRef(false);
   cabezaPedida.current = cabeza.t < 1;
+  // Un tumor en RM sin vasos: la cabeza translúcida es el único contexto, así
+  // que al cargarlo se pone a la vista una vez (luego manda el deslizador).
+  const cabezaDelTumor = useRef<string | null>(null);
+  const urlTumor = tumor?.tumor_mesh_url ?? null;
+  useEffect(() => {
+    if (!urlTumor) { cabezaDelTumor.current = null; return; }
+    if (cabezaDelTumor.current === urlTumor || !esRm(meta?.modality) || !cabeza.disponible || !meshVisible || meshUrl) return;
+    cabezaDelTumor.current = urlTumor;
+    if (cabeza.t >= 1) cabeza.setT(0);
+  }, [urlTumor, meta?.modality, cabeza, meshVisible, meshUrl]);
   // Lo mismo con la pieza del modelo del puerto: la que hay en la escena, se
   // pinte o no. La pone la sección del modelo, más abajo.
   const piezaEnEscena = useRef(false);
@@ -539,7 +559,7 @@ export function ViewerWorkspace({ step }: { step: string }) {
   // Lo que pinta el deslizador. Sin malla no hay escena 3D donde verlas: moverlo
   // haría calcular al servidor para no enseñar nada.
   const estadoCabeza: EstadoCabeza = cabeza.disponible && !meshVisible
-    ? { t: 1, disponible: false, motivo: "Hace falta la malla 3D de los vasos: la piel y el cráneo se ven alrededor de ella", calculando: false, aviso: "" }
+    ? { t: 1, disponible: false, motivo: "Hace falta la escena 3D (la malla de vasos o el tumor): la piel y el cráneo se ven alrededor", calculando: false, aviso: "" }
     : {
         t: cabeza.t, disponible: cabeza.disponible, motivo: cabeza.motivo, calculando: cabeza.calculando,
         aviso: cabeza.aviso || (vistaTubo && cabeza.t < 1 ? "No se pintan dentro de la vista por el tubo: vuelven al salir" : ""),
@@ -1065,8 +1085,13 @@ export function ViewerWorkspace({ step }: { step: string }) {
   const modelosPuerto = useModelosPuerto(!!sessionId && puerto.modeloId !== null);
   const piezaVisible = piezaALaVista(vistaTubo, fotoInforme);
   const capaModeloPuerto = useMemo(
-    () => capaDelModelo(puerto, modeloElegido(modelosPuerto, puerto.modeloId), !piezaVisible),
-    [puerto, modelosPuerto, piezaVisible],
+    () => capaDelModelo(puerto, modeloElegido(modelosPuerto, puerto.modeloId), !piezaVisible,
+      // La pieza a medida del plan guardado (routers/puerto.py, pieza.vtp): su
+      // tubo llega justo a la boca. Hasta que el plan con ese modelo se guarda y
+      // se mide, el modelo dibujado.
+      sessionId && puertoEstado?.result && puertoEstado.plan?.model_id && puertoEstado.plan.model_id === puerto.modeloId
+        ? api.piezaPuertoVtpUrl(sessionId, puertoEstado.revision) : null),
+    [puerto, modelosPuerto, piezaVisible, sessionId, puertoEstado],
   );
   piezaEnEscena.current = capaModeloPuerto.length > 0;
   // La pieza pintada en lugar del cilindro: en la escena y a la vista.
@@ -1105,8 +1130,9 @@ export function ViewerWorkspace({ step }: { step: string }) {
   const layers = useMemo<MeshLayer[]>(() => {
     // El vídeo del caso lleva su propia lista, sea cual sea el paso o «Capas».
     if (video) return capasDelVideo(video.capas, video);
-    if (!displayMeshUrl) return [];
-    if (controlOn) {
+    // Sin vasos, un tumor marcado basta (la primera capa, sin URL, se quita al final).
+    if (!displayMeshUrl && !tumor) return [];
+    if (controlOn && displayMeshUrl) {
       const saco = morphometry?.sac_mesh_url ?? candidate?.dome_mesh_url;
       return [
         { url: vesselUrl ?? displayMeshUrl, color: VESSEL_COLOR, opacity: pickMode !== null ? CONTROL_VASO_MARCANDO : CONTROL_VASO_OPACIDAD, suavizar: displayMeshUrl === meshUrl },
@@ -1131,7 +1157,7 @@ export function ViewerWorkspace({ step }: { step: string }) {
       : vesselDim ? 0.45 : 1;
     // La segmentada se ve suavizada; la vista previa del umbral cambia a cada
     // ajuste y se ve tal cual.
-    const out: MeshLayer[] = [{ url: vesselUrl ?? displayMeshUrl, color: VESSEL_COLOR, opacity: vesselOpacity, suavizar: displayMeshUrl === meshUrl,
+    const out: MeshLayer[] = [{ url: vesselUrl ?? displayMeshUrl ?? "", color: VESSEL_COLOR, opacity: vesselOpacity, suavizar: displayMeshUrl === meshUrl,
                                 ...(calibreOn ? { scalars: { name: CAMPO_CALIBRE, secuencial: RANGO_CALIBRE_MM } } : {}) }];
     // La red trae su color por vértice (tramos y bifurcaciones).
     if (redUrl) out.push({ url: redUrl, color: HUD_RGB, opacity: 1, scalars: { array: CAMPO_COLOR_RED } });
@@ -1222,8 +1248,12 @@ export function ViewerWorkspace({ step }: { step: string }) {
     // La pieza del puerto, también de entorno: no se pincha (envuelve los vasos),
     // no encuadra y se mueve con su matriz, sin volver a descargarse.
     out.push(...capaModeloPuerto);
-    return out;
-  }, [controlOn, propio, capasDeCabeza, capaModeloPuerto, followup, stentMap, displayMeshUrl, vesselUrl, calibreOn, redOn, redUrl, meshUrl, candidate?.dome_mesh_url, candidates, rejectedCandidates, selectedCandidate, showRejectedIn3d, deIa, morphometry?.sac_mesh_url, step, showDevice, devices, showCenterline, centerlineMesh, lineaSinPuntos, pickMode, clipRehearsal, sacFrame, scissorsPreview, showField, clipField, fieldStale, clipsMatrix, viewMode, slices3dMeshVisible, ver, video]);
+    // El tumor marcado, antes que nada de entorno no: entra en el encuadre (en
+    // una RM sin vasos es lo único que hay). Sin malla de vasos la primera capa
+    // no tiene URL y se quita.
+    out.splice(out.length - capasDeCabeza.length - capaModeloPuerto.length, 0, ...capasDelTumor(tumor, luz, vistaTubo || fotoInforme));
+    return aLaLuz(out.filter((l) => !!l.url), luz);
+  }, [tumor, luz, vistaTubo, fotoInforme, controlOn, propio, capasDeCabeza, capaModeloPuerto, followup, stentMap, displayMeshUrl, vesselUrl, calibreOn, redOn, redUrl, meshUrl, candidate?.dome_mesh_url, candidates, rejectedCandidates, selectedCandidate, showRejectedIn3d, deIa, morphometry?.sac_mesh_url, step, showDevice, devices, showCenterline, centerlineMesh, lineaSinPuntos, pickMode, clipRehearsal, sacFrame, scissorsPreview, showField, clipField, fieldStale, clipsMatrix, viewMode, slices3dMeshVisible, ver, video]);
 
   // ── Recorrido por dentro del vaso (vesselWalk) ─────────────────────── #
   // Lo pide el panel de la línea central (o DENTRO en la cinta DESDE) por el
@@ -2969,7 +2999,8 @@ export function ViewerWorkspace({ step }: { step: string }) {
             escena de fuera del círculo, no las lecturas. */}
         {porElTubo && (
           <HudTubo profundidadMm={camaraTubo.profundidadMm} largoMm={camaraTubo.largoMm}
-                   diametroInteriorMm={puerto.diametroInteriorMm} bajoAviso={avisoDeMarcado}
+                   diametroInteriorMm={puerto.diametroInteriorMm} luzMm={modeloElegido(modelosPuerto, puerto.modeloId)?.lumen_mm ?? null}
+                   bajoAviso={avisoDeMarcado}
                    lecturasHastaPx={compact || presentando ? 0 : togglesTop} onSalir={escDelTubo} />
         )}
         {/* Con el corte axial o el oblicuo dentro, su HudFrame ya dibuja esquinas
@@ -3170,6 +3201,7 @@ export function ViewerWorkspace({ step }: { step: string }) {
         onShowClipFieldChange={setShowClipField} onHelp={openSheet}
         hasCalibre={hayCalibre} showCalibre={showCalibre} onShowCalibreChange={conmutarCalibre}
         hasRed={hayCalibre} showRed={showRed} onShowRedChange={conmutarRed}
+        hasLuz={!!tumor && sceneHasMesh} luzAzul={luzAzul} onLuzAzulChange={(v) => void encenderLuz(v)} avisoLuz={AVISO_LUZ_AZUL}
         levelNote={levelNote}
         capas={estadoCapas(capasOcultas, {
           cuello: (step === "morpho" || pickMode === "neck_origin" || pickMode === "neck_dome" || pickMode === "neck_rim")

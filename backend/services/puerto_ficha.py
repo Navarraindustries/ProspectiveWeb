@@ -128,7 +128,10 @@ def datos_de_ficha(session_id: str, revision: int, plan, medidas, vasos,
         "diametro_exterior_mm": medidas.diametro_exterior_mm,
         "medido_con_el_modelo": plan.diametro_exterior_modelo_mm is not None,
         "vasos": vasos,
-        "modelo": f"{modelo} · giro {_grados(giro_deg)}" if modelo else None,
+        # La pieza es a medida: el tubo del modelo, estirado hasta la profundidad A–B.
+        # En la misma fila que el modelo: la ficha cabe en una página.
+        "modelo": (f"{modelo} · giro {_grados(giro_deg)} · a medida: tubo de "
+                   f"{_n(medidas.profundidad_mm)} mm" if modelo else None),
         "nombre_modelo": modelo or None,
     }
 

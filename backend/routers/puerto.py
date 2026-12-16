@@ -36,6 +36,8 @@ from models.puerto import (
     PortPlanRequest,
     PortResultOut,
     PortState,
+    PortTailorOut,
+    PortTailorRequest,
     PortVesselOut,
 )
 from services import puerto as calculo
@@ -53,6 +55,7 @@ from services.db_models import Patient, User
 from services.errores import mensaje_error
 from services.puerto import PlanInvalido, PlanPuerto, ResultadoVasos, VasoAtravesado
 from services.puerto_ficha import datos_de_ficha, render_ficha
+from fastapi.responses import Response
 from services.segmentation import read_vtp
 from services.sessions import (
     cerrojo_de_sesion,
@@ -521,3 +524,63 @@ def proponer_acople(session_id: str, req: PortPlanRequest) -> DockProposalOut:
     except PlanInvalido as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return DockProposalOut(distance_mm=propuesta.distancia_mm, reason=propuesta.motivo)
+
+
+
+# --- El puerto a medida de un glioma (services/puerto_a_medida.py) -----------
+
+@router.post("/{session_id}/a-medida", response_model=PortTailorOut,
+             summary="Ajustar el puerto al tumor: boca sobre él, sección y giro")
+def ajustar_al_tumor(session_id: str, req: PortTailorRequest) -> PortTailorOut:
+    """La boca apoyada en la superficie del tumor sobre el eje, la sección más pequeña
+    que abarque su ancho visto desde el tubo y el giro del óvalo. No guarda: el panel
+    aplica la propuesta y la guarda como cualquier cambio."""
+    import json
+
+    from services import puerto_a_medida as medida
+
+    _comprobar(session_id)
+    meshes = session_subdir(session_id, "meshes")
+    malla, ficha = meshes / "tumor.vtp", meshes / "tumor.json"
+    if not malla.exists() or not ficha.exists():
+        raise HTTPException(status_code=409, detail="Carga antes el tumor marcado (DICOM SEG).")
+    centro = json.loads(ficha.read_text(encoding="utf-8"))["centro"]
+    b = (req.b.x, req.b.y, req.b.z) if req.b is not None else None
+    try:
+        p = medida.proponer((req.a.x, req.a.y, req.a.z), b, read_vtp(malla), centro, puerto_modelos.listar())
+    except medida.SinTumor as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return PortTailorOut(
+        b=Position3D(x=p.b[0], y=p.b[1], z=p.b[2]), depth_mm=p.profundidad_mm,
+        tumor_width_mm=list(p.ancho_tumor_mm), model_id=p.model_id,
+        section_mm=list(p.seccion_mm) if p.seccion_mm else None, roll_deg=p.giro_deg,
+        covers=p.abarca, warnings=p.avisos,
+    )
+
+
+def _pieza(session_id: str) -> tuple[bytes, bytes, str]:
+    _comprobar(session_id)
+    estado = _estado(session_id)
+    if estado.plan is None or not estado.plan.model_id:
+        raise HTTPException(status_code=409, detail="Elige antes un modelo del puerto y marca A y B.")
+    try:
+        profundidad = calculo.medir(_plan_puerto(estado.plan)).profundidad_mm
+        stl, vtp = puerto_modelos.pieza_estirada(estado.plan.model_id, profundidad)
+    except (PlanInvalido, ValueError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except puerto_modelos.ModeloNoEncontrado as exc:
+        raise HTTPException(status_code=409, detail="El modelo elegido ya no está en el servidor.") from exc
+    return stl, vtp, f"puerto_a_medida_{profundidad:.1f}mm"
+
+
+@router.get("/{session_id}/pieza.stl", summary="La pieza a medida (tubo estirado), STL para el taller")
+def pieza_stl(session_id: str) -> Response:
+    stl, _vtp, nombre = _pieza(session_id)
+    return Response(stl, media_type="model/stl",
+                    headers={"Content-Disposition": f'attachment; filename="{nombre}.stl"'})
+
+
+@router.get("/{session_id}/pieza.vtp", summary="La pieza a medida en el marco del visor (VTP)")
+def pieza_vtp(session_id: str) -> Response:
+    _stl, vtp, _nombre = _pieza(session_id)
+    return Response(vtp, media_type="application/octet-stream")

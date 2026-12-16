@@ -2942,6 +2942,54 @@ Pinned by `test_puerto.py`, `test_puerto_acople.py`, `test_puerto_vasos.py`,
 `HudPuerto.test.tsx`, `HudTubo.test.tsx`, `MeshView.tubo.test.tsx`,
 `MeshView.entorno.test.tsx` and `PortPanel.test.tsx`.
 
+### Tumour-sized port for gliomas
+
+For a glioma on MRI the port is sized for the patient (decided 15-12-2026):
+
+- **Marked tumour.** «Cargar tumor marcado (DICOM SEG)» in the port panel uploads
+  a segmentation; `POST /api/tumor/{sid}` resamples it onto the loaded series
+  (nearest neighbour, in patient coordinates, so a SEG cropped and slightly
+  rotated relative to the series still lands in place), meshes it in the
+  session's mesh frame and estimates the part that **enhances on contrast T1**:
+  voxels inside the tumour or within 2 mm of it brighter than 1.5 × the median of
+  the tissue 8–15 mm away. Checked on public ReMIND cases (TCIA, CC BY 4.0): the
+  tumour volumes match their clinical table to the decimal. A tumour alone is
+  enough for a 3D scene (no vessel segmentation needed), and it goes with the
+  volume: another series or a preprocessed volume drops it.
+- **The rule.** «Ajustar al tumor» (`POST /api/port/{sid}/a-medida`) puts the mouth
+  B on the tumour surface facing the tube, on the axis from A to the marked B
+  (or, without one, to the tumour centre); picks the smallest drawn section whose
+  lumen covers the tumour's shadow on the plane across the axis, or the largest
+  one with a warning that the port will have to be moved; and rolls the oval
+  along the shadow's long side, to the whole degree.
+- **Custom piece.** The drawn model's tube is stretched or shortened to the A→B
+  depth, tube only (head and section untouched, like the NAVARRO jaw):
+  `GET /api/port/{sid}/pieza.stl` (workshop, designer's axes) and `pieza.vtp`
+  (what the viewer draws once the plan is saved). The panel reads «Pieza a
+  medida: tubo de … mm (el del modelo de … mm, recortado/alargado … mm)» and the
+  sheet names it on the model row. A geometric preview, not the manufacturing
+  master.
+- **Context without vessels.** With a tumour loaded and no vessel segmentation the
+  coarse vessel-threshold preview is not drawn (on T1 the brightest tissue is the
+  scalp, so it came out as the whole head in blocks hiding the tumour). On MRI
+  `GET /api/head/{sid}` gives the **skin only** (threshold 0.12 × the 99.5th
+  percentile; bone is dark like air and is not invented), shown on its own when
+  the tumour loads and at half the CT skin opacity. «Cargar cerebro (DICOM SEG)»
+  (`POST /api/tumor/{sid}/cerebro`) adds the brain as a translucent surface
+  around the tumour; it is hidden inside the tube view, dims under blue light,
+  counts for ENCUADRAR and goes away with the tumour.
+- **White and blue light.** «LUZ AZUL» in the viewer header recolours the scene as
+  under the blue light of fluorescence-guided surgery: everything dark blue, the
+  enhancing part glowing pink (`brillo`, self-lit). It is illustrative and the
+  tooltip says so: contrast enhancement on MRI is not 5-ALA fluorescence, which
+  often extends beyond it in high-grade gliomas and is weak in low-grade ones.
+  The light is a quantity, not a switch (`vtk/luzAnimada.ts`): over 2.5 s the
+  tissue dims to blue first and the enhancing part lights up last; the port
+  piece, whose material carries the light, glows light blue instead of dimming.
+  With a tumour, «Simular con luz azul» in the placement rehearsal chains it:
+  white → blue with the piece waiting outside, the piece goes in along the axis,
+  and the camera ends looking down the tube. Record it with «● Grabar».
+
 ### What this is not
 
 The geometric criteria are arithmetic on measured quantities. The clinical

@@ -67,6 +67,19 @@ MOTIVO_NO_TC = "Solo en TC: esta imagen no contiene piel ni cráneo"
 MOTIVO_SIN_VOLUMEN = "No hay volumen cargado"
 
 
+def _fantoma_rm(sp_zyx=SP_ZYX, forma=FORMA) -> np.ndarray:
+    """Una cabeza de T1: aire oscuro, cuero cabelludo y médula del hueso
+    brillantes (10 mm), la cortical oscura y el cerebro intermedio."""
+    z, y, x = np.indices(forma, dtype=np.float32)
+    sz, sy, sx = sp_zyx
+    r = np.sqrt(((x * sx) - CENTRO[0]) ** 2 + ((y * sy) - CENTRO[1]) ** 2 + ((z * sz) - CENTRO[2]) ** 2)
+    vol = np.full(forma, 5.0, dtype=np.float32)
+    vol[r < 60] = 600.0          # cuero cabelludo y médula
+    vol[r < 50] = 20.0           # cortical interna
+    vol[r < 48] = 300.0          # cerebro
+    return vol
+
+
 def _fantoma(sp_zyx=SP_ZYX, forma=FORMA, *, tubo_hasta_el_hueso: bool = False,
              hueso_hu: float = 1000.0) -> np.ndarray:
     """Cabeza esférica de tejido (40 HU) con cáscara de hueso (1000), un tubo de
@@ -238,11 +251,21 @@ class TestSuperficies:
         hacia_fuera = np.einsum("ij,ij->i", normales, _puntos(piel) - CENTRO)
         assert (hacia_fuera > 0).mean() > 0.99
 
-    @pytest.mark.parametrize("modalidad", ["XA", "MR", "", None])
+    @pytest.mark.parametrize("modalidad", ["XA", "", None])
     def test_solo_en_tc(self, modalidad):
         s = calculo.superficies_cabeza(_fantoma(), SP_XYZ, modalidad)
         assert s.piel is None and s.hueso is None
         assert s.motivo == MOTIVO_NO_TC
+
+    def test_en_rm_la_piel_y_no_el_hueso(self):
+        # Una cabeza de RM: aire oscuro, cuero cabelludo brillante (la grasa en
+        # T1), hueso oscuro y cerebro intermedio. La piel envuelve todo; el
+        # hueso no se puede separar del aire y no se inventa.
+        s = calculo.superficies_cabeza(_fantoma_rm(), SP_XYZ, "MR")
+        assert s.piel is not None and s.hueso is None
+        assert s.motivo == calculo.MOTIVO_RM_SIN_HUESO
+        radios = np.linalg.norm(_puntos(s.piel) - CENTRO, axis=1)
+        assert np.median(radios) == pytest.approx(60.0, abs=4.0)
 
     def test_sin_volumen(self):
         s = calculo.superficies_cabeza(None, SP_XYZ, "CT")
@@ -369,9 +392,9 @@ def cuentas(monkeypatch):
     llamadas: list[int] = []
     original = calculo.superficies_de_muestras
 
-    def contado(muestras):
+    def contado(muestras, *resto):
         llamadas.append(1)
-        return original(muestras)
+        return original(muestras, *resto)
 
     monkeypatch.setattr(calculo, "superficies_de_muestras", contado)
     return llamadas
@@ -441,9 +464,12 @@ class TestRuta:
         assert r.status_code == 200, r.text
         assert r.json() == {"available": False, "reason": MOTIVO_NO_TC, "skin_url": None, "bone_url": None}
 
-    def test_rm_tampoco(self):
+    def test_rm_da_la_piel_sin_hueso(self):
         sid = _sesion("MR")
-        assert client.get(f"/api/head/{sid}").json()["reason"] == MOTIVO_NO_TC
+        np.save(session_subdir(sid, "meshes") / "_volume.npy", _fantoma_rm(SP_RUTA_ZYX, FORMA_RUTA))
+        b = client.get(f"/api/head/{sid}").json()
+        assert b["available"] is True and b["skin_url"] and b["bone_url"] is None
+        assert b["reason"] == calculo.MOTIVO_RM_SIN_HUESO
 
     def test_sin_volumen_cargado(self):
         sid = create_session()
@@ -494,7 +520,7 @@ class TestRuta:
     def test_un_fallo_del_calculo_no_deja_mallas_a_medias(self, monkeypatch):
         sid = _sesion()
 
-        def roto(_muestras):
+        def roto(_muestras, *_resto):
             raise RuntimeError("sin memoria")
 
         with monkeypatch.context() as m:
@@ -583,8 +609,8 @@ class TestCambiaElVolumen:
         original = calculo.superficies_de_muestras
         veces: list[int] = []
 
-        def a_mitad(muestras):
-            resultado = original(muestras)
+        def a_mitad(muestras, *resto):
+            resultado = original(muestras, *resto)
             veces.append(1)
             if len(veces) == 1:
                 rc.olvidar_superficies(sid)      # otra serie, o preprocesar

@@ -42,6 +42,13 @@ from services.segmentation import _decimate_surface, _smooth_surface, _with_norm
 logger = logging.getLogger(__name__)
 
 MOTIVO_NO_TC = "Solo en TC: esta imagen no contiene piel ni cráneo"
+#: En RM la piel sí se distingue (la grasa del cuero cabelludo brilla en T1) y el
+#: hueso no: es oscuro, como el aire. Se da la piel y se dice.
+MOTIVO_RM_SIN_HUESO = "En RM solo la piel: el hueso es oscuro como el aire y no se distingue"
+#: Umbral de la piel en RM, como fracción del percentil 99,5 de la imagen: el
+#: aire de una RM son unas decenas; el tejido, cientos. Medido en las T1 con
+#: contraste de ReMIND: el contorno de la cabeza sale entero entre 0,08 y 0,2.
+PIEL_RM_FRACCION = 0.12
 MOTIVO_SIN_VOLUMEN = "No hay volumen cargado"
 MOTIVO_VOLUMEN_INVALIDO = "El volumen no es una pila de cortes con un espaciado válido"
 MOTIVO_SIN_PIEL = "No se encontró la piel: la imagen no llega al borde de la cabeza"
@@ -113,6 +120,15 @@ class SuperficiesCabeza:
 
 def es_tc(modalidad: str | None) -> bool:
     return (modalidad or "").upper().startswith("CT")
+
+
+def es_rm(modalidad: str | None) -> bool:
+    return (modalidad or "").upper().startswith("MR")
+
+
+def con_cabeza(modalidad: str | None) -> bool:
+    """¿Se puede sacar la cabeza de esta imagen? TC (piel y hueso) o RM (piel)."""
+    return es_tc(modalidad) or es_rm(modalidad)
 
 
 def _reducir(volumen: np.ndarray, espaciado_zyx: tuple[float, float, float],
@@ -224,8 +240,8 @@ def _superficie(campo: np.ndarray, valor: float, muestra: Muestra,
     return _with_normals(malla)
 
 
-def _piel(muestra: Muestra) -> vtk.vtkPolyData | None:
-    tejido = muestra.valores > HEAD_HU
+def _piel(muestra: Muestra, umbral: float = HEAD_HU) -> vtk.vtkPolyData | None:
+    tejido = muestra.valores > umbral
     radio = [max(1, round(OPEN_MM / e)) for e in muestra.espaciado_zyx]
     abierta = ndimage.binary_opening(
         tejido, structure=np.ones(tuple(2 * r + 1 for r in radio), dtype=bool))
@@ -257,7 +273,13 @@ def _hueso(muestra: Muestra) -> vtk.vtkPolyData | None:
     return _superficie(campo, HUESO_HU, muestra, SUAVIZADO_HUESO)
 
 
-def superficies_de_muestras(muestras: Muestras) -> SuperficiesCabeza:
+def superficies_de_muestras(muestras: Muestras, modalidad: str | None = "CT") -> SuperficiesCabeza:
+    if es_rm(modalidad):
+        valores = muestras.piel.valores
+        umbral = PIEL_RM_FRACCION * float(np.percentile(valores, 99.5))
+        piel = _piel(muestras.piel, umbral) if umbral > 0 else None
+        return SuperficiesCabeza(piel=piel, hueso=None,
+                                 motivo=MOTIVO_RM_SIN_HUESO if piel is not None else MOTIVO_SIN_PIEL)
     piel = _piel(muestras.piel)
     hueso = _hueso(muestras.hueso)
     if piel is None and hueso is None:
@@ -277,11 +299,11 @@ def superficies_cabeza(volumen: np.ndarray | None, espaciado_xyz,
 
     Sin TC, sin volumen o sin nada que sacar no hay malla y `motivo` dice por qué.
     """
-    if not es_tc(modalidad):
+    if not con_cabeza(modalidad):
         return SuperficiesCabeza(None, None, MOTIVO_NO_TC)
     if volumen is None:
         return SuperficiesCabeza(None, None, MOTIVO_SIN_VOLUMEN)
     muestras = muestrear(volumen, espaciado_xyz)
     if muestras is None:
         return SuperficiesCabeza(None, None, MOTIVO_VOLUMEN_INVALIDO)
-    return superficies_de_muestras(muestras)
+    return superficies_de_muestras(muestras, modalidad)

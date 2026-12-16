@@ -4,7 +4,7 @@
    las mallas está en useCabeza.test.ts. */
 import { describe, expect, it } from "vitest";
 
-import { capasCabeza, esTc, ID_HUESO, ID_PIEL, MOTIVO_NO_TC, opacidadesCabeza, textoCabeza } from "./cabeza";
+import { capasCabeza, conCabeza, PIEL_SOLA_FACTOR, esTc, ID_HUESO, ID_PIEL, MOTIVO_NO_TC, opacidadesCabeza, textoCabeza } from "./cabeza";
 import { HUESO_COLOR, PIEL_COLOR } from "./markerColors";
 
 const DOS = { available: true, reason: "", skin_url: "/data/s1/meshes/head_skin.vtp?v=1", bone_url: "/data/s1/meshes/head_bone.vtp?v=1" };
@@ -46,6 +46,20 @@ describe("opacidadesCabeza", () => {
     expect(textoCabeza(0.5)).toBe("hueso");
     expect(textoCabeza(0.8)).toBe("hueso");
     expect(textoCabeza(0)).toBe("piel y hueso");
+  });
+});
+
+describe("piel sin hueso (RM)", () => {
+  it("va más translúcida: es lo único entre la cámara y el tumor", () => {
+    const [piel] = capasCabeza({ available: true, reason: "", skin_url: "/p.vtp", bone_url: null }, 0, false);
+    expect(piel.opacity).toBeCloseTo(0.5 * PIEL_SOLA_FACTOR);
+  });
+});
+
+describe("conCabeza", () => {
+  it("TC y RM tienen cabeza (la RM, solo la piel); la angiografía no", () => {
+    for (const m of ["CT", "MR", " mr "]) expect(conCabeza(m), m).toBe(true);
+    for (const m of ["XA", "", null]) expect(conCabeza(m), String(m)).toBe(false);
   });
 });
 

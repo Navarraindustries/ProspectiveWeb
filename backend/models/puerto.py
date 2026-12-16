@@ -91,3 +91,21 @@ class PortModelOut(BaseModel):
     valid: bool                         # cumple la convención del fichero: su malla se sirve
     reason: str                         # por qué no, si no la cumple
     mesh_url: str | None                # la malla en el marco canónico (VTP); None si no es válido
+
+
+class PortTailorRequest(BaseModel):
+    """Para ajustar el puerto al tumor: la entrada y, si se marcó, el objetivo."""
+    a: Position3D
+    b: Position3D | None = None
+
+
+class PortTailorOut(BaseModel):
+    """La boca sobre el tumor, la sección y el giro (services/puerto_a_medida.py)."""
+    b: Position3D
+    depth_mm: float
+    tumor_width_mm: list[float]          # [mayor, menor] del tumor visto desde el tubo
+    model_id: str | None
+    section_mm: list[float] | None       # luz [mayor, menor] de la sección elegida
+    roll_deg: float
+    covers: bool                         # la luz abarca el ancho del tumor
+    warnings: list[str]

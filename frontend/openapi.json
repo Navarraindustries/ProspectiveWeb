@@ -1233,6 +1233,34 @@
     "title": "Body_signup_api_auth_signup_post",
     "type": "object"
    },
+   "Body_subir_cerebro_api_tumor__session_id__cerebro_post": {
+    "properties": {
+     "file": {
+      "contentMediaType": "application/octet-stream",
+      "title": "File",
+      "type": "string"
+     }
+    },
+    "required": [
+     "file"
+    ],
+    "title": "Body_subir_cerebro_api_tumor__session_id__cerebro_post",
+    "type": "object"
+   },
+   "Body_subir_tumor_api_tumor__session_id__post": {
+    "properties": {
+     "file": {
+      "contentMediaType": "application/octet-stream",
+      "title": "File",
+      "type": "string"
+     }
+    },
+    "required": [
+     "file"
+    ],
+    "title": "Body_subir_tumor_api_tumor__session_id__post",
+    "type": "object"
+   },
    "Body_upload_custom_clip_api_clips_custom__session_id__post": {
     "properties": {
      "file": {
@@ -10779,6 +10807,100 @@
     "title": "PortState",
     "type": "object"
    },
+   "PortTailorOut": {
+    "description": "La boca sobre el tumor, la sección y el giro (services/puerto_a_medida.py).",
+    "properties": {
+     "b": {
+      "$ref": "#/components/schemas/Position3D"
+     },
+     "covers": {
+      "title": "Covers",
+      "type": "boolean"
+     },
+     "depth_mm": {
+      "title": "Depth Mm",
+      "type": "number"
+     },
+     "model_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Model Id"
+     },
+     "roll_deg": {
+      "title": "Roll Deg",
+      "type": "number"
+     },
+     "section_mm": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "number"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Section Mm"
+     },
+     "tumor_width_mm": {
+      "items": {
+       "type": "number"
+      },
+      "title": "Tumor Width Mm",
+      "type": "array"
+     },
+     "warnings": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Warnings",
+      "type": "array"
+     }
+    },
+    "required": [
+     "b",
+     "depth_mm",
+     "tumor_width_mm",
+     "model_id",
+     "section_mm",
+     "roll_deg",
+     "covers",
+     "warnings"
+    ],
+    "title": "PortTailorOut",
+    "type": "object"
+   },
+   "PortTailorRequest": {
+    "description": "Para ajustar el puerto al tumor: la entrada y, si se marcó, el objetivo.",
+    "properties": {
+     "a": {
+      "$ref": "#/components/schemas/Position3D"
+     },
+     "b": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Position3D"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "a"
+    ],
+    "title": "PortTailorRequest",
+    "type": "object"
+   },
    "PortVesselOut": {
     "properties": {
      "calibre_mm": {
@@ -14148,6 +14270,76 @@
      "endo_factors"
     ],
     "title": "TreatmentDecisionResult",
+    "type": "object"
+   },
+   "TumorOut": {
+    "properties": {
+     "brain_mesh_url": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Brain surface from its own DICOM SEG, if loaded",
+      "title": "Brain Mesh Url"
+     },
+     "center": {
+      "$ref": "#/components/schemas/Position3D",
+      "description": "Tumour centre in the mesh frame (mm from voxel 0)"
+     },
+     "enhancing_cc": {
+      "title": "Enhancing Cc",
+      "type": "number"
+     },
+     "enhancing_mesh_url": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Part that enhances on contrast T1 (what blue light tends to light up); null if none",
+      "title": "Enhancing Mesh Url"
+     },
+     "same_series": {
+      "description": "The SEG names the loaded series among its references",
+      "title": "Same Series",
+      "type": "boolean"
+     },
+     "source_name": {
+      "default": "",
+      "title": "Source Name",
+      "type": "string"
+     },
+     "tumor_mesh_url": {
+      "title": "Tumor Mesh Url",
+      "type": "string"
+     },
+     "volume_cc": {
+      "title": "Volume Cc",
+      "type": "number"
+     },
+     "warnings": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Warnings",
+      "type": "array"
+     }
+    },
+    "required": [
+     "tumor_mesh_url",
+     "volume_cc",
+     "enhancing_cc",
+     "center",
+     "same_series"
+    ],
+    "title": "TumorOut",
     "type": "object"
    },
    "UiatsItem": {
@@ -23307,6 +23499,64 @@
     ]
    }
   },
+  "/api/port/{session_id}/a-medida": {
+   "post": {
+    "description": "La boca apoyada en la superficie del tumor sobre el eje, la sección más pequeña\nque abarque su ancho visto desde el tubo y el giro del óvalo. No guarda: el panel\naplica la propuesta y la guarda como cualquier cambio.",
+    "operationId": "ajustar_al_tumor_api_port__session_id__a_medida_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/PortTailorRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PortTailorOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Ajustar el puerto al tumor: boca sobre él, sección y giro",
+    "tags": [
+     "port"
+    ]
+   }
+  },
   "/api/port/{session_id}/ficha": {
    "get": {
     "operationId": "get_ficha_api_port__session_id__ficha_get",
@@ -23347,6 +23597,96 @@
      }
     ],
     "summary": "Ficha dimensional del puerto tubular en PDF",
+    "tags": [
+     "port"
+    ]
+   }
+  },
+  "/api/port/{session_id}/pieza.stl": {
+   "get": {
+    "operationId": "pieza_stl_api_port__session_id__pieza_stl_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "La pieza a medida (tubo estirado), STL para el taller",
+    "tags": [
+     "port"
+    ]
+   }
+  },
+  "/api/port/{session_id}/pieza.vtp": {
+   "get": {
+    "operationId": "pieza_vtp_api_port__session_id__pieza_vtp_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "La pieza a medida en el marco del visor (VTP)",
     "tags": [
      "port"
     ]
@@ -25780,6 +26120,268 @@
     "summary": "Record the team's decision",
     "tags": [
      "treatment"
+    ]
+   }
+  },
+  "/api/tumor/{session_id}": {
+   "delete": {
+    "operationId": "quitar_tumor_api_tumor__session_id__delete",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Quitar Tumor Api Tumor  Session Id  Delete",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Forget the loaded tumour",
+    "tags": [
+     "tumor"
+    ]
+   },
+   "get": {
+    "operationId": "leer_tumor_api_tumor__session_id__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/TumorOut"
+          },
+          {
+           "type": "null"
+          }
+         ],
+         "title": "Response Leer Tumor Api Tumor  Session Id  Get"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "The tumour loaded in this session, or null",
+    "tags": [
+     "tumor"
+    ]
+   },
+   "post": {
+    "description": "Resamples the segmentation onto the loaded series (nearest neighbour, in patient coordinates), meshes it in the session's mesh frame, and estimates the part that enhances on contrast T1. Replaces any tumour loaded before.",
+    "operationId": "subir_tumor_api_tumor__session_id__post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "multipart/form-data": {
+       "schema": {
+        "$ref": "#/components/schemas/Body_subir_tumor_api_tumor__session_id__post"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/TumorOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Load the marked tumour (DICOM SEG) onto the loaded series",
+    "tags": [
+     "tumor"
+    ]
+   }
+  },
+  "/api/tumor/{session_id}/cerebro": {
+   "delete": {
+    "operationId": "quitar_cerebro_api_tumor__session_id__cerebro_delete",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Quitar Cerebro Api Tumor  Session Id  Cerebro Delete",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Forget the brain surface",
+    "tags": [
+     "tumor"
+    ]
+   },
+   "post": {
+    "operationId": "subir_cerebro_api_tumor__session_id__cerebro_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "multipart/form-data": {
+       "schema": {
+        "$ref": "#/components/schemas/Body_subir_cerebro_api_tumor__session_id__cerebro_post"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/TumorOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Load the brain surface (DICOM SEG) as context around the tumour",
+    "tags": [
+     "tumor"
     ]
    }
   },

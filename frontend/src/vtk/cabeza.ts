@@ -33,6 +33,15 @@ export function esTc(modalidad: string | null | undefined): boolean {
   return (modalidad ?? "").trim().toUpperCase().startsWith("CT");
 }
 
+export function esRm(modalidad: string | null | undefined): boolean {
+  return (modalidad ?? "").trim().toUpperCase().startsWith("MR");
+}
+
+/** TC (piel y hueso) o RM (solo la piel: el hueso no se distingue del aire). */
+export function conCabeza(modalidad: string | null | undefined): boolean {
+  return esTc(modalidad) || esRm(modalidad);
+}
+
 /** Opacidad de cada capa para la posición `t` del deslizador (0 a 1):
  *  0 = la piel al 50 % con el hueso al 25 % debajo; 0,5 = solo el hueso, al
  *  35 %; 1 = nada (solo vasos). Lineal entre esos tres puntos. */
@@ -56,9 +65,14 @@ export function textoCabeza(t: number): string {
  *  descargarlas otra vez. `ocultas` las lleva a 0 sin mover el deslizador:
  *  dentro de la vista por el tubo (taparían justo lo que se mira) y para la
  *  foto del informe (no entran en él). */
+/** Sin hueso debajo (una RM: solo la piel) la piel es todo lo que se interpone
+ *  entre la cámara y el tumor: va a la mitad de su opacidad. */
+export const PIEL_SOLA_FACTOR = 0.5;
+
 export function capasCabeza(superficies: HeadSurfacesOut | null, t: number, ocultas: boolean): MeshLayer[] {
   if (!superficies?.available) return [];
   const o = ocultas ? { piel: 0, hueso: 0 } : opacidadesCabeza(t);
+  if (!superficies.bone_url) o.piel *= PIEL_SOLA_FACTOR;
   const out: MeshLayer[] = [];
   if (superficies.bone_url) out.push({ id: ID_HUESO, url: superficies.bone_url, color: HUESO_COLOR, opacity: o.hueso, entorno: true });
   if (superficies.skin_url) out.push({ id: ID_PIEL, url: superficies.skin_url, color: PIEL_COLOR, opacity: o.piel, entorno: true });

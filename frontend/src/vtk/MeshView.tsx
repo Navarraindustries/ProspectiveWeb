@@ -226,6 +226,12 @@ export interface MeshLayer {
    *  admite `scalars`, `silhouette`, `frame` ni `suavizar`. Sí `userMatrix`:
    *  el modelo del puerto tubular es una capa de entorno colocada. */
   entorno?: boolean;
+  /** Capa de entorno que SÍ cuenta para ENCUADRAR: el cerebro alrededor de un
+   *  tumor, que sin vasos es el contexto que hay que ver entero. */
+  encuadra?: boolean;
+  /** Luz propia de la capa (ambiente, 0 a 1; el material normal lleva 0,15):
+   *  lo que brilla por sí mismo, como lo que capta con la luz azul del tumor. */
+  brillo?: number;
 }
 
 /** Vista por el tubo: vtk.js aplica el ángulo de visión al alto de la celda. En
@@ -926,6 +932,7 @@ export function MeshView({
       if (!foco || conFoco) {
         prop.setColor(...l.color);
         prop.setOpacity(foco ? 1 : l.opacity ?? 1);
+        if (!foco) prop.setAmbient(l.brillo ?? 0.15);
       }
       if (esDeEntorno(l)) { if (verEntorno(actor, l.opacity ?? 1)) aparece = true; }
       else if (conFoco) actor.setVisibility(true);
@@ -1030,7 +1037,7 @@ export function MeshView({
   const key = sceneKey(layers, focusUrl);
   const geoKey = geometryKey(layers);
   const entornoKey = layers.filter(esDeEntorno).map((l) => `${l.id}=${l.url}`).join(";");
-  const appearanceKey = layers.map((l) => `${l.id ?? l.url}|${l.color.join(",")}|${l.opacity ?? 1}`).join(";");
+  const appearanceKey = layers.map((l) => `${l.id ?? l.url}|${l.color.join(",")}|${l.opacity ?? 1}|${l.brillo ?? ""}`).join(";");
   const markerKey = markers.map((m) => `${m.pos.join(",")}|${m.color.join(",")}|${m.scale ?? 1}|${m.encima ? 1 : 0}`).join(";");
   const focusKey = focus ? `${focus.pos.join(",")}|${focus.color.join(",")}|${focus.radiusMm}` : "";
   const planeKey = planes.map((p) => p.corners.flat().join(",") + "|" + p.color.join(",")).join(";");
@@ -1517,7 +1524,8 @@ export function MeshView({
         // La piel y el hueso (capas de entorno) no dictan el encuadre: ENCUADRAR
         // sigue encuadrando los vasos, no la cabeza entera. Se apartan solo
         // mientras se encuadra; el remate recalcula el recorte con ellas dentro.
-        const entorno = [...entornoActors.current.values()];
+        const encuadran = new Set(latestLayers.current.filter((l) => l.encuadra && l.id).map((l) => l.id as string));
+        const entorno = [...entornoActors.current].filter(([id]) => !encuadran.has(id)).map(([, a]) => a);
         for (const a of entorno) a.setUseBounds(false);
         h.renderer.resetCamera();
         for (const a of entorno) a.setUseBounds(true);
@@ -1831,7 +1839,7 @@ export function MeshView({
           prop.setInterpolationToPhong();
           // Material sobrio: poca luz propia para que el relieve lo den las dos
           // luces, y un brillo contenido que no quema la cúpula.
-          prop.setAmbient(0.15); prop.setDiffuse(0.85); prop.setSpecular(0.25); prop.setSpecularPower(24);
+          prop.setAmbient(layer.brillo ?? 0.15); prop.setDiffuse(0.85); prop.setSpecular(0.25); prop.setSpecularPower(24);
 
           // Highlight the focused layer (selected candidate): lift it off the
           // dimmed tree with a self-lit glow and a crisp specular sheen.
@@ -2201,7 +2209,7 @@ export function MeshView({
           prop.setOpacity(cur.opacity ?? 1);
           prop.setInterpolationToPhong();
           // Mate: un brillo sobre la piel translúcida se leería como otra superficie.
-          prop.setAmbient(0.15); prop.setDiffuse(0.85); prop.setSpecular(0.1); prop.setSpecularPower(12);
+          prop.setAmbient(cur.brillo ?? 0.15); prop.setDiffuse(0.85); prop.setSpecular(0.1); prop.setSpecularPower(12);
           const seVe = (cur.opacity ?? 1) > 0;
           actor.setVisibility(seVe);
           // Nace ya en su sitio, como las demás capas con nombre: el efecto de

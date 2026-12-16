@@ -178,7 +178,7 @@ def _guardar(session_id: str, generacion: int, superficies: calculo.SuperficiesC
 def get_head(session_id: str) -> HeadSurfacesOut:
     _comprobar(session_id)
     modalidad = read_state(session_id, "dicom.modality", "")
-    if modalidad and not calculo.es_tc(modalidad):
+    if modalidad and not calculo.con_cabeza(modalidad):
         return _sin(calculo.MOTIVO_NO_TC)      # sin cargar el volumen para decirlo
 
     with cerrojo_de_sesion(session_id, _RECURSO):
@@ -191,9 +191,9 @@ def get_head(session_id: str) -> HeadSurfacesOut:
             muestras, modalidad_del_volumen, motivo = _muestras(session_id)
             if muestras is None:
                 return _sin(motivo)
-            if not calculo.es_tc(modalidad or modalidad_del_volumen):
+            if not calculo.con_cabeza(modalidad or modalidad_del_volumen):
                 return _sin(calculo.MOTIVO_NO_TC)
-            superficies = calculo.superficies_de_muestras(muestras)
+            superficies = calculo.superficies_de_muestras(muestras, modalidad or modalidad_del_volumen)
             return _guardar(session_id, generacion, superficies)
         except Exception as exc:
             logger.exception("Head surfaces failed")

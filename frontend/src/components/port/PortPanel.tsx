@@ -27,7 +27,8 @@ import { usePlanning } from "../../store/planning";
 import {
   aNumero, calculadoPara, cilindroDe, claveDe, planGuardadoEs, puertoDesdePlan, rangoProfundidad, type PuertoLocal,
 } from "../../vtk/puerto";
-import { alcanceDelTubo, modeloElegido } from "../../vtk/puertoModelo";
+import { modeloElegido, piezaAMedida } from "../../vtk/puertoModelo";
+import { TumorPuerto } from "./TumorPuerto";
 import { textoDeMarcado } from "../../vtk/puertoModo";
 import { Button } from "../Button";
 import { ConfirmDialog } from "../ConfirmDialog";
@@ -490,8 +491,9 @@ export function PortPanel() {
   // se pinta el genérico y se dice. El plan no se toca: en un servidor sin la
   // carpeta de modelos, abrir el panel no debe borrar la pieza elegida en otro.
   const modeloPerdido = modelosPuerto !== null && puerto.modeloId !== null && !modelo;
+  // La pieza se fabrica a medida (Santiago, 15-12-2026): el tubo del modelo, hasta la boca.
   const alcance = modelo && cilindro
-    ? alcanceDelTubo(rangoTubo?.max ?? Number.NaN, modelo.tube_length_mm ?? modelo.measured_tube_length_mm)
+    ? piezaAMedida(rangoTubo?.max ?? Number.NaN, modelo.measured_tube_length_mm ?? modelo.tube_length_mm)
     : null;
 
   return (
@@ -505,6 +507,8 @@ export function PortPanel() {
 
       {/* Qué puerto se pinta: el modelo elegido o, sin uno que el catálogo sirva, el genérico. */}
       <div style={{ fontSize: 11, color: "var(--muted-foreground)", textAlign: "right" }}>{modelo ? modelo.name : "genérico · provisional"}</div>
+
+      <TumorPuerto />
 
       <div role="group" aria-label="Marcar puntos del puerto" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
         <Button variant={pickMode === "port_a" ? "secondary" : "outline"} size="sm" aria-pressed={pickMode === "port_a"}
@@ -615,7 +619,7 @@ export function PortPanel() {
           <Button variant={vistaTubo ? "secondary" : "outline"} size="sm" disabled={!puedeVerPorElTubo && !vistaTubo} aria-pressed={vistaTubo} style={smallBtn}
                   title={puedeVerPorElTubo || vistaTubo
                     ? "Pone la cámara 3D sobre el eje del puerto, mirando de la entrada a la boca; el deslizador de profundidad la avanza"
-                    : "Hace falta la malla de vasos: la vista por el tubo es de la escena 3D"}
+                    : "Hace falta la escena 3D (la malla de vasos o el tumor marcado) y estar del paso 2 en adelante"}
                   onClick={alternarTubo}>
             {vistaTubo ? "Salir de la vista por el tubo" : "Vista por el tubo"}
           </Button>
@@ -640,6 +644,14 @@ export function PortPanel() {
                 onClick={() => { if (sessionId) window.open(api.portSheetUrl(sessionId), "_blank", "noopener"); }}>
           Ficha PDF
         </Button>
+        {/* La pieza a medida del plan guardado: el tubo del modelo estirado hasta la boca. */}
+        {modelo && (
+          <Button variant="outline" size="sm" disabled={!resultado || !guardado} style={smallBtn}
+                  title="El modelo con el tubo estirado o recortado hasta la boca, en STL, para el taller"
+                  onClick={() => { if (sessionId) window.open(api.piezaPuertoStlUrl(sessionId), "_blank", "noopener"); }}>
+            STL de la pieza
+          </Button>
+        )}
         <Button variant="outline" size="sm" disabled={!hayAlgo} onClick={() => setConfirmando(true)}
                 style={{ ...smallBtn, color: "var(--destructive)" }}>
           Quitar

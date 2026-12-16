@@ -61,6 +61,11 @@ export interface ViewerHeaderProps {
   hasRed?: boolean;
   showRed?: boolean;
   onShowRedChange?: (on: boolean) => void;
+  /** LUZ AZUL: las dos luces del retractor sobre el tumor (tumorCapas.ts). Solo con tumor. */
+  hasLuz?: boolean;
+  luzAzul?: boolean;
+  onLuzAzulChange?: (on: boolean) => void;
+  avisoLuz?: string;
   /** «?» al final de la banda: abre la hoja de atajos (la misma que la tecla). */
   onHelp?: () => void;
   /** Aviso de nivel del volumen («Vista previa en baja resolución…»): una sola vez,
@@ -84,7 +89,7 @@ export function ViewerHeader(props: ViewerHeaderProps) {
     syncViews, onSyncViewsChange,
     hasClipField, showClipField, clipRehearsal, onShowClipFieldChange, onHelp,
     levelNote, capas, onCapaChange, cabeza, onCabezaChange, hasCalibre, showCalibre, onShowCalibreChange,
-    hasRed, showRed, onShowRedChange,
+    hasRed, showRed, onShowRedChange, hasLuz, luzAzul, onLuzAzulChange, avisoLuz,
   } = props;
   // Ancho de la banda para elegir el nivel y abreviar sus rótulos.
   const [bandWidth, setBandWidth] = useState(Number.POSITIVE_INFINITY);
@@ -164,6 +169,11 @@ export function ViewerHeader(props: ViewerHeaderProps) {
           <HudToggleGroup options={[{ key: "calibre", label: `${compact ? "Ø" : "CALIBRE"} ${showCalibre ? "●" : "○"}`,
                                       title: showCalibre ? CALIBRE_TITULO_ON : CALIBRE_TITULO_OFF }]}
             value={showCalibre ? "calibre" : ""} onChange={() => onShowCalibreChange(!showCalibre)} />
+        )}
+        {hasLuz && onLuzAzulChange && (
+          <HudToggleGroup options={[{ key: "luz", label: `LUZ AZUL ${luzAzul ? "●" : "○"}`,
+                                      title: luzAzul ? `Volver a la luz blanca. ${avisoLuz ?? ""}` : `Ver el tumor con la luz azul de la fluorescencia. ${avisoLuz ?? ""}` }]}
+            value={luzAzul ? "luz" : ""} onChange={() => onLuzAzulChange(!luzAzul)} />
         )}
         {hasRed && onShowRedChange && (
           <HudToggleGroup options={[{ key: "red", label: `RED ${showRed ? "●" : "○"}`,

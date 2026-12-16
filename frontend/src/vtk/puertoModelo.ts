@@ -117,13 +117,27 @@ export function piezaALaVista(porElTubo: boolean, fotoInforme: boolean): boolean
  *  `oculta` (cuando no está a la vista, `piezaALaVista`) la lleva a opacidad 0
  *  sin sacarla de la escena: al volver no hay que pedirla otra vez, y el ensayo
  *  que hubiera sigue donde iba. */
-export function capaDelModelo(p: PuertoLocal, modelo: PortModelOut | null, oculta: boolean): MeshLayer[] {
+export function capaDelModelo(p: PuertoLocal, modelo: PortModelOut | null, oculta: boolean,
+                              urlPieza: string | null = null): MeshLayer[] {
   // Con A y B a menos de 1 mm tampoco hay cilindro (`cilindroDe`): no hay eje fiable.
   if (!modelo?.mesh_url || !p.a || !p.b || !cilindroDe(p)) return [];
+  // La pieza es a medida: con el plan guardado se pinta su tubo estirado hasta
+  // la boca (`urlPieza`); mientras no, el modelo dibujado.
   return [{
-    id: ID_MODELO_PUERTO, url: modelo.mesh_url, color: COLOR, opacity: oculta ? 0 : OPACIDAD_MODELO,
+    id: ID_MODELO_PUERTO, url: urlPieza ?? modelo.mesh_url, color: COLOR, opacity: oculta ? 0 : OPACIDAD_MODELO,
     entorno: true, userMatrix: matrizDelModelo(p.a, p.b, p.giroGrados),
   }];
+}
+
+/** La pieza a medida: el tubo del modelo, estirado o recortado hasta la boca.
+ *  La regla es de Santiago (15-12-2026): el puerto se fabrica para cada
+ *  paciente, así que el tubo mide la profundidad A→B. Null si falta una cifra. */
+export function piezaAMedida(profundidadMm: number, largoTuboMm: number | null): string | null {
+  if (largoTuboMm == null || !Number.isFinite(largoTuboMm) || !Number.isFinite(profundidadMm)) return null;
+  const cambio = Math.round((profundidadMm - largoTuboMm) * 10) / 10;
+  const base = `Pieza a medida: tubo de ${cifra(profundidadMm)} mm`;
+  if (cambio === 0) return `${base} (el del modelo, tal cual)`;
+  return `${base} (el del modelo de ${cifraCorta(largoTuboMm)} mm, ${cambio > 0 ? "alargado" : "recortado"} ${cifra(Math.abs(cambio))} mm)`;
 }
 
 /** Lo que el panel dice del largo del tubo frente a la profundidad marcada

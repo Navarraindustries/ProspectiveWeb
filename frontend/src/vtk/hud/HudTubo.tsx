@@ -23,12 +23,14 @@ export const ROTULO_TOP_PX = 52;
  *  sin salir de la vista; el aviso va a 40 px y acaba en 76), debajo de él. */
 export const ROTULO_BAJO_AVISO_PX = 84;
 
-export function HudTubo({ profundidadMm, largoMm, diametroInteriorMm, bajoAviso = false, lecturasHastaPx = 0, onSalir }: {
+export function HudTubo({ profundidadMm, largoMm, diametroInteriorMm, luzMm = null, bajoAviso = false, lecturasHastaPx = 0, onSalir }: {
   /** Profundidad de la cámara desde A, ya acotada al tubo. */
   profundidadMm: number;
   /** Longitud A→B. */
   largoMm: number;
   diametroInteriorMm: number;
+  /** Con un modelo elegido, su luz [mayor, menor]: el tubo es ese, no el cilindro tecleado. */
+  luzMm?: number[] | null;
   /** Hay un aviso de marcado arriba y centrado: el rótulo le deja el sitio. */
   bajoAviso?: boolean;
   /** Hasta dónde bajan las lecturas de arriba a la izquierda (px desde arriba):
@@ -68,7 +70,8 @@ export function HudTubo({ profundidadMm, largoMm, diametroInteriorMm, bajoAviso 
       <div className="hud">
         <div className="hud-readout hud-prompt"
              style={{ top: Math.max(bajoAviso ? ROTULO_BAJO_AVISO_PX : ROTULO_TOP_PX, lecturasHastaPx), left: "50%", transform: "translateX(-50%)", textAlign: "center", fontSize: 12, color: PUERTO_HEX }}>
-          <div>{`POR EL TUBO · ${mm(profundidadMm)} mm de ${mm(largoMm)} mm · Ø int. ${mm(diametroInteriorMm)} mm`}</div>
+          <div>{`POR EL TUBO · ${mm(profundidadMm)} mm de ${mm(largoMm)} mm · ${luzMm && luzMm.length === 2
+            ? `luz ${mm(luzMm[0])} × ${mm(luzMm[1])} mm` : `Ø int. ${mm(diametroInteriorMm)} mm`}`}</div>
           <div style={{ color: "var(--hud-text)" }}>ESC · SALIR</div>
         </div>
       </div>

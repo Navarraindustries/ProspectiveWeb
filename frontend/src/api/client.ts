@@ -52,7 +52,7 @@ import type {
   ClStentPreviewRequest,
   ClStentRequest,
   ClStentResult,
-  StentTresClicsRequest, DispositivoPropio, ColocarRequest, ColocadoOut, ControlArteriasRequest, ControlArteriasResult, BifurcacionRequest, BifurcacionResult,
+  StentTresClicsRequest, DispositivoPropio, ColocarRequest, ColocadoOut, TumorOut, PortTailorRequest, PortTailorOut, ControlArteriasRequest, ControlArteriasResult, BifurcacionRequest, BifurcacionResult,
   StentTresClicsResult,
   CoilConstructResult,
   CoilLibraryItem,
@@ -836,6 +836,27 @@ export const api = {
     post<DockProposalOut>(`/api/port/${sessionId}/proponer-acople`, req),
   /** La ficha en PDF, para abrirla en otra pestaña. */
   portSheetUrl: (sessionId: string) => `/api/port/${sessionId}/ficha`,
+  /** El tumor marcado: se sube un DICOM SEG y se lleva a la serie cargada. */
+  subirTumor: (sessionId: string, file: File) => {
+    const fd = new FormData();
+    fd.append("file", file, file.name);
+    return post<TumorOut>(`/api/tumor/${sessionId}`, fd, 120_000);
+  },
+  leerTumor: (sessionId: string) => get<TumorOut | null>(`/api/tumor/${sessionId}`),
+  quitarTumor: (sessionId: string) => request<{ ok: boolean }>(`/api/tumor/${sessionId}`, { method: "DELETE" }),
+  /** El cerebro marcado (DICOM SEG) como superficie translúcida alrededor del tumor. */
+  subirCerebro: (sessionId: string, file: File) => {
+    const fd = new FormData();
+    fd.append("file", file, file.name);
+    return post<TumorOut>(`/api/tumor/${sessionId}/cerebro`, fd, 120_000);
+  },
+  quitarCerebro: (sessionId: string) => request<{ ok: boolean }>(`/api/tumor/${sessionId}/cerebro`, { method: "DELETE" }),
+  /** La boca sobre el tumor, la sección y el giro. No guarda: el panel aplica. */
+  ajustarPuertoAlTumor: (sessionId: string, req: PortTailorRequest) =>
+    post<PortTailorOut>(`/api/port/${sessionId}/a-medida`, req),
+  /** La pieza a medida del plan guardado: STL para el taller y VTP para el visor. */
+  piezaPuertoStlUrl: (sessionId: string) => `/api/port/${sessionId}/pieza.stl`,
+  piezaPuertoVtpUrl: (sessionId: string, revision: number) => `/api/port/${sessionId}/pieza.vtp?v=${revision}`,
   /** Los modelos del puerto de la carpeta del servidor. Sin carpeta, una lista
    *  vacía: no hay catálogo y el puerto es el cilindro genérico. */
   portModels: () => get<PortModelOut[]>("/api/port/models"),

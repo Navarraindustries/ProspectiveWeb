@@ -21,6 +21,9 @@ const { api, ApiError } = vi.hoisted(() => {
     api: {
       getPort: vi.fn(), savePort: vi.fn(), clearPort: vi.fn(), portModels: vi.fn(),
       portSheetUrl: (id: string) => `/api/port/${id}/ficha`,
+      piezaPuertoStlUrl: (id: string) => `/api/port/${id}/pieza.stl`,
+      // Sin tumor marcado: el panel de siempre (TumorPuerto.test.tsx prueba el tumor).
+      leerTumor: vi.fn(() => Promise.resolve(null)),
     },
   };
 });
@@ -1221,17 +1224,18 @@ describe("PortPanel: modelo y giro", () => {
     expect(screen.getByText(/→ Ø exterior/)).toBeInTheDocument();
   });
 
-  it("dice si el tubo del modelo alcanza la profundidad marcada, y con qué cilindro se mide", async () => {
+  it("dice cómo queda la pieza a medida (el tubo del modelo hasta la boca), y con qué cilindro se mide", async () => {
     await conCatalogo();   // A→B = 42 mm
-    expect(screen.queryByText(/este tubo mide/)).toBeNull();
+    expect(screen.queryByText(/Pieza a medida/)).toBeNull();
     expect(screen.queryByText(NOTA_MEDIDA)).toBeNull();
     elegir("tubo-50");
-    expect(screen.getByText("Profundidad 42,0 mm: este tubo mide 50 mm, alcanza, sobran 8,0 mm")).toBeInTheDocument();
+    // El tubo medido del modelo de 50 mm son 49,8 mm: se recorta hasta los 42 de A→B.
+    expect(screen.getByText("Pieza a medida: tubo de 42,0 mm (el del modelo de 49,8 mm, recortado 7,8 mm)")).toBeInTheDocument();
     expect(screen.getByText(NOTA_MEDIDA)).toBeInTheDocument();
     elegir("tubo-30");
-    expect(screen.getByText("Profundidad 42,0 mm: este tubo mide 30 mm, se queda 12,0 mm corto")).toBeInTheDocument();
+    expect(screen.getByText("Pieza a medida: tubo de 42,0 mm (el del modelo de 29,8 mm, alargado 12,2 mm)")).toBeInTheDocument();
     elegir("");
-    expect(screen.queryByText(/este tubo mide/)).toBeNull();
+    expect(screen.queryByText(/Pieza a medida/)).toBeNull();
     expect(screen.queryByText(NOTA_MEDIDA)).toBeNull();
   });
 
@@ -1381,6 +1385,38 @@ describe("PortPanel: ensayar colocación", () => {
     expect(z.length).toBeGreaterThan(10);
     for (let i = 1; i < z.length; i++) expect(z[i]).toBeGreaterThanOrEqual(z[i - 1] - 1e-9);
     cerca(p.matrices.at(-1)!, colocada());
+  });
+
+  it("sin tumor no hay simulación con luz azul", async () => {
+    await preparado();
+    expect(screen.queryByRole("button", { name: "Simular con luz azul" })).toBeNull();
+  });
+
+  it("con tumor, «Simular con luz azul» enciende la luz poco a poco, mete la pieza y acaba mirando por el tubo", async () => {
+    const p = await preparado();
+    act(() => {
+      visto!.setTumor({ tumor_mesh_url: "/t.vtp", enhancing_mesh_url: "/r.vtp", volume_cc: 17, enhancing_cc: 12,
+                        center: { x: 1, y: 2, z: 30 }, same_series: true, source_name: "seg", warnings: [] });
+      visto!.setPuedeVerPorElTubo(true);
+    });
+    expect(screen.getByText(/Ilustrativo: no es la fluorescencia real/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Simular con luz azul" }));
+    // La pieza espera fuera mientras cambia la luz.
+    cerca(punta(p.matrices.at(-1)), [1, 2, 3 - 80]);
+    expect(screen.getByText(/Encendiendo la luz azul/)).toBeInTheDocument();
+    await pasar(1500);
+    const aMedias = visto!.luz;
+    expect(aMedias).toBeGreaterThan(0);
+    expect(aMedias).toBeLessThan(1);
+    cerca(punta(p.matrices.at(-1)), [1, 2, 3 - 80]);
+    await pasar(2000);
+    expect(visto!.luz).toBe(1);
+    await pasar(9000);
+    // Colocada, y con la luz azul se mira por el tubo.
+    await pasar(1000);
+    expect(visto!.vistaTubo).toBe(true);
+    expect(visto!.luz).toBe(1);
+    expect(api.savePort).not.toHaveBeenCalled();
   });
 
   it("dice cómo se graba el vídeo: con el botón de la barra superior, sin otro botón aquí", async () => {

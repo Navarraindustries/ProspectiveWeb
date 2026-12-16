@@ -318,10 +318,10 @@ def buscar(model_id: str) -> ModeloPuerto | None:
 
 # --- La malla en el marco canónico -----------------------------------------
 
-def _malla_canonica(ruta: Path, medido: _Medido) -> bytes:
+def _malla_canonica(ruta: Path, medido: _Medido, poly: vtk.vtkPolyData | None = None) -> bytes:
     from services.segmentation import write_vtp
 
-    poly = _leer_stl(ruta)
+    poly = _leer_stl(ruta) if poly is None else poly
     puntos = _a_los_ejes_canonicos(vtk_to_numpy(poly.GetPoints().GetData()).astype(np.float64))
     puntos -= np.asarray(medido.traslado)
     nuevos = vtk.vtkPoints()
@@ -366,3 +366,57 @@ def malla_vtp(model_id: str) -> bytes:
         datos = _malla_canonica(ruta, _MEDIDOS[ruta][1])
         _MALLAS[ruta] = (firma, datos)
         return datos
+
+
+# --- La pieza a medida -------------------------------------------------------
+
+def estirar_tubo(desde_punta: np.ndarray, largo_tubo_mm: float, nuevo_mm: float) -> np.ndarray:
+    """La coordenada a lo largo del tubo (desde la punta) tras estirar SOLO el tubo.
+
+    Lo que está en el tubo se escala; el cabezal, más allá, se desplaza entero
+    sin deformarse. Como la mordaza de los clips Navarro (navarro.resize_jaw):
+    la sección y el cabezal son los del diseño.
+    """
+    k = nuevo_mm / largo_tubo_mm
+    return np.where(desde_punta <= largo_tubo_mm, desde_punta * k, desde_punta + (nuevo_mm - largo_tubo_mm))
+
+
+def pieza_estirada(model_id: str, largo_tubo_mm: float) -> tuple[bytes, bytes]:
+    """(STL en la convención del fichero, VTP en el marco canónico) con el tubo a esa longitud.
+
+    El STL es para el taller: mismos ejes y unidades que el del diseñador. El VTP
+    es el que pinta el visor. Es una vista previa geométrica del diseño estirado,
+    no el maestro de fabricación, que sale del CAD paramétrico.
+    """
+    if not (LARGO_MINIMO_MM <= largo_tubo_mm <= LARGO_MAXIMO_MM):
+        raise ValueError(f"El tubo debe medir entre {LARGO_MINIMO_MM:.0f} y {LARGO_MAXIMO_MM:.0f} mm.")
+    with _GUARDA:
+        encontrado = next(((m, r, f) for m, r, f in _catalogo() if m.id == model_id), None)
+        if encontrado is None:
+            raise ModeloNoEncontrado(model_id)
+        modelo, ruta, _firma_ = encontrado
+        if not modelo.valido:
+            raise ModeloNoValido(modelo.motivo)
+        medido = _MEDIDOS[ruta][1]
+    if not modelo.largo_tubo_medido_mm:
+        raise ModeloNoValido("No se pudo medir el tubo de este modelo: no se puede estirar.")
+    poly = _leer_stl(ruta)
+    p = vtk_to_numpy(poly.GetPoints().GetData()).astype(np.float64)
+    # En el fichero el tubo va por Y con la punta abajo; el canónico es (X, −Z, Y)
+    # menos el traslado, así que la distancia a la punta es y − traslado_z.
+    y0 = float(medido.traslado[2])
+    p[:, 1] = y0 + estirar_tubo(p[:, 1] - y0, float(modelo.largo_tubo_medido_mm), float(largo_tubo_mm))
+    puntos = vtk.vtkPoints()
+    puntos.SetData(numpy_to_vtk(np.ascontiguousarray(p, dtype=np.float32), deep=True))
+    poly.SetPoints(puntos)
+    with tempfile.TemporaryDirectory(prefix="prospective_pieza_") as carpeta:
+        destino = Path(carpeta) / "pieza.stl"
+        escritor = vtk.vtkSTLWriter()
+        escritor.SetFileName(str(destino))
+        escritor.SetInputData(poly)
+        escritor.SetFileTypeToBinary()
+        escritor.Write()
+        stl = destino.read_bytes()
+    copia = vtk.vtkPolyData()
+    copia.DeepCopy(poly)
+    return stl, _malla_canonica(ruta, medido, copia)

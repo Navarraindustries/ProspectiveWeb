@@ -1036,6 +1036,41 @@ export interface DockProposalOut {
   reason: string;
 }
 
+/* ── Tumor marcado (DICOM SEG) y puerto a medida de un glioma ──────────── */
+export interface TumorOut {
+  tumor_mesh_url: string;
+  /** La parte que capta contraste en la T1: la que la luz azul tiende a encender. */
+  enhancing_mesh_url: string | null;
+  volume_cc: number;
+  enhancing_cc: number;
+  center: Position3D;
+  /** El SEG nombra la serie cargada entre sus referencias. */
+  same_series: boolean;
+  source_name: string;
+  warnings: string[];
+  /** La superficie del cerebro, de su propio DICOM SEG, si se cargó: contexto alrededor del tumor. */
+  brain_mesh_url?: string | null;
+}
+
+export interface PortTailorRequest {
+  a: Position3D;
+  b?: Position3D | null;
+}
+
+export interface PortTailorOut {
+  b: Position3D;
+  depth_mm: number;
+  /** [mayor, menor] del tumor visto desde el tubo. */
+  tumor_width_mm: number[];
+  model_id: string | null;
+  /** Luz [mayor, menor] de la sección elegida. */
+  section_mm: number[] | null;
+  roll_deg: number;
+  /** La luz de la sección abarca el ancho del tumor. */
+  covers: boolean;
+  warnings: string[];
+}
+
 /* ── Cabeza: piel y hueso de la TC, contexto translúcido del 3D ────────── */
 export interface HeadSurfacesOut {
   /** false: no hay ninguna de las dos (no es TC, no hay volumen…) y `reason` dice por qué. */

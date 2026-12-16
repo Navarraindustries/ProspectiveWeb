@@ -6,7 +6,7 @@
 import { useCallback, useRef, useState } from "react";
 import { api } from "../api/client";
 import type { HeadSurfacesOut } from "../api/types";
-import { esTc, MOTIVO_NO_TC, MOTIVO_VOLUMEN_CAMBIO, type EstadoCabeza } from "./cabeza";
+import { conCabeza, MOTIVO_NO_TC, MOTIVO_VOLUMEN_CAMBIO, type EstadoCabeza } from "./cabeza";
 
 export interface Cabeza extends EstadoCabeza {
   setT: (t: number) => void;
@@ -48,7 +48,7 @@ export function useCabeza(sessionId: string | null, volumeVersion: number, modal
   const vigente = estado.epoca === epoca.current ? estado : nuevo(epoca.current);
 
   // Sin modalidad no se sabe: lo dice el servidor al pedirlas.
-  const noTc = (modalidad ?? "").trim() !== "" && !esTc(modalidad);
+  const noTc = (modalidad ?? "").trim() !== "" && !conCabeza(modalidad);
   const negado = !!vigente.superficies && !vigente.superficies.available;
   const disponible = !!sessionId && !noTc && !negado;
 

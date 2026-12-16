@@ -188,6 +188,8 @@ export type Contrato = [
   Cabe<Completo<S["ControlArteriasResult"]>, ui.ControlArteriasResult>,
   Cabe<Completo<S["DispositivoPropioOut"]>, ui.DispositivoPropio>,
   Cabe<Completo<S["ColocadoOut"]>, ui.ColocadoOut>,
+  Cabe<Completo<S["TumorOut"]>, ui.TumorOut>,
+  Cabe<Completo<S["PortTailorOut"]>, ui.PortTailorOut>,
   Cabe<Completo<S["BifurcacionResult"]>, ui.BifurcacionResult>,
   Cabe<Completo<S["VesselNetworkResult"]>, ui.VesselNetworkResult>,
   Cabe<Completo<S["IvusBranch"]>, ui.IvusBranch>,
@@ -229,6 +231,8 @@ type Nada<T extends never> = T;
 
 export type Peticiones = [
   Envia<ui.AttachRequest, S["AttachRequest"]>,
+  Envia<ui.PortTailorRequest, S["PortTailorRequest"]>,
+  Nada<Exclude<keyof ui.PortTailorRequest, keyof S["PortTailorRequest"]>>,
   Nada<Exclude<keyof ui.AttachRequest, keyof S["AttachRequest"]>>,
   Envia<ui.CaptureCreate, S["CaptureCreate"]>,
   Nada<Exclude<keyof ui.CaptureCreate, keyof S["CaptureCreate"]>>,

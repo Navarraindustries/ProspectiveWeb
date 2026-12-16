@@ -2539,6 +2539,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/port/{session_id}/a-medida": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ajustar el puerto al tumor: boca sobre él, sección y giro
+         * @description La boca apoyada en la superficie del tumor sobre el eje, la sección más pequeña
+         *     que abarque su ancho visto desde el tubo y el giro del óvalo. No guarda: el panel
+         *     aplica la propuesta y la guarda como cualquier cambio.
+         */
+        post: operations["ajustar_al_tumor_api_port__session_id__a_medida_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/port/{session_id}/ficha": {
         parameters: {
             query?: never;
@@ -2548,6 +2570,40 @@ export interface paths {
         };
         /** Ficha dimensional del puerto tubular en PDF */
         get: operations["get_ficha_api_port__session_id__ficha_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/port/{session_id}/pieza.stl": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** La pieza a medida (tubo estirado), STL para el taller */
+        get: operations["pieza_stl_api_port__session_id__pieza_stl_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/port/{session_id}/pieza.vtp": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** La pieza a medida en el marco del visor (VTP) */
+        get: operations["pieza_vtp_api_port__session_id__pieza_vtp_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3358,6 +3414,46 @@ export interface paths {
         put: operations["set_team_decision_api_treatment_decision__session_id__team_put"];
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tumor/{session_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The tumour loaded in this session, or null */
+        get: operations["leer_tumor_api_tumor__session_id__get"];
+        put?: never;
+        /**
+         * Load the marked tumour (DICOM SEG) onto the loaded series
+         * @description Resamples the segmentation onto the loaded series (nearest neighbour, in patient coordinates), meshes it in the session's mesh frame, and estimates the part that enhances on contrast T1. Replaces any tumour loaded before.
+         */
+        post: operations["subir_tumor_api_tumor__session_id__post"];
+        /** Forget the loaded tumour */
+        delete: operations["quitar_tumor_api_tumor__session_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tumor/{session_id}/cerebro": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Load the brain surface (DICOM SEG) as context around the tumour */
+        post: operations["subir_cerebro_api_tumor__session_id__cerebro_post"];
+        /** Forget the brain surface */
+        delete: operations["quitar_cerebro_api_tumor__session_id__cerebro_delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -4255,6 +4351,16 @@ export interface components {
             university: string;
             /** Username */
             username: string;
+        };
+        /** Body_subir_cerebro_api_tumor__session_id__cerebro_post */
+        Body_subir_cerebro_api_tumor__session_id__cerebro_post: {
+            /** File */
+            file: string;
+        };
+        /** Body_subir_tumor_api_tumor__session_id__post */
+        Body_subir_tumor_api_tumor__session_id__post: {
+            /** File */
+            file: string;
         };
         /** Body_upload_custom_clip_api_clips_custom__session_id__post */
         Body_upload_custom_clip_api_clips_custom__session_id__post: {
@@ -10110,6 +10216,35 @@ export interface components {
             /** Stale */
             stale: boolean;
         };
+        /**
+         * PortTailorOut
+         * @description La boca sobre el tumor, la sección y el giro (services/puerto_a_medida.py).
+         */
+        PortTailorOut: {
+            b: components["schemas"]["Position3D"];
+            /** Covers */
+            covers: boolean;
+            /** Depth Mm */
+            depth_mm: number;
+            /** Model Id */
+            model_id: string | null;
+            /** Roll Deg */
+            roll_deg: number;
+            /** Section Mm */
+            section_mm: number[] | null;
+            /** Tumor Width Mm */
+            tumor_width_mm: number[];
+            /** Warnings */
+            warnings: string[];
+        };
+        /**
+         * PortTailorRequest
+         * @description Para ajustar el puerto al tumor: la entrada y, si se marcó, el objetivo.
+         */
+        PortTailorRequest: {
+            a: components["schemas"]["Position3D"];
+            b?: components["schemas"]["Position3D"] | null;
+        };
         /** PortVesselOut */
         PortVesselOut: {
             /** Calibre Mm */
@@ -12300,6 +12435,39 @@ export interface components {
             recommendation_key: "clip" | "endo" | "mdt" | "surveillance";
             /** @description La decisión del equipo, si se ha registrado. Va aparte de la recomendación y no se borra con ella: re-evaluar o cambiar la localización tira lo del motor, no lo que decidió el equipo. */
             team?: components["schemas"]["TeamDecision"] | null;
+        };
+        /** TumorOut */
+        TumorOut: {
+            /**
+             * Brain Mesh Url
+             * @description Brain surface from its own DICOM SEG, if loaded
+             */
+            brain_mesh_url?: string | null;
+            /** @description Tumour centre in the mesh frame (mm from voxel 0) */
+            center: components["schemas"]["Position3D"];
+            /** Enhancing Cc */
+            enhancing_cc: number;
+            /**
+             * Enhancing Mesh Url
+             * @description Part that enhances on contrast T1 (what blue light tends to light up); null if none
+             */
+            enhancing_mesh_url?: string | null;
+            /**
+             * Same Series
+             * @description The SEG names the loaded series among its references
+             */
+            same_series: boolean;
+            /**
+             * Source Name
+             * @default
+             */
+            source_name: string;
+            /** Tumor Mesh Url */
+            tumor_mesh_url: string;
+            /** Volume Cc */
+            volume_cc: number;
+            /** Warnings */
+            warnings?: string[];
         };
         /** UiatsItem */
         UiatsItem: {
@@ -17863,7 +18031,104 @@ export interface operations {
             };
         };
     };
+    ajustar_al_tumor_api_port__session_id__a_medida_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PortTailorRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortTailorOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_ficha_api_port__session_id__ficha_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    pieza_stl_api_port__session_id__pieza_stl_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    pieza_vtp_api_port__session_id__pieza_vtp_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -19328,6 +19593,173 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TeamDecision"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    leer_tumor_api_tumor__session_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TumorOut"] | null;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    subir_tumor_api_tumor__session_id__post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_subir_tumor_api_tumor__session_id__post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TumorOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    quitar_tumor_api_tumor__session_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    subir_cerebro_api_tumor__session_id__cerebro_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_subir_cerebro_api_tumor__session_id__cerebro_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TumorOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    quitar_cerebro_api_tumor__session_id__cerebro_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
                 };
             };
             /** @description Validation Error */

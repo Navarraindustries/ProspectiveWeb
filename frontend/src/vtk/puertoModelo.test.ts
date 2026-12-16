@@ -10,7 +10,7 @@ import { PUERTO_HEX, PUERTO_VACIO, type PuertoLocal } from "./puerto";
 import { cilindroEnEscena, cilindroPorElTubo, escenaDelPuerto, OPACIDAD_PUERTO } from "./puertoEscena";
 import {
   alcanceDelTubo, ANTES_DE_LA_ENTRADA_MM, capaDelModelo, ID_MODELO_PUERTO, matrizDelModelo, matrizEnElEnsayo,
-  modeloElegido, OPACIDAD_MODELO, piezaALaVista, puntaEnElEnsayo, recorridoDeColocacionMm, segundosDeColocacion,
+  modeloElegido, OPACIDAD_MODELO, piezaALaVista, puntaEnElEnsayo, recorridoDeColocacionMm, segundosDeColocacion, piezaAMedida,
 } from "./puertoModelo";
 
 const cerca = (p: readonly number[], q: readonly number[], digitos = 6) => {
@@ -270,5 +270,14 @@ describe("alcanceDelTubo", () => {
   it("sin largo conocido o sin profundidad no dice nada", () => {
     expect(alcanceDelTubo(40, null)).toBeNull();
     expect(alcanceDelTubo(Number.NaN, 70)).toBeNull();
+  });
+});
+
+describe("piezaAMedida", () => {
+  it("recorta, alarga o deja el tubo del modelo hasta la boca", () => {
+    expect(piezaAMedida(42, 50)).toBe("Pieza a medida: tubo de 42,0 mm (el del modelo de 50 mm, recortado 8,0 mm)");
+    expect(piezaAMedida(73.3, 70)).toBe("Pieza a medida: tubo de 73,3 mm (el del modelo de 70 mm, alargado 3,3 mm)");
+    expect(piezaAMedida(50, 50)).toBe("Pieza a medida: tubo de 50,0 mm (el del modelo, tal cual)");
+    expect(piezaAMedida(42, null)).toBeNull();
   });
 });

@@ -52,6 +52,8 @@ ARCHIVOS_DE_LA_SEGMENTACION = (
     "vessel_tree.vtp", "vessel_tree.suave.vtp", "detect_tree.vtp",
     "preview_mesh.vtp", "scissors_preview.vtp", "vessel_mask.npz",
 )
+#: El tumor marcado, llevado a la rejilla del volumen: otro volumen, otra rejilla.
+ARCHIVOS_DEL_TUMOR = ("tumor.vtp", "tumor_realce.vtp", "tumor.json", "cerebro.vtp")
 CLAVES_DE_LA_SEGMENTACION = (
     "seg.mesh_url", "seg.n_vertices", "seg.n_faces", "seg.voxel_fraction",
     "seg.method", "seg.params", "seg.strategy", "seg.threshold_lower", "seg.threshold_upper",
@@ -106,6 +108,8 @@ def olvidar_lo_hecho_sobre_el_volumen(session_id: str) -> list[str]:
     borrados += olvidar_lo_medido_en_la_malla(session_id)
     meshes = session_subdir(session_id, "meshes")
     borrados += _borrar(meshes, ARCHIVOS_DE_LA_SEGMENTACION)
+    # El tumor marcado se llevó a la rejilla de este volumen (routers/tumor.py).
+    borrados += _borrar(meshes, ARCHIVOS_DEL_TUMOR)
     write_states(session_id, {k: "" for k in CLAVES_DE_LA_SEGMENTACION})
     # El historial de recortes era de la malla que ya no está.
     mesh_backup.clear(session_id)
